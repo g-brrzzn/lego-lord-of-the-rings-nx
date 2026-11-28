@@ -227,3 +227,26 @@ Every run and decision, in order. Append; never shorten (the full history is par
 - Diagnostics kept: `[LOTRIO]` file-layer lines on stdout (first 80 opens, 120 reads, 40 scatter reads; `NtReadFileScatter`
   is still the TCS stub that fills nothing, and the game has not called it in these runs).
 - Note: heredocs with `\n` inside C strings broke once more (edit silently not applied; found by `git diff --stat` being empty).
+
+## 28 November 2026 (night, later): runs 22-26, the "deadlock" after the memset fix
+
+| Run | Build | Result | Finding |
+|---|---|---|---|
+| 22 | 17 | 70 s, GDB sample at 35 s | sid 7 = thread 64: `sub_824EB080` (render loop: wait semaphore, enter CS 0x83010AB4, `sub_824EAD68`, leave) is inside `VdSwap` (frame-limiter sleep) while holding the CS; main thread (48) is in `RtlEnterCriticalSection` from `sub_824E5FB0`. Other guest threads: job workers (`sub_8247DF18`, `sub_8247D1B8`, `sub_8244BF90`, ...) sleep-polling or waiting for work; two `sub_82D1CB50` threads (the D3D swap worker) wait on event 0x84005E38 |
+| 23 | 17 | 90 s, `LSWTCS_FPS_CAP=0` (`profiles/lotr-nocap.env`) | 10,500 presents but still 52 `[CSBLOCK]`, no draws, no file reads after the first 0.9 MB: the limiter is not the cause |
+| 24 | 18 | 60 s | `VdSetGraphicsInterruptCallback` callback 0x82D0E6B8, data 0x84002F80 (the D3D device); the vblank callback runs every `VdSwap`; event 0x84005E38 stays 0 |
+| 25 | 18 | 75 s, GDB samples at 25/35/45/55/65 s | the main thread is NOT stuck: five different stacks (`sub_824DBDC8`, `sub_825215E8`, `sub_82762898`, `sub_828CB940`, `sub_824DB600`, all under the frame loop `sub_82495BA8`). The CS wait is contention with the render thread (a blocked waiter gets the lock when the holder leaves), not a deadlock |
+| 26 | 19 | 40 s | `VdSwap`'s TCS-offset block is harmless for LOTR: device+10900 is 0 (its write is skipped), LOTR's CPU-waiting mask pointer is at device+11028 (the callback `sub_82D0E6B8` reads it) and already holds 0 |
+
+- **Not a deadlock**; the earlier reading (main blocked for the rest of the run) came from the capped `[CSBLOCK]` lines. What is
+  still wrong: 0 draws, 2 load episodes (1.3 MB of card reads, then nothing for 60 s), the game's frame loop runs but
+  makes no loading progress. Cause NOT evidenced after 5 diagnostic runs; stopped as agreed.
+- Open leads (UNVERIFIED): the D3D swap worker `sub_82D1CB50` waits for event 0x84005E38 with no set ever
+  (its timeout pointer is null whenever device+384 differs from the worker's +4 field, so the wait is infinite by design
+  there; who sets the event on the 360 is not found); the job workers sleep-poll `sub_82CFC408` and may wait for loader
+  state that never arrives; `NtReadFileScatter` is still the TCS stub (the game has not called it).
+- **Pending for the next regeneration** (from the lead session): `sub_829F1418` ends with `bne cr6,0x829f1460` at 0x829F145C,
+  a branch to the next instruction; its not-taken path (r11 == -1) returns without `mr r3,r11` (in `sub_829F1460`), so r3
+  is garbage when its lookup misses. Needs a function-bounds change in `recomp/lotr_locals.toml`, regen and a ~25 min GameCode
+  rebuild. Not known to be on the stall's path (nothing in the stacks above calls it).
+- Diagnostics added: `[LOTRVD]` in `VdSetGraphicsInterruptCallback` / `VdSwap` (LOTR only, capped).

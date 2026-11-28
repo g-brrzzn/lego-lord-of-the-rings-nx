@@ -9093,6 +9093,9 @@ PPC_FUNC(__imp__VdSwap) {
             // In our port this memory region is zeroed, so the check always fails and
             // sub_822B7898 is never called.  Write 1 here before every VBlank dispatch.
             PPC_STORE_U32(0x7FC86544, 1);
+#ifdef LSW_GAME_LOTR
+            { static int nv = 0; if (nv++ < 6 || nv % 3000 == 0) { { const uint32_t d = g_gfx_interrupt_data, p0 = PPC_LOAD_U32(d + 10900), p1 = PPC_LOAD_U32(d + 11028); printf("[LOTRVD] VdSwap #%d: vblank callback %08X data %08X, event 84005E38 state %d | dev+10900=%08X (-> %08X) dev+11028=%08X (-> %08X) lr=%08X\n", nv, g_gfx_interrupt_callback, d, (int32_t)PPC_LOAD_U32(0x84005E38 + 4), p0, lsw_gptr82(p0) ? PPC_LOAD_U32(p0) : 0xDEADu, p1, lsw_gptr82(p1) ? PPC_LOAD_U32(p1) : 0xDEADu, (uint32_t)ctx.lr); } fflush(stdout); } }
+#endif
 
             icb.r3.u32    = 0;                    // source: VBlank
             icb.r4.u32    = g_gfx_interrupt_data;
@@ -10522,6 +10525,9 @@ PPC_FUNC(__imp__VdSetGraphicsInterruptCallback) {
     // r3 = callback function address (PPC code), r4 = user_data
     g_gfx_interrupt_callback = ctx.r3.u32;
     g_gfx_interrupt_data     = ctx.r4.u32;
+#ifdef LSW_GAME_LOTR
+    printf("[LOTRVD] VdSetGraphicsInterruptCallback callback=0x%08X data=0x%08X lr=0x%08X\n", ctx.r3.u32, ctx.r4.u32, (uint32_t)ctx.lr); fflush(stdout);
+#endif
     dbg_ram("[Vd] VdSetGraphicsInterruptCallback callback=0x%08X data=0x%08X\n",
            ctx.r3.u32, ctx.r4.u32);
     ctx.r3.u32 = 0;
