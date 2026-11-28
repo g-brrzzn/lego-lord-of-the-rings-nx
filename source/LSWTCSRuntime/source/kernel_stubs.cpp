@@ -3025,6 +3025,11 @@ PPC_FUNC(__imp__NtCreateFile) {
 
     std::string xbox = fileio_read_path(ctx.r5.u32);
     std::string host = fileio_translate(xbox);
+#ifdef LSW_GAME_LOTR
+    // A/B (LSWTCS_LOTR_DISCMARK=1): the game's first open is d:\__DISC__ (a disc-presence probe; the disc has no such file, so it fails). Answer it with GAME.DAT.
+    { static const bool on = [] { const char* e = getenv("LSWTCS_LOTR_DISCMARK"); return e && e[0] == '1'; }();
+      if (on && xbox.size() >= 8 && xbox.compare(xbox.size() - 8, 8, "__DISC__") == 0) host = "GAME.DAT"; }
+#endif
     note_shad_open(xbox);
     if (s_fileio_logged < 64) {
         dbg_ram("[NtCreateFile] '%s' -> '%s'\n", xbox.c_str(), host.c_str());
@@ -3034,6 +3039,9 @@ PPC_FUNC(__imp__NtCreateFile) {
     if (hptr) PPC_STORE_U32(hptr, 0xFFFFFFFFu);  // X_INVALID_HANDLE_VALUE
     if (iosb) { PPC_STORE_U32(iosb, 0xC000000Fu); PPC_STORE_U32(iosb + 4, 0); }
     ctx.r3.u32 = 0xC000000Fu;
+#ifdef LSW_GAME_LOTR
+    if (host.empty()) { static std::atomic<int> n{0}; if (n++ < 40) { printf("[LOTRIO] Create '%s' REFUSED (empty host path) lr=%08X\n", xbox.c_str(), (uint32_t)ctx.lr); fflush(stdout); } }
+#endif
     if (host.empty()) return;
 
     // Save-content paths: real NT create semantics (dispositions, truncation, directories). Game data
@@ -3083,6 +3091,9 @@ PPC_FUNC(__imp__NtCreateFile) {
     bool create = (ctx.r10.u32 == 2 || ctx.r10.u32 == 3 || ctx.r10.u32 == 5);
     uint32_t gh  = fileio_open(host.c_str(), create);
     if (!gh) {
+#ifdef LSW_GAME_LOTR
+        { static std::atomic<int> n{0}; if (n++ < 40) { printf("[LOTRIO] Create '%s' FAILED (host '%s') lr=%08X\n", xbox.c_str(), host.c_str(), (uint32_t)ctx.lr); fflush(stdout); } }
+#endif
         static std::set<std::string> failed; if (failed.size() < 200 && failed.insert(xbox).second)
             dbg_ram("[NtCreateFile] FAILED '%s' (host '%s', disp=%u)\n", xbox.c_str(), host.c_str(), ctx.r10.u32);
         return;
@@ -3306,6 +3317,9 @@ PPC_FUNC(__imp__NtQueryFullAttributesFile) {
     ctx.r3.u32 = 0xC000000Fu;
     if (host.empty()) return;
     DWORD attr = host_fs_call(kLoadAttr, [&] { return GetFileAttributesA(host.c_str()); });
+#ifdef LSW_GAME_LOTR
+    { static std::atomic<int> n{0}; if (n++ < 60) { printf("[LOTRIO] QueryFullAttributes '%s' -> '%s' : %s (lr=%08X sid=%d)\n", xbox.c_str(), host.c_str(), attr == INVALID_FILE_ATTRIBUTES ? "NOT FOUND" : "found", (uint32_t)ctx.lr, g_sched_id); fflush(stdout); } }
+#endif
     if (attr == INVALID_FILE_ATTRIBUTES) return;
     // FILE_NETWORK_OPEN_INFORMATION: 4 timestamps, AllocationSize (+32), EndOfFile (+40), FileAttributes (+48)
     if (ctx.r4.u32) {
@@ -10593,6 +10607,7 @@ PPC_FUNC(__imp__ObDeleteSymbolicLink) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
 #ifdef LSW_GAME_LOTR
 // ── [IMPCOUNT] (see LOTR_IMP_COUNT above) ──────────────────────────────────────────────────────────
 int g_lotr_impcount_on = -1;   // -1: not read yet (the first call reads the environment)
+extern "C" uint64_t lsw_guest_timebase(void);
 namespace {
 struct ImpEntry {
     std::atomic<const char*> name{nullptr};
@@ -10607,6 +10622,7 @@ void imp_dump_thread() {
     for (;;) {
         std::this_thread::sleep_for(std::chrono::seconds(5));
         const long long secs = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - t0).count();
+        { uint64_t tb; asm volatile("mrs %0, cntvct_el0" : "=r"(tb)); uint64_t fr; asm volatile("mrs %0, cntfrq_el0" : "=r"(fr)); printf("[IMPCOUNT] t=%llds cntvct=%llu cntfrq=%llu guest_timebase=%llu" "%c", secs, (unsigned long long)tb, (unsigned long long)fr, (unsigned long long)lsw_guest_timebase(), 10); }
         for (int i = 0; i < kImpSlots; ++i) {
             ImpEntry& e = g_imp[i];
             const char* nm = e.name.load();

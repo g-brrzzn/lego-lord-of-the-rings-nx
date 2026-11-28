@@ -309,3 +309,19 @@ Every run and decision, in order. Append; never shorten (the full history is par
   (a timer through `KeQueryPerformanceCounter`/`mftb`, or a kernel variable) or on a worker/job count; `MmSetAddressProtect` on the 5 MB range every frame
   (its r5=4 is PAGE_READWRITE; the stub's answer is unchecked) is odd. The next step is to read the main thread's state function
   (`sub_82495BA8` and its callees `sub_824942E0`, `sub_82762CD0`, `sub_8245DA60`) for the global it tests. Stopped after 3 diagnostic runs without a cause, as agreed.
+
+## 28 November 2026 (night, end 2): runs 38-40, time base and disc probes
+
+- **Run 38 (build 29):** `[IMPCOUNT]` also prints the host counters every 5 s: `cntvct_el0` advances normally (19.2 MHz, `cntfrq_el0` 19,200,000; the emulator's
+  clock is fine). **Finding (not a stall cause):** the generated `mftb` is `__rdtsc()` = `cntvct_el0` (`ppc_context.h`), so the guest time base runs at 19.2 MHz while
+  `KeQueryPerformanceFrequency` answers 50 MHz: game time runs at 0.384x of real time. `lsw_guest_timebase()` (kernel_stubs.cpp, scaled to 50 MHz) exists but nothing in the LOTR
+  build calls it (TCS reaches it through its hand-edited `ppc_context.h`). A fix is a change to `tools/passes/prepare_context.py` (`__rdtsc` -> `lsw_guest_timebase`), i.e. a regeneration and a full
+  GameCode rebuild (~25 min): PENDING for the next regeneration, with the `sub_829F1418` bounds fix.
+- **Run 39 (build 30):** file probes now on stdout (`[LOTRIO] ... FAILED / QueryFullAttributes`): the game opens `d:\__DISC__` (fails: the disc has no such file),
+  `update:\PATCH.DAT` and `d:\PATCH.DAT` (fail: no title update, normal), then `GAME.DAT`, `GAME0-4.DAT` (open), `GAME5.DAT` (fails: end of the numbered set). Opens go through
+  `sub_82CFCDD0` (CreateFile wrapper; a failed NtCreateFile returns INVALID_HANDLE_VALUE).
+- **Run 40 (build 31, `profiles/lotr-discmark.env`, `LSWTCS_LOTR_DISCMARK=1`: `__DISC__` answered with GAME.DAT):** no change (101 reads, 0 draws). The disc probe is not the cause.
+- Runs 34-40 together: input, notifications, memory figure, disc probe, files, jobs, GPU ring and interrupts are each ruled out as the waited-for condition. What is left (UNVERIFIED):
+  a value in guest memory tested by the main state machine, found only by reading its code; or a mis-translated instruction in that code (as the memset case was).
+  Next step: trace which functions the main thread executes per frame after Read#101 (a function-entry trace for the 36,000 functions is too heavy; sample the
+  PC with GDB many times and histogram the guest frames, or enable `-finstrument-functions` on one GameCode unit).
