@@ -3101,6 +3101,30 @@ PPC_FUNC(__imp__NtCreateFile) {
 
 #ifdef LSW_GAME_LOTR
     { static int n = 0; if (n++ < 80) { printf("[LOTRIO] Create '%s' -> '%s' handle=0x%X\n", xbox.c_str(), host.c_str(), gh); fflush(stdout); } }
+    {   // Run 123 (console 2: the reads of GAME.DAT returned bytes that are not in the file): FNV-1a of the first 1 MB read straight from the host file, and the 8 bytes at 264
+        static std::atomic<int> nc{0};
+        if (host.size() >= 8 && strcasecmp(host.c_str() + host.size() - 8, "GAME.DAT") == 0 && nc++ < 2) {
+            HANDLE hh = kobj_get(gh);
+            if (hh && hh != INVALID_HANDLE_VALUE) {
+                static thread_local std::vector<uint8_t> cb; cb.resize(1u << 20); DWORD got = 0; LARGE_INTEGER z; z.QuadPart = 0;
+                SetFilePointerEx(hh, z, nullptr, FILE_BEGIN); ReadFile(hh, cb.data(), (DWORD)cb.size(), &got, nullptr); SetFilePointerEx(hh, z, nullptr, FILE_BEGIN);
+                uint64_t fnv = 1469598103934665603ull; for (DWORD q = 0; q < got; ++q) fnv = (fnv ^ cb[q]) * 1099511628211ull;
+                printf("[LOTRIO] FILECHECK '%s': first 1 MB read %lu bytes, FNV-1a %016llX, bytes at 264: %02X %02X %02X %02X %02X %02X %02X %02X\n", host.c_str(), (unsigned long)got, (unsigned long long)fnv,
+                       got > 271 ? cb[264] : 0, got > 271 ? cb[265] : 0, got > 271 ? cb[266] : 0, got > 271 ? cb[267] : 0, got > 271 ? cb[268] : 0, got > 271 ? cb[269] : 0, got > 271 ? cb[270] : 0, got > 271 ? cb[271] : 0);
+                // the tail: the game's second read is at the offset in the file's first dword (0x662F2A67 for this GAME.DAT), near the end
+                LARGE_INTEGER sz; sz.QuadPart = 0; GetFileSizeEx(hh, &sz);
+                const uint64_t tail0 = sz.QuadPart > (1u << 20) ? uint64_t(sz.QuadPart) - (1u << 20) : 0;
+                LARGE_INTEGER t; t.QuadPart = (LONGLONG)tail0; DWORD g2 = 0;
+                SetFilePointerEx(hh, t, nullptr, FILE_BEGIN); ReadFile(hh, cb.data(), (DWORD)cb.size(), &g2, nullptr);
+                uint64_t f2 = 1469598103934665603ull; for (DWORD q = 0; q < g2; ++q) f2 = (f2 ^ cb[q]) * 1099511628211ull;
+                uint8_t at[8] = {}; LARGE_INTEGER p2; p2.QuadPart = 0x662F2A67ll; DWORD g3 = 0;
+                SetFilePointerEx(hh, p2, nullptr, FILE_BEGIN); ReadFile(hh, at, 8, &g3, nullptr); SetFilePointerEx(hh, z, nullptr, FILE_BEGIN);
+                printf("[LOTRIO] FILECHECK size %llu, last 1 MB (from %llu): read %lu bytes, FNV-1a %016llX; 8 bytes at 0x662F2A67 (read %lu): %02X %02X %02X %02X %02X %02X %02X %02X\n", (unsigned long long)sz.QuadPart,
+                       (unsigned long long)tail0, (unsigned long)g2, (unsigned long long)f2, (unsigned long)g3, at[0], at[1], at[2], at[3], at[4], at[5], at[6], at[7]);
+                fflush(stdout);
+            }
+        }
+    }
 #endif
     if (hptr) PPC_STORE_U32(hptr, gh);
     if (iosb) { PPC_STORE_U32(iosb, 0); PPC_STORE_U32(iosb + 4, 1); }
@@ -3178,6 +3202,9 @@ PPC_FUNC(__imp__NtReadFile) {
 
     // Read through the per-handle read-ahead cache (64 KB refills) so the game's
     // 1-byte fgetc-style reads don't each hit a syscall.
+#ifdef LSW_GAME_LOTR
+    uint64_t lotr_pos0 = 0; host_file_tell(handle, &lotr_pos0);
+#endif
     uint32_t bytes_read = host_file_read(handle, lsw_host(buf_ptr), length, offset, has_off);
     { bool content; { std::lock_guard<std::mutex> lk(g_content_mtx); content = g_content_handles.count(handle) != 0; }
       if (content) dbg_ram("[SAVE] NtReadFile handle=0x%X off=%s0x%llX len=0x%X -> read 0x%X into 0x%08X (first dwords %08X %08X %08X %08X)\n",
@@ -3185,7 +3212,7 @@ PPC_FUNC(__imp__NtReadFile) {
                            PPC_LOAD_U32(buf_ptr), PPC_LOAD_U32(buf_ptr + 4), PPC_LOAD_U32(buf_ptr + 8), PPC_LOAD_U32(buf_ptr + 12)); }
 
 #ifdef LSW_GAME_LOTR
-    { static std::atomic<uint32_t> n{0}; uint32_t c = ++n; if (c <= 400) { printf("[LOTRIO] Read#%u h=0x%X off=%s0x%llX len=0x%X got=0x%X buf=0x%08X first=%08X %08X ev=%08X apc=%08X apcctx=%08X iosb=%08X sid=%d lr=%08X\n", c, handle, has_off ? "" : "cur+", (unsigned long long)offset, length, bytes_read, buf_ptr, PPC_LOAD_U32(buf_ptr), PPC_LOAD_U32(buf_ptr + 4), ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, iosb, g_sched_id, (uint32_t)ctx.lr); fflush(stdout); } }
+    { static std::atomic<uint32_t> n{0}; uint32_t c = ++n; if (c <= 400) { printf("[LOTRIO] Read#%u h=0x%X pos0=0x%llX off=%s0x%llX len=0x%X got=0x%X buf=0x%08X first=%08X %08X ev=%08X apc=%08X apcctx=%08X iosb=%08X sid=%d lr=%08X\n", c, handle, (unsigned long long)lotr_pos0, has_off ? "" : "cur+", (unsigned long long)offset, length, bytes_read, buf_ptr, PPC_LOAD_U32(buf_ptr), PPC_LOAD_U32(buf_ptr + 4), ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, iosb, g_sched_id, (uint32_t)ctx.lr); fflush(stdout); } }
 #endif
     ctx.r3.u32 = (bytes_read > 0) ? 0u : 0xC0000011u;  // 0 or STATUS_END_OF_FILE
     if (iosb) { PPC_STORE_U32(iosb, ctx.r3.u32); PPC_STORE_U32(iosb + 4, bytes_read); }
