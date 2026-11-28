@@ -374,3 +374,14 @@ Every run and decision, in order. Append; never shorten (the full history is par
 - **Run 78 (build 59, `profiles/lotr-shots.env`, `LSWTCS_SHOTAT`):** **first LOTR picture** (`private/runs/run78-build59/*/shot_800.png`): the LEGO / New Line legal screen with the red LEGO logo and text,
   textures decode correctly. It is **cropped**: the picture ends at x ~ 320 of 1280 (text cut at the right edge), logo at the left. Replays 1100/1400 (2793 draws) are black. Both UNANALYSED
   (candidates: viewport/scissor or EDRAM-resolve size taken from TCS assumptions, 1/4 width = 320; a fade/clear drawn last; the memexport VS dropped).
+
+## 28 November 2026 (night, end 5): runs 79-80, the cropped picture (analysis in progress)
+
+- **Run 79 (build 60):** new `[LOTRIRQ] new deferred callback` log (scratch block +16/+20 at each INTERRUPT). Callbacks seen: `82D1BD08` (the submit chain, arg = chain head), `82523D18` and `82523DE8`
+  (game profiling counters, not tiling), `82D13830` (frame-rate statistics / VdSwap side). No TCS-style tiling callback (`822D2BA0`) has a LOTR counterpart among them.
+- **Replay 800 draw list (run 78):** scene draws (#72, #121) run in a tile-sized target (`pitch=640 msaa=2`, scissor 0..640; 4x MSAA halves the width: 320 px), then a 1280x720 draw (#122) samples a 1024x1024 texture
+  (format 18, base 0EB72000) and a 1280x720 resolve (#290). The legal picture is cut at x ~ 320, i.e. exactly one 640-sample tile at 4x MSAA, and the logo is ~0.56 of its normal width. HYPOTHESIS (UNVERIFIED): only the first predicated tile is
+  executed/resolved, or the offscreen target holding the picture was resolved from tile 0 only.
+- **Run 80 (build 60, `profiles/lotr-nopred.env`, `LSWTCS_PREDICATE=0`):** the game stops advancing (212 frames, no function counter changes after ~60 s). Predication must stay on; it does not explain the crop by itself.
+- Next: read how LOTR's D3D drives tiles (BIN_MASK/BIN_SELECT packets 0x50/0x51/0x60-0x63 in the stream, the EDRAM resolve handling in the TCS walker) and compare the PM4 trace of one frame
+  (`LSWTCS_PM4TRACE`) with a TCS frame; also the black replays 1100/1400 (2793 draws).

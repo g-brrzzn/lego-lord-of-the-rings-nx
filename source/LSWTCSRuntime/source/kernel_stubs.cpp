@@ -7513,6 +7513,13 @@ static void tex_snapshot_at_interrupt() {
 }
 static void pm4_fire_interrupt(uint32_t cpu_mask) {
 #ifdef LSW_GAME_LOTR
+    if (g_gfx_interrupt_data) {   // Run 79: which deferred callbacks the interrupts carry (scratch block +16 callback, +20 argument)
+        uint8_t* base = g_base; const uint32_t sa = PPC_LOAD_U32(g_gfx_interrupt_data + LSW_D3D_SCRATCH_OFF);
+        if (sa >= 0x82000000u && sa < 0xC0000000u) { const uint32_t cb = PPC_LOAD_U32(sa + 16);
+            static std::atomic<uint32_t> seen[16]; static std::atomic<int> ns{0};
+            bool found = false; for (int i = 0; i < ns.load() && i < 16; ++i) if (seen[i] == cb) found = true;
+            if (!found && ns < 16) { seen[ns++] = cb; printf("[LOTRIRQ] new deferred callback %08X arg %08X mask %02X sid %d\n", cb, PPC_LOAD_U32(sa + 20), cpu_mask, g_sched_id); fflush(stdout); } }
+    }
     { static std::atomic<int> n{0}; int k = n++; if (k < 12 || (k % 2000) == 0) { printf("[LOTRIRQ] pm4_fire_interrupt #%d mask=%02X callback=%08X isr_ctx=%d async_walker=%d serving=%d\n", k, cpu_mask, g_gfx_interrupt_callback, g_interrupt_ctx != nullptr, (int)t_async_walker, (int)t_isr_serving); fflush(stdout); } }
 #endif
     if (!g_gfx_interrupt_callback) return;
