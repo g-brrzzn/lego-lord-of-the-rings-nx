@@ -7529,6 +7529,8 @@ static void tex_snapshot_at_interrupt() {
 }
 static void pm4_fire_interrupt(uint32_t cpu_mask) {
 #ifdef LSW_GAME_LOTR
+    if (g_gfx_interrupt_data && (g_geom_swaps_pub == 405 || g_geom_swaps_pub == 406)) { uint8_t* base = g_base; const uint32_t sa = PPC_LOAD_U32(g_gfx_interrupt_data + LSW_D3D_SCRATCH_OFF);   // Run 96
+        printf("[LOTRIRQ] swap %llu INTERRUPT mask %02X scratch[0..7]=%08X %08X %08X %08X cb=%08X arg=%08X %08X %08X sid %d\n", (unsigned long long)g_geom_swaps_pub, cpu_mask, PPC_LOAD_U32(sa), PPC_LOAD_U32(sa + 4), PPC_LOAD_U32(sa + 8), PPC_LOAD_U32(sa + 12), PPC_LOAD_U32(sa + 16), PPC_LOAD_U32(sa + 20), PPC_LOAD_U32(sa + 24), PPC_LOAD_U32(sa + 28), g_sched_id); fflush(stdout); }
     if (g_gfx_interrupt_data) {   // Run 79: which deferred callbacks the interrupts carry (scratch block +16 callback, +20 argument)
         uint8_t* base = g_base; const uint32_t sa = PPC_LOAD_U32(g_gfx_interrupt_data + LSW_D3D_SCRATCH_OFF);
         if (sa >= 0x82000000u && sa < 0xC0000000u) { const uint32_t cb = PPC_LOAD_U32(sa + 16);
@@ -8401,6 +8403,36 @@ static void pm4_process_ring_flat_impl(bool allow_drain) {
                     const uint32_t iba = rb_read(pos + 1), ibl = rb_read(pos + 2) & 0xFFFFF;
 #ifdef LSW_GAME_LOTR
                     { static std::atomic<int> nib{0}; const int ki = nib++;   // Run 82: the IBs the ring walker runs, with the bin state (predicated tiling)
+                      if (g_geom_swaps_pub == 405 || g_geom_swaps_pub == 406) {   // Run 96: the packet structure of one legal-screen frame's IBs
+                          char ln[900]; int k = 0; uint32_t pos = 0; const uint32_t gb = iba + 0x80000000u;
+                          k += snprintf(ln + k, sizeof ln - k, "[LOTRIBX] swap %llu ib=%08X/%u:", (unsigned long long)g_geom_swaps_pub, iba, ibl);
+                          uint32_t cnt[128] = {0};
+                          while (pos < ibl && k < 760) { const uint32_t h = PPC_LOAD_U32(gb + pos * 4); const uint32_t t = h >> 30;
+                              if (t == 3) { const uint32_t op = (h >> 8) & 0x7F, n = ((h >> 16) & 0x3FFF) + 1;
+                                  if (op == 0x50 || op == 0x51 || (op >= 0x60 && op <= 0x63) || op == 0x54 || op == 0x3F || op == 0x37 || op == 0x64 || op == 0x46 || op == 0x58 || op == 0x3C)
+                                      k += snprintf(ln + k, sizeof ln - k, " @%u:op%02X(x%u)%s%08X", pos, op, n, n >= 1 ? "=" : "", n >= 1 ? PPC_LOAD_U32(gb + pos * 4 + 4) : 0u);
+                                  else ++cnt[op];
+                                  pos += 1 + n; }
+                              else if (t == 0) pos += 2 + ((h >> 16) & 0x3FFF); else pos += 1; }
+                          printf("%s\n", ln); fflush(stdout); }
+                          if (g_geom_swaps_pub == 405 && ibl > 1000) { const uint32_t gb = iba + 0x80000000u;   // the register writes and nested IBs of the big IB
+                              char l2[900]; int k2 = 0; k2 += snprintf(l2 + k2, sizeof l2 - k2, "[LOTRIBX] regs:"); uint32_t p2 = 0, ni = 0, nadr[3] = {0, 0, 0}, nlen[3] = {0, 0, 0}, nnest = 0;
+                              while (p2 < ibl) { const uint32_t h = PPC_LOAD_U32(gb + p2 * 4); const uint32_t t = h >> 30;
+                                  if (t == 0) { const uint32_t reg = h & 0x7FFF, c = ((h >> 16) & 0x3FFF) + 1;
+                                      if (k2 < 780 && ((reg <= 0x2080 && reg + c > 0x2080) || (reg <= 0x2081 && reg + c > 0x2081) || reg == 0x2318 || reg == 0x2319 || (reg <= 0x2000 && reg + c > 0x2000)))
+                                          k2 += snprintf(l2 + k2, sizeof l2 - k2, " @%u:r%04X x%u=%08X", p2, reg, c, PPC_LOAD_U32(gb + p2 * 4 + 4)); p2 += 1 + c; }
+                                  else if (t == 3) { const uint32_t op = (h >> 8) & 0x7F, n = ((h >> 16) & 0x3FFF) + 1;
+                                      if (op == 0x3F) { ++ni; const uint32_t ad = PPC_LOAD_U32(gb + p2 * 4 + 4), ln2 = PPC_LOAD_U32(gb + p2 * 4 + 8) & 0xFFFFF; bool seen = false; for (uint32_t q = 0; q < nnest; ++q) if (nadr[q] == ad) seen = true; if (!seen && nnest < 3) { nadr[nnest] = ad; nlen[nnest] = ln2; ++nnest; } }
+                                      p2 += 1 + n; }
+                                  else p2 += 1; }
+                              printf("%s | nested IB packets %u\n", l2, ni);
+                              for (uint32_t q = 0; q < nnest; ++q) { const uint32_t ng = nadr[q] + 0x80000000u; char l3[700]; int k3 = 0; uint32_t cnt[128] = {0}, p3 = 0;
+                                  k3 += snprintf(l3 + k3, sizeof l3 - k3, "[LOTRIBX] nested %08X len %u ops:", nadr[q], nlen[q]);
+                                  while (p3 < nlen[q]) { const uint32_t h = PPC_LOAD_U32(ng + p3 * 4); const uint32_t t = h >> 30; if (t == 3) { ++cnt[(h >> 8) & 0x7F]; p3 += 2 + ((h >> 16) & 0x3FFF); } else if (t == 0) p3 += 2 + ((h >> 16) & 0x3FFF); else p3 += 1; }
+                                  for (int o = 0; o < 128; ++o) if (cnt[o]) k3 += snprintf(l3 + k3, sizeof l3 - k3, " op%02X=%u", o, cnt[o]);
+                                  printf("%s\n", l3); }
+                              fflush(stdout); }
+
                       if (ki < 150 || (ki % 3000) == 0) { printf("[LOTRIB] #%d swap %llu ib=%08X/%u sel=%016llX mask=%016llX wo=%08X wsc=%08X..%08X\n", ki, (unsigned long long)g_geom_swaps_pub, iba, ibl,
                           (unsigned long long)g_bin_select, (unsigned long long)g_bin_mask, g_xe_regs[0x2080], g_xe_regs[0x2081], g_xe_regs[0x2082]); fflush(stdout); } }
 #endif
