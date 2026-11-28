@@ -3165,7 +3165,7 @@ PPC_FUNC(__imp__NtReadFile) {
                            PPC_LOAD_U32(buf_ptr), PPC_LOAD_U32(buf_ptr + 4), PPC_LOAD_U32(buf_ptr + 8), PPC_LOAD_U32(buf_ptr + 12)); }
 
 #ifdef LSW_GAME_LOTR
-    { static std::atomic<uint32_t> n{0}; uint32_t c = ++n; if (c <= 120) { printf("[LOTRIO] Read#%u h=0x%X off=%s0x%llX len=0x%X got=0x%X buf=0x%08X first=%08X %08X\n", c, handle, has_off ? "" : "cur+", (unsigned long long)offset, length, bytes_read, buf_ptr, PPC_LOAD_U32(buf_ptr), PPC_LOAD_U32(buf_ptr + 4)); fflush(stdout); } }
+    { static std::atomic<uint32_t> n{0}; uint32_t c = ++n; if (c <= 400) { printf("[LOTRIO] Read#%u h=0x%X off=%s0x%llX len=0x%X got=0x%X buf=0x%08X first=%08X %08X ev=%08X apc=%08X apcctx=%08X iosb=%08X sid=%d lr=%08X\n", c, handle, has_off ? "" : "cur+", (unsigned long long)offset, length, bytes_read, buf_ptr, PPC_LOAD_U32(buf_ptr), PPC_LOAD_U32(buf_ptr + 4), ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, iosb, g_sched_id, (uint32_t)ctx.lr); fflush(stdout); } }
 #endif
     ctx.r3.u32 = (bytes_read > 0) ? 0u : 0xC0000011u;  // 0 or STATUS_END_OF_FILE
     if (iosb) { PPC_STORE_U32(iosb, ctx.r3.u32); PPC_STORE_U32(iosb + 4, bytes_read); }

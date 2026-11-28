@@ -269,3 +269,20 @@ Every run and decision, in order. Append; never shorten (the full history is par
   either way (UNVERIFIED that LOTR's kick does not need a hook: it stores CP_RB_WPTR through MMIO, which `walk_fence_note` reads directly).
 - **So "0 draws" is upstream:** the game submits nothing because it is not rendering a scene, which fits "loading stops" (no file calls after the first
   1.3 MB). What the game's main loop waits for is still open. Stopped after 3 diagnostic runs as agreed.
+
+## 28 November 2026 (night, end): runs 30-33, what stops loading after Read#101
+
+| Run | Build | Result | Finding |
+|---|---|---|---|
+| 30 | 23 | 60 s, GDB at 22/32/45 s | all 101 reads are synchronous: Event, ApcRoutine and ApcContext are 0 in every `NtReadFile`, IoStatusBlock is stack memory the stub fills (status + bytes). The reader is sched id 4, caller `sub_82CFDBF0` (the read wrapper). Asynchronous completion (event/APC/overlapped) is therefore NOT involved. |
+| 31 | 23 | 62 s, GDB every 4 s from 20 s | main thread (sid 0) stacks: the per-frame tick `sub_825070B8` (called from `sub_82507158` <- `sub_824662C8`) runs its subsystems in order (`sub_824E5FB0` (CS 0x83010AB4), `825698C0`, `82572208`, `824DE198`, `8250D190`, `824DBDC8`, `8255F250`, `824E8D70`, `824A2F68`, `82523B80`, `824E6010`, `824EB288`, `824A3030`); in `sub_824EB288` it releases the render thread's semaphore and sleep-polls (`sub_82CFC408`) for it. The workers (`sub_8247DF18`, `sub_8247D1B8` = job-queue waits on a semaphore) and the file thread (`sub_82482AE8`) are idle. The game loop runs normally; it just has nothing queued. |
+| 32 | 24 | 40 s | D3D's kick `sub_82D0EE50` is called ~160 times per second by the render thread (sid 7) and stores CP_RB_WPTR only for its first 4 calls (0 -> 22 -> 25 -> 28 -> 31 dwords); the other kicks find an empty segment. `sub_82D0E5D8` (the other MMIO writer) is never called. |
+| 33 | 25 | 35 s | all 20 DEFLATE jobs (`sub_8244B850`) return 1 with the destination filled to its end; there are no failures. Output byte-compared only for run 20's first block (UNVERIFIED for the others). |
+
+- **Not found:** what the game's state machine waits for. Evidence says: the index/first files load and decompress without error, the loader, workers and
+  GPU consumers are idle because nothing is submitted, and the frame loop keeps ticking. So the wait is a condition inside the game's own state logic
+  (candidates, UNVERIFIED: a result of a Xam/Xbox service call that the stubs answer with a value the game does not accept, e.g.
+  `XMsgInProcessCall` app 0xFA msg 0x7001B at lr 0x82CF8B08, `XamInputSetState`, `XexCheckExecutablePrivilege(0xA)`, `XamGetSystemVersion`; user/profile
+  or storage state; a timer or a counter read from a kernel variable). No import-call trace exists; the next step is a generic per-import call counter
+  (a `--wrap` or a table generated from `private/imports.txt`) to list which real and stubbed imports the main thread calls after Read#101.
+- Stopped after more than 3 diagnostic runs without a cause (4: runs 30-33), as agreed.

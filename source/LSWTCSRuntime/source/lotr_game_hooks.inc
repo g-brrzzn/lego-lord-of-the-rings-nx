@@ -44,3 +44,32 @@ PPC_FUNC(sub_82C865A0) {
     const uint32_t dst = ctx.r3.u32, n = ctx.r5.u32;
     if (n) lsw_guest::fill(lsw_host(dst), (int)ctx.r4.u8, n);
 }
+
+// Run 32: D3D's kicks, the functions that store CP_RB_WPTR (MMIO 0x7FC80714): sub_82D0E5D8 (r3 device, r4 new write pointer in
+// dwords) and sub_82D0EE50. Count them; the ring's write pointer stayed at 31 in runs 28-29.
+extern "C" PPC_FUNC(__imp__sub_82D0E5D8);
+extern "C" PPC_FUNC(__imp__sub_82D0EE50);
+PPC_FUNC(sub_82D0E5D8) {
+    static std::atomic<int> n{0}; const int k = n++;
+    if (k < 10 || (k % 500) == 0) { printf("[LOTRKICK] sub_82D0E5D8 #%d r3=%08X wptr=%u lr=%08X sid=%d\n", k, ctx.r3.u32, ctx.r4.u32, (uint32_t)ctx.lr, g_sched_id); fflush(stdout); }
+    __imp__sub_82D0E5D8(ctx, base);
+}
+PPC_FUNC(sub_82D0EE50) {
+    static std::atomic<int> n{0}; const int k = n++;
+    if (k < 10 || (k % 500) == 0) { printf("[LOTRKICK] sub_82D0EE50 #%d r3=%08X r4=%08X r5=%08X lr=%08X sid=%d | CP_RB_WPTR %u\n", k, ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, (uint32_t)ctx.lr, g_sched_id, PPC_LOAD_U32(0x7FC80714u)); fflush(stdout); }
+    __imp__sub_82D0EE50(ctx, base);
+}
+
+// Run 33: does every DEFLATE job end well? sub_8244B850(r3 state, r4 destination, r5 destination size) returns r3 (1 = ok
+// as read from sub_8244B640). Print the first calls: source/end before, return value, destination progress after.
+extern "C" PPC_FUNC(__imp__sub_8244B850);
+PPC_FUNC(sub_8244B850) {
+    static std::atomic<int> n{0}; const int k = n++;
+    const uint32_t st = ctx.r3.u32, dst = ctx.r4.u32, dsz = ctx.r5.u32;
+    const uint32_t src0 = PPC_LOAD_U32(st), end0 = PPC_LOAD_U32(st + 4);
+    __imp__sub_8244B850(ctx, base);
+    if (k < 80 || ctx.r3.u32 != 1) {
+        static std::atomic<int> m{0};
+        if (m++ < 200) { printf("[LOTRINF] #%d state=%08X src %08X..%08X dst %08X size %X -> ret %u, src now %08X, dst now %08X sid=%d\n", k, st, src0, end0, dst, dsz, ctx.r3.u32, PPC_LOAD_U32(st), PPC_LOAD_U32(st + 16), g_sched_id); fflush(stdout); }
+    }
+}
