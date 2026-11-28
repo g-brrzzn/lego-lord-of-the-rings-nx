@@ -1,5 +1,6 @@
 # Copied from recomp-playbook/tools/stage_console.py (generic version of the TCS tools/stage_run.py) on 28 November 2026, unchanged.
 # Stages locally only: nothing is copied to a device or sent anywhere.
+# Changed afterwards: the cntvct_el0 guard below (LOTR console run 1).
 """Stage one console test in a single command: the SD files, the kept ELF, a hash manifest and the test request.
 
 From LEGO's stage_run.py. Each console session is precious (guide 06), so staging must never hand the tester an old
@@ -76,6 +77,7 @@ def main(argv=None):
     ap.add_argument("--play")
     ap.add_argument("--read", type=Path)
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--skip-counter-check", action="store_true")
     args = ap.parse_args(argv)
     cfg = json.loads(args.config.read_text(encoding="utf-8"))
     here = args.config.resolve().parent
@@ -93,6 +95,22 @@ def main(argv=None):
     if nro.stat().st_mtime < elf.stat().st_mtime:
         sys.exit("the NRO is older than the ELF: the last build did not finish packing")
 
+    # LOTR addition (console run 1, 28 November 2026): Horizon does not let EL0 read the virtual counter (cntvct_el0); a build that executes it crashes
+    # at the first mftb. The emulator allows it, so only this check (or a console) shows it. Refuse an ELF with `mrs ..., cntvct_el0` outside
+    # __builtin_ia32_rdtsc (the off-by-default LSWTCS_MFTB_RAW path, same as TCS). Needs "objdump" in the config; --skip-counter-check skips it.
+    if cfg.get("objdump") and not args.skip_counter_check:
+        import subprocess
+        out = subprocess.run([cfg["objdump"], "-d", "--section=.text", str(elf)], capture_output=True, text=True, errors="replace").stdout
+        fn, hits = "?", []
+        for line in out.splitlines():
+            if line.endswith(">:"):
+                fn = line[line.find("<") + 1:-2]
+            elif "cntvct_el0" in line:
+                hits.append(fn)
+        bad = [f for f in hits if "rdtsc" not in f]
+        print(f"cntvct_el0 reads in the ELF: {len(hits)} ({len(hits) - len(bad)} in __builtin_ia32_rdtsc, {len(bad)} elsewhere)")
+        if bad:
+            sys.exit("the ELF reads cntvct_el0 in: " + ", ".join(sorted(set(bad))[:8]) + " (Horizon forbids it at EL0): rebuild with the mftb pass")
     keep.mkdir(parents=True, exist_ok=True)
     kept = keep / f"{cfg.get('name', 'game')}-{args.label}.elf"
     if kept.is_file() and sha256(kept) != sha256(elf) and not args.force:

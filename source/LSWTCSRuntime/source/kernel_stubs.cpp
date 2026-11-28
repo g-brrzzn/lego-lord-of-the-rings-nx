@@ -3940,10 +3940,11 @@ PPC_FUNC(__imp__NtWaitForMultipleObjectsEx) {
     // Switch: replace with svcWaitSynchronizationN
     uint32_t count = ctx.r3.u32;
     if (!count || count > 64 || !ctx.r4.u32) { ctx.r3.u32 = 0; return; }
-    HANDLE hs[64]; DWORD valid = 0;
+    HANDLE hs[64]; uint32_t hs_idx[64]; DWORD valid = 0;
+    DWORD lotr_r = WAIT_OBJECT_0; bool lotr_waited = false;   // LOTR: the wait result for the status (LSWTCS_LOTR_WAITSTATUS)
     for (uint32_t i = 0; i < count; i++) {
         HANDLE h = kobj_get(PPC_LOAD_U32(ctx.r4.u32 + i * 4));
-        if (h) hs[valid++] = h;
+        if (h) { hs_idx[valid] = i; hs[valid++] = h; }
     }
     if (valid) {
         DWORD ms = INFINITE;
@@ -3954,22 +3955,36 @@ PPC_FUNC(__imp__NtWaitForMultipleObjectsEx) {
         }
         if (gil_on() && blockwait_on()) {
             BOOL all = (ctx.r5.u32 == 0);
+#ifdef LSW_GAME_LOTR
+            { lotr_r = WaitForMultipleObjects(valid, hs, all, 0); lotr_waited = true; if (ms != 0 && lotr_r == WAIT_TIMEOUT) { GilYield y; lotr_r = WaitForMultipleObjects(valid, hs, all, ms); } }
+#else
             if (ms != 0 && WaitForMultipleObjects(valid, hs, all, 0) == WAIT_TIMEOUT) { GilYield y; WaitForMultipleObjects(valid, hs, all, ms); }
+#endif
         } else if (gil_on()) {
             // Cooperative poll (see NtWaitForSingleObjectEx) — non-blocking WaitForMultipleObjects(0)
             // + round-robin yield, so the return point is guest-signaling-ordered, not host-timed.
             BOOL all = (ctx.r5.u32 == 0);
             int budget = (ms == 0) ? 1 : (ms == INFINITE ? 100000 : (int)ms * 4 + 4);
             for (int i = 0; i < budget; i++) {
-                if (WaitForMultipleObjects(valid, hs, all, 0) != WAIT_TIMEOUT) break;
+                lotr_r = WaitForMultipleObjects(valid, hs, all, 0); lotr_waited = true;
+                if (lotr_r != WAIT_TIMEOUT) break;
                 if (ms == 0) break;
                 sched_yield_turn();
             }
         } else {
             GilYield y;
-            WaitForMultipleObjects(valid, hs, ctx.r5.u32 == 0, ms);
+            lotr_r = WaitForMultipleObjects(valid, hs, ctx.r5.u32 == 0, ms); lotr_waited = true;
         }
     }
+#ifdef LSW_GAME_LOTR
+    // Run 121 (as NtWaitForSingleObjectEx, run 51): the status was always 0. The Xbox returns STATUS_WAIT_0 + index (any) or 0 (all) when signalled and
+    // STATUS_TIMEOUT 0x102 when the timeout ran out; the engine's pollers (zero timeout) take 0 as "an object was ready". LSWTCS_LOTR_WAITSTATUS=0: always 0.
+    { static const bool on = [] { const char* e = getenv("LSWTCS_LOTR_WAITSTATUS"); return !(e && e[0] == '0'); }();
+      if (on && lotr_waited) {
+          if (lotr_r == WAIT_TIMEOUT) { ctx.r3.u32 = 0x102u; return; }
+          if (lotr_r >= WAIT_OBJECT_0 && lotr_r < WAIT_OBJECT_0 + valid && ctx.r5.u32 != 0) { ctx.r3.u32 = hs_idx[lotr_r - WAIT_OBJECT_0]; return; }
+      } }
+#endif
     ctx.r3.u32 = 0;
 }
 PPC_FUNC(__imp__NtCreateSemaphore) {
@@ -10735,7 +10750,7 @@ void imp_dump_thread() {
     for (;;) {
         std::this_thread::sleep_for(std::chrono::seconds(5));
         const long long secs = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - t0).count();
-        { uint64_t tb; asm volatile("mrs %0, cntvct_el0" : "=r"(tb)); uint64_t fr; asm volatile("mrs %0, cntfrq_el0" : "=r"(fr)); printf("[IMPCOUNT] t=%llds cntvct=%llu cntfrq=%llu guest_timebase=%llu" "%c", secs, (unsigned long long)tb, (unsigned long long)fr, (unsigned long long)lsw_guest_timebase(), 10); }
+        { uint64_t tb; asm volatile("mrs %0, cntpct_el0" : "=r"(tb)); uint64_t fr; asm volatile("mrs %0, cntfrq_el0" : "=r"(fr)); printf("[IMPCOUNT] t=%llds cntpct=%llu cntfrq=%llu guest_timebase=%llu" "%c", secs, (unsigned long long)tb, (unsigned long long)fr, (unsigned long long)lsw_guest_timebase(), 10); }
         for (int i = 0; i < kImpSlots; ++i) {
             ImpEntry& e = g_imp[i];
             const char* nm = e.name.load();

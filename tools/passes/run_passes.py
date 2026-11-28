@@ -8,6 +8,7 @@ raw is never changed. Steps (each tool has its own --check):
 
   1. copy raw -> out
   2. prepare_context.py        TCS's runtime-facing edits to ppc_context.h (PPC_HOST, dispatch table, GIL prologue)
+  2b. timebase_mftb.py         mftb -> lsw_guest_timebase() (50 MHz; Horizon forbids reading cntvct_el0 at EL0)
   3. fold_recomp_output.py     every remaining `base + EXPR` through PPC_HOST
   4. check_empty_ops.py        0 empty operations expected (the generator implements every instruction; no fill)
   5. pass_livein_regs.py       registers passed to functions that read register locals first (SEH funclets etc.)
@@ -46,6 +47,7 @@ def build(raw, out, nv, report):
         shutil.rmtree(out)
     shutil.copytree(raw, out)
     run(P / "prepare_context.py", out)
+    run(P / "timebase_mftb.py", out)
     run(P / "fold_recomp_output.py", out)
     run(P / "check_empty_ops.py", out, "--check")
     run(P / "pass_livein_regs.py", out, "--report", report)

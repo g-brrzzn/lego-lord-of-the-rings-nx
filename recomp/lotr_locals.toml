@@ -49,6 +49,7 @@ functions = [
     { address = 0x829095D0, size = 0xF4 }, # switch
     { address = 0x829162D0, size = 0x348 }, # switch
     { address = 0x8291D198, size = 0x100 }, # switch
+    { address = 0x829F1418, size = 0x50 }, # fall-through: its last bne targets the next instruction (0x829F1460 mr r3,r11; blr), now part of it
     { address = 0x829B0B20, size = 0x78 }, # tail
     { address = 0x829F12FC, size = 0x88 }, # tail
     { address = 0x82C8BFA0, size = 0xE4 }, # tail
