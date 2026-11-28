@@ -2753,6 +2753,14 @@ void Recompiler::Recompile(const std::filesystem::path& headerFilePath)
             println("#define PPC_CONFIG_NON_ARGUMENT_AS_LOCAL");   
         if (config.nonVolatileRegistersAsLocalVariables)
             println("#define PPC_CONFIG_NON_VOLATILE_AS_LOCAL");
+        // LOTR: functions recompiled with registers in ctx (ctx_functions, save/restore helpers) need them all in PPCContext
+        if ((config.nonVolatileRegistersAsLocalVariables || config.nonArgumentRegistersAsLocalVariables ||
+             config.crRegistersAsLocalVariables || config.ctrAsLocalVariable || config.xerAsLocalVariable ||
+             config.reservedRegisterAsLocalVariable) &&
+            (!config.ctxFunctions.empty() || config.restGpr14Address != 0 || config.saveGpr14Address != 0 ||
+             config.restFpr14Address != 0 || config.saveFpr14Address != 0 || config.restVmx14Address != 0 ||
+             config.saveVmx14Address != 0 || config.restVmx64Address != 0 || config.saveVmx64Address != 0))
+            println("#define PPC_CONFIG_CTX_ALL_REGISTERS");
 
         println("");
 
