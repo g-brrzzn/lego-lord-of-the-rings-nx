@@ -339,3 +339,17 @@ Every run and decision, in order. Append; never shorten (the full history is par
   at 0x82F4A124 is null; the game flow job `sub_827735C0` ("LoadData") started on sched id 8 and parsed its first data object (`sub_82448E08` -> `sub_824A1A50` ->
   `sub_824A1098`), then waited in the IO pump `sub_8247DC70`. `[LOTRFLOW]`, `[LOTRSCRIPT]`, `[LOTRJOBQ]`, `[LOTRSEM2]`, `[LOTRPUMP]`, `[LOTRSTATE]` diagnostics were added
   (LOTR hooks; capped). Also found: `mftb` runs at 19.2 MHz (see run 38, still pending), `d:\__DISC__` probe fails (harmless, run 40).
+
+## 28 November 2026 (night, end 3): runs 52-71, D3D submission path (loading works, still 0 draws)
+
+- **Run 52-60 (builds 42-50): `VdIsHSIOTrainingSucceeded` returned 0.** The XDK D3D init treats 0 as "no link training" and takes the dev+11069 bit-1 "no ring submit" path,
+  so `sub_82D0F880` dropped segments. Fix (`kernel_stubs.cpp`, `LSW_GAME_LOTR`): return 1 (`LSWTCS_LOTR_HSIO=0` restores). Segment submissions then reach the ring.
+- **Runs 61-68 (builds 51-52): GPU waits.** `sub_82D0E980` (BlockOnFence), `sub_82D0E378` (phase wait), `sub_82D0E410` (ring window wait) are the LOTR equivalents of the TCS
+  hook targets 822AE698/822AD6A0/822AD778 (TCS uses device offsets 10896/10908, LOTR has 11024/11036, mirror+4 phase, mirror+60 ring read pointer). New overrides in
+  `lotr_game_hooks.inc` complete the waits (`LSWTCS_LOTR_GPUWALK=0` disables; `[LOTRFENCE]` log). New tool `tools/gen_fn_counts.py` + `lotr_fn_counts.inc`
+  (`[FNCOUNT]` per-function call counters for the D3D region; rerun after adding hooks; `LSWTCS_FNCOUNT=0` off). Profiles added: lotr-nocap, lotr-mmfixed, lotr-autostart, lotr-discmark.
+- **Runs 69-71 (build 53):** game state word 0x83114BE4 = 12, splash/cutscene resources load (`CutsceneResourcePacket::DoLoad`, `ProcessResources`), ~1000 swaps in 17 s, no crash.
+  Still `[LOTRVD] ring: rptr 37 | CP_RB_WPTR 37`, `nvc0 draws 0`, ~12 `[LOTRSUBMIT]` calls overall. The render thread is not in a wait (`82D145D0 < 824E1D58 < 82546D38 < 824EAB48`);
+  FNCOUNT shows 20-60k calls/10 s in D3D functions, so commands are recorded but not submitted.
+- **Hypotheses (UNVERIFIED):** (a) recording goes through the per-CPU work queues (dev+11576+cpu*108, consumers `sub_82D1CB50` waiting on event 0x84005E38 that nothing sets);
+  (b) the TCS kick/async-walk hook (TCS 822AE048) has no LOTR equivalent (`sub_82D0EE50`); (c) TCS D3D offsets inside the runtime (VdSwap interrupt block +10900 vs LOTR +11028, TILEDRAIN) are not ported.

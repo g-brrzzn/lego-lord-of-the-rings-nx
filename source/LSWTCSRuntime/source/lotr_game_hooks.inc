@@ -56,6 +56,7 @@ PPC_FUNC(sub_82D0E5D8) {
 }
 PPC_FUNC(sub_82D0EE50) {
     static std::atomic<int> n{0}; const int k = n++;
+    if (k < 40 || (k % 2000) == 0) { printf("[LOTRKICK] record0=%08X %08X rec1=%08X %08X mode[dev+11069]=%02X [dev+11152]=%u\n", PPC_LOAD_U32(ctx.r4.u32), PPC_LOAD_U32(ctx.r4.u32 + 4), PPC_LOAD_U32(ctx.r4.u32 + 8), PPC_LOAD_U32(ctx.r4.u32 + 12), (unsigned)PPC_LOAD_U8(ctx.r3.u32 + 11069), PPC_LOAD_U32(ctx.r3.u32 + 11152)); }
     if (k < 10 || (k % 500) == 0) { printf("[LOTRKICK] sub_82D0EE50 #%d r3=%08X r4=%08X r5=%08X lr=%08X sid=%d | CP_RB_WPTR %u\n", k, ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, (uint32_t)ctx.lr, g_sched_id, PPC_LOAD_U32(0x7FC80714u)); fflush(stdout); }
     __imp__sub_82D0EE50(ctx, base);
 }
@@ -81,8 +82,10 @@ PPC_FUNC(sub_8277D1D8) {
     static std::atomic<int> n{0}; const int k = n++;
     if (k < 6 || (k % 120) == 0) {
         const uint32_t r31 = 0x82F50000u + 528u;   // lis r11,-32011 ; addi r31,r11,528
-        printf("[LOTRSTATE] frame #%d state[83114BE4]=%d flag[r31+5240=%08X]=%u [r31+5188]=%08X [r31+5220]=%u [r31+4984]=%d sid=%d\n", k,
-               (int32_t)PPC_LOAD_U32(0x83114BE4u), r31 + 5240, PPC_LOAD_U32(r31 + 5240), PPC_LOAD_U32(r31 + 5188), PPC_LOAD_U32(r31 + 5220), (int32_t)PPC_LOAD_U32(r31 + 4984), g_sched_id);
+        printf("[LOTRSTATE] frame #%d state[83114BE4]=%d flag[r31+5240=%08X]=%u [r31+5188]=%08X [r31+5220]=%u [r31+4984]=%d screenflag[83115EC2]=%u obj[0]=%08X sid=%d\n", k,
+               (int32_t)PPC_LOAD_U32(0x83114BE4u), r31 + 5240, PPC_LOAD_U32(r31 + 5240), PPC_LOAD_U32(r31 + 5188), PPC_LOAD_U32(r31 + 5220), (int32_t)PPC_LOAD_U32(r31 + 4984), (unsigned)PPC_LOAD_U8(0x83115EC2u), PPC_LOAD_U32(ctx.r3.u32), g_sched_id);
+        { auto fl = [&](uint32_t off) { uint32_t v = PPC_LOAD_U32(r31 + off); float f; __builtin_memcpy(&f, &v, 4); return (double)f; };
+          printf("[LOTRSTATE] floats: dt[5020]=%g [5016]=%g [5048]=%g [5028 frames]=%u [5032]=%u [4992 time]=%08X %08X" "%c", fl(5020), fl(5016), fl(5048), PPC_LOAD_U32(r31 + 5028), PPC_LOAD_U32(r31 + 5032), PPC_LOAD_U32(r31 + 4992), PPC_LOAD_U32(r31 + 4996), 10); }
         fflush(stdout);
     }
     __imp__sub_8277D1D8(ctx, base);
@@ -153,9 +156,9 @@ PPC_FUNC(sub_8247DC70) {
     extern "C" PPC_FUNC(__imp__sub_##A); \
     PPC_FUNC(sub_##A) { \
         static std::atomic<int> n{0}; const int k = n++; \
-        if (k < 4) { printf("[LOTRFLOW] enter sub_" #A " #%d r3=%08X r4=%08X lr=%08X sid=%d\n", k, ctx.r3.u32, ctx.r4.u32, (uint32_t)ctx.lr, g_sched_id); fflush(stdout); } \
+        if (k < 40) { printf("[LOTRFLOW] enter sub_" #A " #%d r3=%08X r4=%08X lr=%08X sid=%d\n", k, ctx.r3.u32, ctx.r4.u32, (uint32_t)ctx.lr, g_sched_id); fflush(stdout); } \
         __imp__sub_##A(ctx, base); \
-        if (k < 4) { printf("[LOTRFLOW] leave sub_" #A " #%d r3=%08X sid=%d\n", k, ctx.r3.u32, g_sched_id); fflush(stdout); } \
+        if (k < 40) { printf("[LOTRFLOW] leave sub_" #A " #%d r3=%08X sid=%d\n", k, ctx.r3.u32, g_sched_id); fflush(stdout); } \
     }
 LOTR_ENTRY_HOOK(824A1A50)
 LOTR_ENTRY_HOOK(824A1098)
@@ -174,3 +177,91 @@ PPC_FUNC(sub_82448E08) {
     __imp__sub_82448E08(ctx, base);
     if (k < 60) { printf("[LOTRSCRIPT] leave #%d r3=%08X sid=%d" "%c", k, ctx.r3.u32, g_sched_id, 10); fflush(stdout); }
 }
+
+// Run 52: the job functions pushed after LoadData: enter/leave (what finishes, what hangs).
+LOTR_ENTRY_HOOK(8277BFF8)
+LOTR_ENTRY_HOOK(8275CE38)
+LOTR_ENTRY_HOOK(82B24580)
+LOTR_ENTRY_HOOK(82761CC8)
+
+// Run 57: count calls of possible D3D packet emitters (functions that build a type-3 PM4 header 0xC000xx00 with opcode 0x34/0x22/0x36): are any draws issued?
+#define LOTR_COUNT_HOOK(A) \
+    extern "C" PPC_FUNC(__imp__sub_##A); \
+    PPC_FUNC(sub_##A) { \
+        static std::atomic<int> n{0}; const int k = n++; \
+        if (k < 3 || (k % 1000) == 0) { printf("[LOTRCALLS] sub_" #A " #%d r3=%08X r4=%08X lr=%08X sid=%d\n", k, ctx.r3.u32, ctx.r4.u32, (uint32_t)ctx.lr, g_sched_id); fflush(stdout); } \
+        __imp__sub_##A(ctx, base); \
+    }
+LOTR_COUNT_HOOK(82D0DD58)
+LOTR_COUNT_HOOK(82D11A60)
+LOTR_COUNT_HOOK(82D11BB8)
+LOTR_COUNT_HOOK(82D16220)
+LOTR_COUNT_HOOK(82D17B98)
+
+// Run 63: sub_82D0F880 = D3D segment submit (r3 device, r4 command buffer write ptr, r5 segment address, r6 size/flags, r7 pad, r8, r9 flag). It builds the
+// one-record list that sub_82D0EE50 writes into the ring as INDIRECT_BUFFER packets; size 0 writes nothing. Print what it is called with.
+extern "C" PPC_FUNC(__imp__sub_82D0F880);
+PPC_FUNC(sub_82D0F880) {
+    static std::atomic<int> n{0}; const int k = n++;
+    if (k < 12 || (k % 2000) == 0) { printf("[LOTRSUBMIT] sub_82D0F880 #%d dev=%08X r4=%08X addr=%08X size/flags=%08X r7=%08X r8=%08X r9=%08X lr=%08X sid=%d\n", k, ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32, ctx.r9.u32, (uint32_t)ctx.lr, g_sched_id); fflush(stdout); }
+    __imp__sub_82D0F880(ctx, base);
+}
+
+// Run 65-66 (evidence: with the HSIO answer fixed the ring gets packets, CP_RB_WPTR moves, then the render thread sits in D3D's BlockOnFence
+// sub_82D0E980 -> sub_82D0A540 -> sub_82D1E1C8 -> the GPU-hang dump sub_82D1D908, sleeping in sub_82CFC408): nothing ever completes the fence, because the
+// TCS runtime walks the ring and advances the GET mirror from hooks at TCS's BlockOnFence (822AE698), ring wait (822AD778), phase wait (822AD6A0) and kick
+// (822AE048) that LOTR's generated code does not have. LOTR's BlockOnFence is sub_82D0E980(dev r3, fence r4): it loops while (put - fence) < (put - get),
+// get = *[dev+11024] (TCS +10896), put = [dev+11036] (TCS +10908). Same model as ppc_ringbuf_advance_get: execute what was submitted (walk the ring), then
+// let the awaited fence read as completed. LSWTCS_LOTR_GPUWALK=0 turns it off.
+extern "C" PPC_FUNC(__imp__sub_82D0E980);
+PPC_FUNC(sub_82D0E980) {
+    static const bool on = [] { const char* e = getenv("LSWTCS_LOTR_GPUWALK"); return !(e && e[0] == '0'); }();
+    if (on) {
+        const uint32_t dev = ctx.r3.u32, fence = ctx.r4.u32;
+        g_fence_dev = dev;
+        pm4_walk_site(&ctx, WALK_FENCE);
+        const uint32_t mirror = PPC_LOAD_U32(dev + 11024);
+        if (mirror >= 0x80000000u) {
+            const uint32_t put = PPC_LOAD_U32(dev + 11036), get = PPC_LOAD_U32(mirror);
+            uint32_t f = fence;
+            if (!f) f = put;
+            if ((uint32_t)(put - f) <= (uint32_t)(put - get)) {   // not completed yet
+                if ((uint32_t)(f - put) < 0x80000000u && f != put) f = put;
+                PPC_STORE_U32(mirror, f);
+            }
+            static std::atomic<int> n{0}; const int k = n++;
+            if (k < 8 || (k % 2000) == 0) { printf("[LOTRFENCE] BlockOnFence #%d dev=%08X fence=%08X put=%08X get(before)=%08X rptr=%u wptr=%u" "%c", k, dev, fence, put, get, g_rb_rptr_dwords, PPC_LOAD_U32(0x7FC80714u), 10); fflush(stdout); }
+        }
+    }
+    __imp__sub_82D0E980(ctx, base);
+}
+
+// Run 68 (the render thread then waited in sub_82D0E378): the other two waits of the TCS family. sub_82D0E378(dev r3, r4, phase r5) = TCS 822AD6A0: waits until
+// ((phase - [mirror+4]) & 3) == 0, mirror = [dev+11024]. sub_82D0E410(dev r3, start r4, len r5) = TCS 822AD778: ring-window wait on [mirror+60]. Model "the GPU has
+// caught up": walk the ring, then write the awaited value (as lswtcs_ad6a0_phase / lswtcs_ad778_get do for TCS).
+extern "C" PPC_FUNC(__imp__sub_82D0E378);
+extern "C" PPC_FUNC(__imp__sub_82D0E410);
+static bool lotr_gpuwalk_on() { static const bool on = [] { const char* e = getenv("LSWTCS_LOTR_GPUWALK"); return !(e && e[0] == '0'); }(); return on; }
+PPC_FUNC(sub_82D0E378) {
+    if (lotr_gpuwalk_on()) {
+        const uint32_t dev = ctx.r3.u32, phase = ctx.r5.u32;
+        pm4_walk_site(&ctx, WALK_PHASE);
+        const uint32_t mirror = PPC_LOAD_U32(dev + 11024);
+        if (mirror >= 0x80000000u) PPC_STORE_U32(mirror + 4, phase);
+        static std::atomic<int> n{0}; const int k = n++;
+        if (k < 6 || (k % 2000) == 0) { printf("[LOTRFENCE] phase wait #%d dev=%08X phase=%08X" "%c", k, dev, phase, 10); fflush(stdout); }
+    }
+    __imp__sub_82D0E378(ctx, base);
+}
+PPC_FUNC(sub_82D0E410) {
+    if (lotr_gpuwalk_on()) {
+        const uint32_t dev = ctx.r3.u32, start = ctx.r4.u32;
+        pm4_walk_site(&ctx, WALK_RING);
+        const uint32_t mirror = PPC_LOAD_U32(dev + 11024);
+        if (mirror >= 0x80000000u) PPC_STORE_U32(mirror + 60, start);
+        static std::atomic<int> n{0}; const int k = n++;
+        if (k < 6 || (k % 2000) == 0) { printf("[LOTRFENCE] ring window wait #%d dev=%08X start=%08X len=%08X" "%c", k, dev, start, ctx.r5.u32, 10); fflush(stdout); }
+    }
+    __imp__sub_82D0E410(ctx, base);
+}
+#include "lotr_fn_counts.inc"   // generated by tools/gen_fn_counts.py: D3D region call counters ([FNCOUNT])

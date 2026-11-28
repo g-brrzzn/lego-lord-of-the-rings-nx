@@ -10532,6 +10532,13 @@ PPC_FUNC(__imp__VdIsHSIOTrainingSucceeded) {
     // Return 0 (training NOT done) so the init code sets *(0x82FE0E00)=1,
     // which unblocks AEEB0's ring buffer submission path.
     // Returning 1 (done) sets the flag to 0 and permanently blocks AEEB0.
+#ifdef LSW_GAME_LOTR
+    // LOTR (runs 63-64): D3D stores (VdIsHSIOTrainingSucceeded() == 0) in the global 0x8314E08C and, when it is 1 ("training failed"), sets bit 1 of
+    // device+11069 at the end of a frame (sub_82D0FDC0); with that bit set and device+21940 empty, sub_82D0EE50 writes NOTHING into the ring (the recorded
+    // command segments are dropped: CP_RB_WPTR stayed at 31 dwords, 0 draws). Xbox and Xenia answer 1. LSWTCS_LOTR_HSIO=0 restores the TCS answer.
+    { static const bool on = [] { const char* e = getenv("LSWTCS_LOTR_HSIO"); return !(e && e[0] == '0'); }();
+      if (on) { ctx.r3.u32 = 1; return; } }
+#endif
     dbg_ram("[Vd] VdIsHSIOTrainingSucceeded -> 0\n");
     ctx.r3.u32 = 0;
 }
