@@ -286,3 +286,26 @@ Every run and decision, in order. Append; never shorten (the full history is par
   or storage state; a timer or a counter read from a kernel variable). No import-call trace exists; the next step is a generic per-import call counter
   (a `--wrap` or a table generated from `private/imports.txt`) to list which real and stubbed imports the main thread calls after Read#101.
 - Stopped after more than 3 diagnostic runs without a cause (4: runs 30-33), as agreed.
+
+## 28 November 2026 (night, end): runs 34-37, per-import call counter
+
+- **`[IMPCOUNT]`** (`kernel_stubs.cpp`, LOTR only; `LSWTCS_IMPCOUNT=0` turns it off): the import prologue (`PPC_FUNC_PROLOGUE` /
+  `_TURNFREE` in that file, which every `PPC_FUNC(__imp__X)` there starts with) counts calls per name and per scheduler id; a thread prints the
+  names whose count changed every 5 s with the last lr and r3-r5. Imports defined in other files (`main.cpp`, `lsw_net.inc`, ...) that use the generated
+  prologue are not counted.
+- **Run 34 (build 26, 50 s), what repeats in 5 s at t=40 s on the main thread (sid 0, ~300 frames):** `XamInputGetState` 1200 (4 pads x 300,
+  lr 0x824491C8), `XamInputGetCapabilities` 300 (lr 0x82CFC65C), `XamInputSetState` 300 (lr 0x82CFC6B0), `XNotifyGetNext` 300 (lr 0x82553B64, listener
+  0xF001006D, nothing queued), `MmQueryStatistics` 300 (lr 0x82CFD474), `MmSetAddressProtect` 300 (lr 0x824DA0C8, r3=0x95B11000 r4=0x500000 r5=4),
+  `RtlTryEnterCriticalSection` 11,400, `RtlEnter/LeaveCriticalSection`, `NtReleaseSemaphore`/`KeDelayExecutionThread` (render-thread sync).
+  Render thread (sid 7): `VdSwap`, `VdGetSystemCommandBuffer`, `VdRetrainEDRAM`, `VdCallGraphicsNotificationRoutines`, `KfAcquireSpinLock`, `KeSetEvent` per frame.
+  Audio threads (sid 10, 11): `XAudioGetVoiceCategoryVolume`, `XAudioSubmitRenderDriverFrame`, `KeWaitForMultipleObjects` ~190 per second. No file, content, profile, sign-in
+  or storage import is called after the reads; the main thread polls only input, notifications, memory statistics and its own locks.
+- **Run 35 (build 27):** `MmQueryStatistics` title-available figure the game sees every frame: 416 MB, 160 MB, then 32 MB for the rest of the run (the
+  runtime reports the largest block the physical allocator still has).
+- **Run 36 (build 28, `profiles/lotr-mmfixed.env`, `LSWTCS_LOTR_MMFIXED=1`: constant 416 MB after the first 3 calls):** no change (101 reads, 0 draws). The memory figure is not the cause.
+- **Run 37 (`profiles/lotr-autostart.env`, `LSWTCS_AUTOSTART=1`, Start/A pulses through `XamInputGetState`):** no change. Input is not the cause (UNVERIFIED that
+  these pulses reach the game's menu code: the game polls 4 pads and only pad 0 answers with data).
+- **Open:** the polled answers (input, notify, memory) are not what holds the game. Not polled but possible: the game waits on a value it reads from guest memory
+  (a timer through `KeQueryPerformanceCounter`/`mftb`, or a kernel variable) or on a worker/job count; `MmSetAddressProtect` on the 5 MB range every frame
+  (its r5=4 is PAGE_READWRITE; the stub's answer is unchecked) is odd. The next step is to read the main thread's state function
+  (`sub_82495BA8` and its callees `sub_824942E0`, `sub_82762CD0`, `sub_8245DA60`) for the global it tests. Stopped after 3 diagnostic runs without a cause, as agreed.

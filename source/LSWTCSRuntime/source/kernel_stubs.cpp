@@ -51,8 +51,17 @@ static void offturn_rejoin(const char* why);
 #undef PPC_FUNC_PROLOGUE
 #define PPC_FUNC_PROLOGUE_BODY() do { __builtin_assume(((size_t)base & 0x1F) == 0); \
     if (__builtin_expect((((++lswtcs_gil_ctr) & 0x3FFu) == 0u), 0)) lswtcs_gil_quantum(); } while (0)
-#define PPC_FUNC_PROLOGUE_TURNFREE() PPC_FUNC_PROLOGUE_BODY()
-#define PPC_FUNC_PROLOGUE() do { if (__builtin_expect(g_guest_off_turn, 0)) offturn_rejoin(__func__); PPC_FUNC_PROLOGUE_BODY(); } while (0)
+#ifdef LSW_GAME_LOTR
+// LOTR [IMPCOUNT] (LSWTCS_IMPCOUNT, default 1; 0 off): every kernel import (a PPC_FUNC named __imp__X in this file) counts its calls per
+// name and per scheduler id; a thread dumps the changed ones every 5 s. Defined after g_sched_id, below.
+extern int g_lotr_impcount_on;
+extern "C" void lotr_imp_count(const char* name, PPCContext& ctx);
+#define LOTR_IMP_COUNT() do { if (__builtin_expect(g_lotr_impcount_on != 0, 0)) lotr_imp_count(__func__, ctx); } while (0)
+#else
+#define LOTR_IMP_COUNT() do {} while (0)
+#endif
+#define PPC_FUNC_PROLOGUE_TURNFREE() do { LOTR_IMP_COUNT(); PPC_FUNC_PROLOGUE_BODY(); } while (0)
+#define PPC_FUNC_PROLOGUE() do { LOTR_IMP_COUNT(); if (__builtin_expect(g_guest_off_turn, 0)) offturn_rejoin(__func__); PPC_FUNC_PROLOGUE_BODY(); } while (0)
 static uint32_t g_kernel_arena = 0;
 static uint64_t g_kernel_epoch_ms = 0;
 static size_t g_kernel_header_bytes = 0;
@@ -10580,6 +10589,64 @@ PPC_FUNC(__imp__ObDeleteSymbolicLink) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
 // ── Network multiplayer + Switch-account identity (LSWTCS_NET, LSWTCS_SWITCHID) ──
 #include "lsw_net.inc"
 #include "lsw_save_regression.inc"
+
+#ifdef LSW_GAME_LOTR
+// ── [IMPCOUNT] (see LOTR_IMP_COUNT above) ──────────────────────────────────────────────────────────
+int g_lotr_impcount_on = -1;   // -1: not read yet (the first call reads the environment)
+namespace {
+struct ImpEntry {
+    std::atomic<const char*> name{nullptr};
+    std::atomic<uint64_t> total{0}, per_sid[24]{};
+    std::atomic<uint32_t> lr{0}, r3{0}, r4{0}, r5{0};
+    uint64_t reported = 0, rep_sid[24] = {};
+};
+constexpr int kImpSlots = 2048;
+ImpEntry g_imp[kImpSlots];
+void imp_dump_thread() {
+    const auto t0 = std::chrono::steady_clock::now();
+    for (;;) {
+        std::this_thread::sleep_for(std::chrono::seconds(5));
+        const long long secs = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - t0).count();
+        for (int i = 0; i < kImpSlots; ++i) {
+            ImpEntry& e = g_imp[i];
+            const char* nm = e.name.load();
+            const uint64_t tot = e.total.load();
+            if (!nm || tot == e.reported) continue;
+            char sids[256]; int k = 0; sids[0] = 0;
+            for (int s = 0; s < 24 && k < 230; ++s) { const uint64_t v = e.per_sid[s].load(); if (v != e.rep_sid[s]) { k += snprintf(sids + k, sizeof sids - k, " s%d+%llu", s, (unsigned long long)(v - e.rep_sid[s])); e.rep_sid[s] = v; } }
+            printf("[IMPCOUNT] t=%llds %s total=%llu (+%llu) |%s | last lr=%08X r3=%08X r4=%08X r5=%08X\n", secs, nm + 7, (unsigned long long)tot,
+                   (unsigned long long)(tot - e.reported), sids, e.lr.load(), e.r3.load(), e.r4.load(), e.r5.load());
+            e.reported = tot;
+        }
+        fflush(stdout);
+    }
+}
+}
+extern "C" void lotr_imp_count(const char* name, PPCContext& ctx) {
+    if (g_lotr_impcount_on < 0) {
+        const char* e = getenv("LSWTCS_IMPCOUNT");
+        const int on = (e && e[0] == '0') ? 0 : 1;
+        if (on) std::thread(imp_dump_thread).detach();
+        g_lotr_impcount_on = on;
+        if (!on) return;
+    }
+    if (strncmp(name, "__imp__", 7) != 0 || strncmp(name, "__imp__sub_", 11) == 0) return;
+    uint32_t h = uint32_t((uintptr_t)name >> 3) * 2654435761u;
+    for (int p = 0; p < kImpSlots; ++p) {
+        ImpEntry& e = g_imp[(h + p) % kImpSlots];
+        const char* cur = e.name.load();
+        if (!cur) { const char* exp = nullptr; if (!e.name.compare_exchange_strong(exp, name)) cur = exp; else cur = name; }
+        if (cur == name) {
+            e.total.fetch_add(1, std::memory_order_relaxed);
+            const int sid = g_sched_id;
+            if (sid >= 0 && sid < 24) e.per_sid[sid].fetch_add(1, std::memory_order_relaxed);
+            e.lr.store((uint32_t)ctx.lr, std::memory_order_relaxed); e.r3.store(ctx.r3.u32, std::memory_order_relaxed);
+            e.r4.store(ctx.r4.u32, std::memory_order_relaxed); e.r5.store(ctx.r5.u32, std::memory_order_relaxed);
+            return;
+        }
+    }
+}
+#endif
 
 // LOTR: kernel/XAM imports TCS did not need
 #include "lotr_kernel_imports.inc"

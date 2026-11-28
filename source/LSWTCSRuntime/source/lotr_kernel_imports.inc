@@ -70,7 +70,13 @@ PPC_FUNC(__imp__MmQueryStatistics) {
         return;
     }
     const uint32_t total = 0x00020000, kernel = 0x00000100;
-    const uint32_t avail_pages = lsw_phys_available() >> 12;
+    // A/B (run 35 evidence: the game polls this every frame from its main thread and the figure falls 416 MB -> 160 MB -> 32 MB
+    // after its own heaps are allocated; UNVERIFIED that it then holds back loading). LSWTCS_LOTR_MMFIXED=1: after the first 3 calls
+    // (heap sizing) report Xenia's constant instead of what the physical allocator has left.
+    static std::atomic<int> ncall{0};
+    static const bool fixed_after = [] { const char* e = getenv("LSWTCS_LOTR_MMFIXED"); return e && e[0] == '1'; }();
+    const int callk = ncall++;
+    const uint32_t avail_pages = (fixed_after && callk >= 3) ? 0x19FEFu : (lsw_phys_available() >> 12);
     const uint32_t title[11] = {avail_pages, 0x2FFE0000, 0x00160000, 0x00001000, 0x00000800, 0x00000100,
                                 0x00000800, 0x00000800, 0x00000800, 0x00000800, 0x00000800};
     const uint32_t system[11] = {0x00000000, 0x00000000, 0x00000000, 0x00001000, 0x00000800, 0x00000100,
@@ -81,6 +87,7 @@ PPC_FUNC(__imp__MmQueryStatistics) {
     for (int i = 0; i < 11; ++i) PPC_STORE_U32(s + 56 + 4 * i, system[i]);
     PPC_STORE_U32(s + 100, total - 1);
     LOTR_IMP_LOG("MmQueryStatistics -> title available pages 0x%X lr=0x%08X\n", title[0], (uint32_t)ctx.lr);
+    { static std::atomic<int> nq{0}; const int k = nq++; if (k < 6 || (k % 600) == 0) { printf("[LOTRIMP] MmQueryStatistics #%d: title available pages 0x%X (%u KB) lr=0x%08X sid=%d\n", k, title[0], title[0] * 4, (uint32_t)ctx.lr, g_sched_id); fflush(stdout); } }
     ctx.r3.u32 = 0;
 }
 
