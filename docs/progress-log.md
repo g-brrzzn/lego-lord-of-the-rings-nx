@@ -76,3 +76,22 @@ Every run and decision, in order. Append; never shorten (the full history is par
   ones gone). A second run of the tool on that output changes nothing, and regeneration is byte-stable.
 - TCS for comparison: 1,669 `// ERROR` lines in its raw output; the hot ones were patched by hand (`LSW_SWITCH_FIX`).
 - Tooling: `tools/probes/dis_probe.cpp` disassembles image ranges with this repo's XenonRecomp build.
+
+## 27 November 2026 (second session): M0.4, generated-code passes
+
+- `tools/passes/` (copies of TCS tools carry a header naming their TCS file; LOTR changes are marked "LOTR"):
+  - `prepare_context.py` (new): TCS's runtime-facing edits to `ppc_context.h`, taken from its cumulative patch: GIL
+    counter in the prologue, `PPC_HOST` address fold, scalar macros through it, function table above 4 GB, guarded
+    indirect calls, the guest-memory observer include. TCS's game-specific declarations (HLSL compiler hooks) left out.
+  - `fold_recomp_output.py` (+`--check`): 22,053 raw `base + ` accesses in 165 files through `PPC_HOST`.
+  - `check_empty_ops.py` (new, detection from TCS's `fill_tcs360_movie_ops.py`): **0 empty operations** (TCS had
+    about 8,600), so LOTR needs no fill pass.
+  - `pass_livein_regs.py` (+`--check`): 12,303 functions read a register local before writing it, 12,163 of them r12:
+    C++/SEH unwind funclets (`addi r31,r12,-112`, r12 = the parent's frame). 189 direct call sites pass registers.
+    Funclets reached only through the exception unwinder still get no r12 (same as TCS).
+  - `tune_context.py`: quiet float compares, `--fold-fast`, `--vec-rev` (18,363 sites).
+  - `widen_guest_ptr_checks.py`: 0 sites (LOTR has no hand guard patches yet).
+  - `make_nonvolatile_output.py`: copy without `volatile`; barriers at 19,958 loop headers and 75 fences.
+- `run_passes.py` runs them in TCS's order (raw `private/gen/m03` -> `private/gen/output` -> `private/gen/output_nv`,
+  1 min 44 s) and writes a SHA-256 manifest. **`--check`**: every tool's own check, then a rebuild into a temporary
+  folder compared byte for byte: 211 + 211 files, 0 differences.
