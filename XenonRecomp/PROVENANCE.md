@@ -3,7 +3,7 @@
 - Upstream: https://github.com/hedge-dev/XenonRecomp (MIT, `LICENSE.md`), commit
   `ddd128bcca99fe8bfbb99bea583c972351fa6ace`.
 - Plus TCS's `provenance/generator-reference.patch` (symbol lookup accepts size-0 symbols), as in the TCS checkout
-  `$TCS_ROOT/XenonRecomp` on 27 November 2026.
+  `$TCS_ROOT/XenonRecomp` (the TCS checkout; `private/paths.env`) on 27 November 2026.
 - Copied without `.git`, `build-ref` or logs. Changes made for LOTR after that are in this repo's Git history
   (`git log -- XenonRecomp`).
 - Check: built with `tools/build_xenonrecomp.cmd`, it regenerates `private/gen/output_locals_raw` (made with TCS's

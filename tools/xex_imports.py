@@ -8,7 +8,19 @@ import re
 import struct
 from pathlib import Path
 
-TCS = Path("$TCS_ROOT")
+def _tcs_root():
+    """The TCS checkout, from TCS_ROOT in the environment or private/paths.env (MSYS /c/... paths accepted)."""
+    import os, re
+    v = os.environ.get("TCS_ROOT")
+    if not v:
+        env = Path(__file__).resolve().parents[1] / "private/paths.env"
+        m = re.search(r"^TCS_ROOT=\"?([^\"\n]+)", env.read_text(encoding="utf-8"), re.M) if env.exists() else None
+        v = m.group(1) if m else ""
+    m = re.match(r"^/([a-zA-Z])/(.*)", v)
+    return Path(f"{m.group(1)}:/{m.group(2)}" if m else v)
+
+
+TCS = _tcs_root()
 
 
 def table(path):

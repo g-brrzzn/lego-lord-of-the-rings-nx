@@ -1,7 +1,7 @@
 # Probes built against XenonRecomp's own libraries
 
 Both link the reference XenonRecomp build in the TCS checkout (read only): `XenonUtils.lib`, `LibXenonAnalyse.lib`,
-`disasm.lib`, `fmt.lib` under `$TCS_ROOT/XenonRecomp/build-ref`.
+`disasm.lib`, `fmt.lib` under `$TCS_ROOT/XenonRecomp/build-ref` (`private/paths.env`).
 
 - `xex_probe.cpp`: loads a XEX with XenonUtils (decrypt + LZX), prints sections, writes the raw image
   (`private/image.bin`) and the import symbol names (`private/imports.txt`).

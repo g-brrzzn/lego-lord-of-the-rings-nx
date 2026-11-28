@@ -1,6 +1,6 @@
 # What we bring from the LEGO Star Wars: The Complete Saga port
 
-Everything in this file was learned on **lswtcs-nx** (`$TCS_ROOT`, public at
+Everything in this file was learned on **lswtcs-nx** (`$TCS_ROOT` in `private/paths.env`, public at
 https://github.com/lswtcs-nx/lswtcs-nx, v0.5.0 on 21 November 2026). Reusable, game-neutral techniques are also in
 **recomp-playbook** (`$PLAYBOOK_ROOT`, https://github.com/g-brrzzn/recomp-playbook).
 

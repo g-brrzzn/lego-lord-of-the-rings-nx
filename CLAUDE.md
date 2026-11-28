@@ -16,7 +16,9 @@ A static recompilation port, built the same way as our **LEGO Star Wars: The Com
 - graphics go through OpenGL on Mesa/Nouveau.
 It is not an emulator.
 
-- The TCS port lives at `$TCS_ROOT`. **Read it freely; never write to it from
+- Local paths (the TCS checkout, the playbook, the disc image) are in `private/paths.env` (not in Git): `TCS_ROOT`,
+  `PLAYBOOK_ROOT`, `DISC_ISO`.
+- The TCS port lives at `$TCS_ROOT` (github.com/lswtcs-nx/lswtcs-nx). **Read it freely; never write to it from
   this project.** Copy what you need into this repo, with a header comment naming the TCS file it came from.
 - The game-neutral techniques are in `$PLAYBOOK_ROOT` (public: github.com/g-brrzzn/recomp-playbook).
   Guides 05 (emulator, crash triage), 07 (GPU, video, caches) and 11 (memory and threads) matter most here.
@@ -72,5 +74,5 @@ It is not an emulator.
 | `tools/` | this project's tools (switch finder, XEX imports, XDVDFS reader, XEX probe) |
 | `private/` | not in Git: `default.xex`, the disc's file list, the decompressed image, generated code (`private/gen/`), logs |
 
-The disc image (the user's own copy): `$DISC_ISO`.
+The disc image (the user's own copy): `$DISC_ISO` in `private/paths.env`.
 `tools/xdvdfs.py` lists and extracts it, with no download needed.
