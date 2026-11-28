@@ -250,3 +250,22 @@ Every run and decision, in order. Append; never shorten (the full history is par
   is garbage when its lookup misses. Needs a function-bounds change in `recomp/lotr_locals.toml`, regen and a ~25 min GameCode
   rebuild. Not known to be on the stall's path (nothing in the stacks above calls it).
 - Diagnostics added: `[LOTRVD]` in `VdSetGraphicsInterruptCallback` / `VdSwap` (LOTR only, capped).
+
+## 28 November 2026 (night, last): runs 27-29, the GPU-interrupt hypothesis
+
+| Run | Build | Result | Finding |
+|---|---|---|---|
+| 27 | 20 | 45 s | `[LOTRIRQ]`: `pm4_fire_interrupt` is never called, and `KeSetEvent` is never called on a per-CPU work-queue event (device+11576+cpu*108+60) |
+| 28-29 | 21-22 | 40 s, 50 s | `[LOTRVD] ring`: ring base 0x9EFF3000, size 0x10000, rptr = CP_RB_WPTR (MMIO 0x7FC80714) = 31 dwords at every sampled `VdSwap` (up to ~#1000); the game's kick never moved the write pointer after init |
+
+- **What the D3D code does (read from the generated code, not run):** device+11576 holds 6 per-CPU work queues (108 bytes each; event at +60,
+  ring of 4 items at +92..). `sub_82D1BD08` queues an item on the current CPU and `KeSetEvent`s its event; the `sub_82D1CB50`
+  threads are the per-CPU consumers (event 0x84005E38 = device+11960 = CPU 3's queue event). The graphics callback
+  `sub_82D0E6B8` source 1 calls the user callback in the structure at device+11028 (+16 callback, +20 argument) and clears the CPU's bit
+  in its mask; source 0 (vblank) runs `sub_82D13700` (vblank counter, scheduled-swap queue, event at device+24460).
+- **Hypothesis not supported:** the interrupt path is not what is missing. The GPU ring is idle (no packets after the first 31 dwords), so no PM4_INTERRUPT
+  exists to fire; the idle consumer threads are the normal state for an engine that submits no GPU work. The ring is walked from TCS-address hooks
+  (`sub_822AE048` kick, fence/ring/phase waits) and `VdSwap`; none of the TCS hooks exists for LOTR, but the ring has nothing in it to walk
+  either way (UNVERIFIED that LOTR's kick does not need a hook: it stores CP_RB_WPTR through MMIO, which `walk_fence_note` reads directly).
+- **So "0 draws" is upstream:** the game submits nothing because it is not rendering a scene, which fits "loading stops" (no file calls after the first
+  1.3 MB). What the game's main loop waits for is still open. Stopped after 3 diagnostic runs as agreed.

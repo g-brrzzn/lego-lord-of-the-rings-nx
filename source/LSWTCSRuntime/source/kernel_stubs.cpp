@@ -4002,6 +4002,9 @@ PPC_FUNC(__imp__KeSetEvent) {
     if (ptr >= 0x83212790u && ptr < 0x832127E0u) { static int n = 0; if (n++ < 60)   // DIAG: XAudio worker sync objects
         dbg_ram("[XAEV] set 0x%08X type=%u state=%d lr=0x%08X\n", ptr, PPC_LOAD_U8(ptr), (int32_t)PPC_LOAD_U32(ptr + 4), (uint32_t)ctx.lr); }
     if ((lsw_vext_ptr(ptr) || (ptr >= 0x80000000u && ptr < 0xC0000000u))) {
+#ifdef LSW_GAME_LOTR
+        if (ptr >= 0x84002F80u + 11500u && ptr < 0x84002F80u + 12300u) { static std::atomic<int> n{0}; if (n++ < 20) { printf("[LOTRIRQ] KeSetEvent %08X (dev+%u) lr=%08X\n", ptr, ptr - 0x84002F80u, (uint32_t)ctx.lr); fflush(stdout); } }
+#endif
         PPC_STORE_U32(ptr + 4, 1);
         kewake_set(base, ptr);   // log87
     }
@@ -7440,6 +7443,9 @@ static void tex_snapshot_at_interrupt() {
     }
 }
 static void pm4_fire_interrupt(uint32_t cpu_mask) {
+#ifdef LSW_GAME_LOTR
+    { static std::atomic<int> n{0}; int k = n++; if (k < 12 || (k % 2000) == 0) { printf("[LOTRIRQ] pm4_fire_interrupt #%d mask=%02X callback=%08X isr_ctx=%d async_walker=%d serving=%d\n", k, cpu_mask, g_gfx_interrupt_callback, g_interrupt_ctx != nullptr, (int)t_async_walker, (int)t_isr_serving); fflush(stdout); } }
+#endif
     if (!g_gfx_interrupt_callback) return;
     if (!t_isr_serving) ++g_isr_fired;
     if (t_async_walker) {   // state I: no guest context here (log83: handed over; log85: queued until the frame is replayed)
@@ -9094,7 +9100,7 @@ PPC_FUNC(__imp__VdSwap) {
             // sub_822B7898 is never called.  Write 1 here before every VBlank dispatch.
             PPC_STORE_U32(0x7FC86544, 1);
 #ifdef LSW_GAME_LOTR
-            { static int nv = 0; if (nv++ < 6 || nv % 3000 == 0) { { const uint32_t d = g_gfx_interrupt_data, p0 = PPC_LOAD_U32(d + 10900), p1 = PPC_LOAD_U32(d + 11028); printf("[LOTRVD] VdSwap #%d: vblank callback %08X data %08X, event 84005E38 state %d | dev+10900=%08X (-> %08X) dev+11028=%08X (-> %08X) lr=%08X\n", nv, g_gfx_interrupt_callback, d, (int32_t)PPC_LOAD_U32(0x84005E38 + 4), p0, lsw_gptr82(p0) ? PPC_LOAD_U32(p0) : 0xDEADu, p1, lsw_gptr82(p1) ? PPC_LOAD_U32(p1) : 0xDEADu, (uint32_t)ctx.lr); } fflush(stdout); } }
+            { static int nv = 0; if (nv++ < 6 || nv % 200 == 0) { { printf("[LOTRVD] ring: base %08X size %X rptr %u | CP_RB_WPTR %u | walk calls %llu\n", g_rb_base, g_rb_size, g_rb_rptr_dwords, PPC_LOAD_U32(0x7FC80714u), (unsigned long long)g_kicks); } { const uint32_t d = g_gfx_interrupt_data, p0 = PPC_LOAD_U32(d + 10900), p1 = PPC_LOAD_U32(d + 11028); printf("[LOTRVD] VdSwap #%d: vblank callback %08X data %08X, event 84005E38 state %d | dev+10900=%08X (-> %08X) dev+11028=%08X (-> %08X) lr=%08X\n", nv, g_gfx_interrupt_callback, d, (int32_t)PPC_LOAD_U32(0x84005E38 + 4), p0, lsw_gptr82(p0) ? PPC_LOAD_U32(p0) : 0xDEADu, p1, lsw_gptr82(p1) ? PPC_LOAD_U32(p1) : 0xDEADu, (uint32_t)ctx.lr); } fflush(stdout); } }
 #endif
 
             icb.r3.u32    = 0;                    // source: VBlank
