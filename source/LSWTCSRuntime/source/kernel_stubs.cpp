@@ -8383,6 +8383,11 @@ static void pm4_process_ring_flat_impl(bool allow_drain) {
                 else if (op == 0x64 && rb_read(pos + 1) == 0x53574150u) geom_swap_packet(rb_read(pos + 2));
                 else if ((op == 0x3F || op == 0x37) && body >= 2) {
                     const uint32_t iba = rb_read(pos + 1), ibl = rb_read(pos + 2) & 0xFFFFF;
+#ifdef LSW_GAME_LOTR
+                    { static std::atomic<int> nib{0}; const int ki = nib++;   // Run 82: the IBs the ring walker runs, with the bin state (predicated tiling)
+                      if (ki < 150 || (ki % 3000) == 0) { printf("[LOTRIB] #%d swap %llu ib=%08X/%u sel=%016llX mask=%016llX wo=%08X wsc=%08X..%08X\n", ki, (unsigned long long)g_geom_swaps_pub, iba, ibl,
+                          (unsigned long long)g_bin_select, (unsigned long long)g_bin_mask, g_xe_regs[0x2080], g_xe_regs[0x2081], g_xe_regs[0x2082]); fflush(stdout); } }
+#endif
                     const size_t tl_d0 = tile_ib_log_begin(iba, ibl);
                     tile_skip_begin(iba, ibl);
                     const bool off = walk_off_ib_begin(ibl);

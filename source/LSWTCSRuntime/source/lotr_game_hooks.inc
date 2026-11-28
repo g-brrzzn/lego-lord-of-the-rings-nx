@@ -24,13 +24,18 @@ PPC_FUNC(sub_82432C90) {
 // r3-r10 and two on the stack). Run 7 faulted in the memcpy below it writing near guest 0x00100000.
 PPC_FUNC(sub_82CFB8B0) {
     static int n = 0;
-    if (n++ < 24) {
+    if (n++ < 24 || ctx.r3.u32 >= 0x400) {
         printf("[XGTILE] #%d r3=%08X r4=%08X r5=%08X r6=%08X r7=%08X r8=%08X r9=%08X r10=%08X sp+84=%08X sp+92=%08X lr=%08X\n",
                n, ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32, ctx.r9.u32, ctx.r10.u32,
                PPC_LOAD_U32(ctx.r1.u32 + 84), PPC_LOAD_U32(ctx.r1.u32 + 92), (uint32_t)ctx.lr);
         fflush(stdout);
     }
+    const bool big = ctx.r3.u32 == 0x400 && ctx.r4.u32 == 0x400 && ctx.r6.u32 == 0x12;   // Run 85: the legal-screen texture (1024x1024 DXT1): is it all there before/after tiling?
+    uint32_t nz0[4] = {0, 0, 0, 0}; const uint32_t dst = ctx.r8.u32, words = 0x400 * 0x400 / 2 / 4;
+    auto count = [&](uint32_t* nz) { for (uint32_t i = 0; i < words; ++i) if (PPC_LOAD_U32(dst + i * 4)) ++nz[i * 4 / words]; };
+    if (big) count(nz0);
     __imp__sub_82CFB8B0(ctx, base);
+    if (big) { uint32_t nz1[4] = {0, 0, 0, 0}; count(nz1); static int nb = 0; if (nb++ < 6) { printf("[XGTILE] 1024x1024 DXT1 at %08X: nonzero words per quarter before %u %u %u %u after %u %u %u %u (of %u each)" "%c", dst, nz0[0], nz0[1], nz0[2], nz0[3], nz1[0], nz1[1], nz1[2], nz1[3], words / 4, 10); fflush(stdout); } }
 }
 
 // sub_82C865A0: the XDK memset (r3 destination, r4 byte, r5 count; returns r3 unchanged). Run 20 (evidence: the inflate's

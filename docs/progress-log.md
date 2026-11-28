@@ -385,3 +385,12 @@ Every run and decision, in order. Append; never shorten (the full history is par
 - **Run 80 (build 60, `profiles/lotr-nopred.env`, `LSWTCS_PREDICATE=0`):** the game stops advancing (212 frames, no function counter changes after ~60 s). Predication must stay on; it does not explain the crop by itself.
 - Next: read how LOTR's D3D drives tiles (BIN_MASK/BIN_SELECT packets 0x50/0x51/0x60-0x63 in the stream, the EDRAM resolve handling in the TCS walker) and compare the PM4 trace of one frame
   (`LSWTCS_PM4TRACE`) with a TCS frame; also the black replays 1100/1400 (2793 draws).
+
+## 28 November 2026 (night, end 6): runs 81-87, the legal-screen picture (evidence, cause open)
+
+- **Tiling is not the cause.** `[LOTRIB]` (new, `kernel_stubs.cpp`, first 150 IBs the ring walker runs): frame 0 runs the clear IB `1F0031A0` three times with bin select `80000003 / 0C / 30` and window offsets (predicated tiling works there);
+  the legal-screen frames (swaps 10-14) run one 1156-dword IB once with select FFFFFFFF. `LSWTCS_GLUNTILEDBG` shows one segment (290 draws + 1 resolve) in replays 301/601/901. So the crop does not come from missing tiles; the earlier hypothesis is withdrawn.
+- **The picture's texture** (draw #122, 1280x720 strip quad, `f6=88000002,0EB72052,007FE3FF,06A80D10,00000C03,00000A10`): tiled, pitch 32 (=1024), DXT1, endian 1 (8in16), 1024x1024, base 0EB72000. Its 512 KB hold 4100-5600 non-zero words per 32 KB, evenly over the whole range:
+  the data looks complete (black DXT1 blocks are zero words). Yet the picture shows the logo/text squeezed ~3.2x horizontally and cut at x~320.
+- **Not tied to the picture:** `LSWTCS_PREDICATE=0` stops the game (run 80). `[XGTILE]` (sub_82CFB8B0) leaves most 1024x1024 DXT1 destinations unchanged (before == after), i.e. it is not the producer of those pixels as called.
+- Open: sampler/UV or vertex data of the quad (c0 / vertex fetch) versus the decode of an endian-1 DXT1 texture; compare with the original layout. Replay 1100/1400 black frames untouched.

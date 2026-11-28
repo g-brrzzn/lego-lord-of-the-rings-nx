@@ -2345,6 +2345,14 @@ void collect_units(const LswGlShader* s, const uint32_t* fetch_all, bool gpurt, 
             snprintf(b, sizeof b, " u%u:f%u%s fmt%u %ux%u dim%u/%u swz%03o base%08X%s", u.unit, u.fetch_constant,
                      u.is_signed ? "s" : "", fmt, w, h, dim, u.dimension, gswz, base, how);
             g_unit_log += b;
+            snprintf(b, sizeof b, " f6=%08X,%08X,%08X,%08X,%08X,%08X", f6[0], f6[1], f6[2], f6[3], f6[4], f6[5]);   // Run 86: the raw fetch constant
+            g_unit_log += b;
+            if (fmt == 18 && w == 1024 && h == 1024) {   // Run 86: how much of the 512 KB of texture data is non-zero, per 32 KB
+                const uint32_t* m = reinterpret_cast<const uint32_t*>(g_base + 0x80000000ull + base);
+                std::string s = " nz32K:";
+                for (uint32_t c = 0; c < 16; ++c) { uint32_t nz = 0; for (uint32_t i = 0; i < 8192; ++i) nz += m[c * 8192 + i] != 0; snprintf(b, sizeof b, " %u", nz); s += b; }
+                g_unit_log += s;
+            }
         }
         out.push_back({u.unit, want, tex, get_sampler(f6, u.sampler), map & 0xFFFu});
     }
