@@ -2671,7 +2671,7 @@ extern "C" bool lsw_initialize_kernel_variables() {
     }
     g_kernel_epoch_ms = lswtcs_now_ms();
     refresh_kernel_variables();
-    printf("[IMPORTS] all 13 variable slots backed; GPU clock=%u MHz, XEX header=%zu bytes\n",
+    printf("[IMPORTS] all %zu variable slots backed;", sizeof(lsw_kernel::bindings) / sizeof(lsw_kernel::bindings[0])); printf(" GPU clock=%u MHz, XEX header=%zu bytes\n",
            PPC_LOAD_U32(g_kernel_arena + 0xA0), header.size());
     fflush(stdout);
     return true;
@@ -10497,3 +10497,6 @@ PPC_FUNC(__imp__ObDeleteSymbolicLink) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
 // ── Network multiplayer + Switch-account identity (LSWTCS_NET, LSWTCS_SWITCHID) ──
 #include "lsw_net.inc"
 #include "lsw_save_regression.inc"
+
+// LOTR: kernel/XAM imports TCS did not need
+#include "lotr_kernel_imports.inc"

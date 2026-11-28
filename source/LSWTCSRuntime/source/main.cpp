@@ -1408,6 +1408,9 @@ int main() {
         }
     }
 
+#ifndef LSW_GAME_LOTR
+    // LOTR: the blocks below repair TCS's old Xenia memory dump at TCS addresses (vtable watch, critical section,
+    // job system, streaming counters, path separator). In LOTR those addresses hold other data: off.
     // Arm the fs-device vtable watchpoint AFTER image load (so the legit static
     // value 0x8213DBD0 is already in place and only corruption writes trip it).
     if (getenv("LSWTCS_WATCH")) {
@@ -1557,6 +1560,7 @@ int main() {
         }
     }
 
+#endif  // LSW_GAME_LOTR (TCS data repairs)
     // Build dispatch table from PPCFuncMappings (null-terminated)
     // Slot address: g_base + PPC_FUNC_TABLE_BASE + (addr - PPC_CODE_BASE) * 2
     // (relocated out of guest-usable memory — see ppc_context.h PPC_FUNC_TABLE_BASE)
@@ -1583,14 +1587,20 @@ int main() {
     // LSWTCS_CMDLOG=1: wrap the six script native-command veneer ladders with
     // logging thunks (kernel_stubs.cpp) — traces every GSC native command the
     // script VM issues. Must run before TABLEGUARD write-protects the table.
+#ifndef LSW_GAME_LOTR   // TCS: menu patches and script-VM veneers at TCS addresses
     if (!lsw_install_switch_menus(g_base)) return 1;
     lswtcs_cmdlog_install(g_base);
+#endif
 
     // LSWTCS_FNTRACE=hex,hex,…: wrap arbitrary guest functions' dispatch slots
     // with logging thunks (indirect calls only — see kernel_stubs.cpp).
     lswtcs_fntrace_install(g_base);
 
 
+#ifndef LSW_GAME_LOTR
+    // LOTR: everything from here to the kernel variables is TCS-specific: redirects of TCS functions, the scan for
+    // Xenia host pointers (LOTR's image comes from default.xex and its .data lies elsewhere, so the scan would zero
+    // real words), and TCS globals. Off in the LOTR build until each is found again or shown unneeded.
     // sub_8229DDB0 previously no-op'd: 0x82FCD190=1 fixes vsnprintf path; broad-scan
     // zeroes vtable pointers so the null-guarded bctrl in sub_82508480 is skipped safely.
 
@@ -1720,6 +1730,7 @@ int main() {
         *p = __builtin_bswap32(newval);
     }
 
+#endif  // LSW_GAME_LOTR (TCS redirects, scan, globals)
     // Resolve variable imports after snapshot scans, before any guest thread runs.
     if (!lsw_initialize_kernel_variables()) return 1;
 #ifndef __SWITCH__
@@ -1762,7 +1773,12 @@ int main() {
         ictx.r3.u32    = 1;        // DLL_THREAD_ATTACH
         ictx.fpscr.csr = 0x1F80u;
         printf("[INIT] main-thread per-thread init (sub_8229F180 attach)...\n");
+#ifdef LSW_GAME_LOTR
+        sub_82CFD8C0(ictx, g_base);   // LOTR: TCS sub_8229F180, found by tools/match_functions.py (callee of a
+                                      // matched function; UNVERIFIED until the first boot)
+#else
         sub_8229F180(ictx, g_base);
+#endif
         printf("[INIT] main-thread per-thread init done\n");
     }
 
@@ -1782,7 +1798,7 @@ int main() {
     }
 
     lsw_boot_mark("patches done, calling _xstart");
-    printf("[INIT] Calling _xstart at 0x8229E618\n");
+    printf("[INIT] Calling _xstart\n");   // LOTR: was "at 0x8229E618" (TCS's entry point)
     lswtcs_gil_enter();  // main thread joins the GIL (LSWTCS_GIL)
     _xstart(ctx, g_base);
 

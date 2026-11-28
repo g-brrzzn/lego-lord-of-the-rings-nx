@@ -46,7 +46,7 @@ extern "C" void lsw_prof_register(const char* name, int sched_id);
 extern "C" void lsw_log_async_core3();   // log_async.cpp (log99): the log writer starts before env.txt is read
 
 #ifndef LSW_DATA_DIR
-#define LSW_DATA_DIR "sdmc:/lswtcs"
+#define LSW_DATA_DIR "sdmc:/lotr"   // LOTR (TCS: sdmc:/lswtcs)
 #endif
 
 // The runtime's main() is compiled as lsw_runtime_main (-Dmain=lsw_runtime_main on main.cpp).
@@ -854,17 +854,19 @@ extern "C" int lsw_switch_guest_map(uint32_t guest, uint32_t size) {
 }
 
 // ---- game files (log107) ----------------------------------------------------------------------
-// A player copies the files of their own disc to sdmc:/lswtcs/ and nothing else: the game image is built from default.xex
-// at boot (lsw_xex_image.h), and a missing or wrong file shows a screen instead of a silent exit. The supported release is
-// the USA/Europe Rev 1 multilingual release (1.1); its checksums are in provenance/expected-inputs.json.
+// A player copies the files of their own disc to sdmc:/lotr/ and nothing else: the game image is built from default.xex
+// at boot (lsw_xex_image.h), and a missing or wrong file shows a screen instead of a silent exit.
+// LOTR: the supported release is the World disc (En,Fr,De,Es,It,Nl,Pt,Da,Pl,Ru; Redump), title 0x5752081D, media
+// 0x5AC0DB15. Sizes and hash from that disc's files (docs/00-feasibility.md).
 namespace {
-constexpr uint64_t kXexBytes = 17547264;
-constexpr const char* kXexSha256 = "c6152578061348e96500f6b6c07732cb4d3af36b9cb7bf461f900220e03436f0";
-// The image tests/xex_image_check.py builds on the PC from that default.xex; logged as a cross-check, never refused.
-constexpr const char* kImageSha256 = "eaa9522564d62b6c7e563a36bf8bd0998c76cf001a267f1d71860db2840050c6";
+constexpr uint64_t kXexBytes = 6631424;
+constexpr const char* kXexSha256 = "a998e3ae8f59d1f48d64274ca86ed5db9faa050ca587a1b42fc5f4fbdf72a54f";
+// The built image's hash, logged as a cross-check and never refused. Not recorded for LOTR yet: the log shows it.
+constexpr const char* kImageSha256 = "";
 struct DataFile { const char* name; uint64_t bytes; };
-constexpr DataFile kDataFiles[] = {{"game.DAT", 2546542496ull}, {"game1.DAT", 2508887880ull}};
-constexpr const char* kDataDirs[] = {"Movies", "audio"};
+constexpr DataFile kDataFiles[] = {{"GAME.DAT", 1714858271ull}, {"GAME0.DAT", 158022866ull}, {"GAME1.DAT", 1390883446ull},
+                                   {"GAME2.DAT", 1403796905ull}, {"GAME3.DAT", 1408289018ull}, {"GAME4.DAT", 192108526ull}};
+constexpr const char* kDataDirs[] = {};   // LOTR: movies and audio are inside the DAT files
 std::vector<uint8_t> g_xex_header;   // the first header_size bytes of default.xex (kernel_stubs.cpp: was xex_header.bin)
 
 struct HwAes : lsw_xex::Decryptor {   // libnx's AES-128-CBC on the CPU's crypto instructions; streams across calls
@@ -895,7 +897,7 @@ extern "C" void lsw_switch_fatal_screen(const char* title, const char* body) {
     fflush(stdout);
     if (g_stdout_log) fflush(g_stdout_log);
     consoleInit(nullptr);
-    printf("\n\n  LEGO Star Wars: The Complete Saga\n\n  %s\n\n", title);
+    printf("\n\n  LEGO The Lord of the Rings\n\n  %s\n\n", title);
     for (const char* p = body; *p;) {
         const char* nl = strchr(p, '\n');
         const int len = nl ? int(nl - p) : int(strlen(p));
@@ -939,16 +941,16 @@ extern "C" bool lsw_switch_check_game_files() {
     }
     if (!missing.empty()) {
         lsw_switch_fatal_screen("Game files not found",
-            ("These files from your own Xbox 360 disc are missing in sdmc:/lswtcs/:\n\n" + missing +
+            ("These files from your own Xbox 360 disc are missing in sdmc:/lotr/:\n\n" + missing +
              "\nCopy them from the disc, then start the game again.").c_str());
         return false;
     }
     if (!wrong.empty()) {
         lsw_switch_fatal_screen("Incomplete game files",
-            (wrong + "\nCopy them again from your disc. The port supports the USA/Europe Rev 1 release.").c_str());
+            (wrong + "\nCopy them again from your disc. The port supports the World release.").c_str());
         return false;
     }
-    printf("[NX] game files present: %s, game.DAT, game1.DAT, Movies/, audio/\n",
+    printf("[NX] game files present: %s, GAME.DAT, GAME0-4.DAT\n",
            stat(LSW_DATA_DIR "/default.xex", &st) == 0 ? "default.xex" : "image.bin (no default.xex)");
     return true;
 }
@@ -965,7 +967,7 @@ extern "C" int lsw_switch_image_from_xex(uint8_t* image, size_t capacity, uint32
     char msg[256];
     if (size != long(kXexBytes)) {
         fclose(f);
-        snprintf(msg, sizeof msg, "sdmc:/lswtcs/default.xex is %ld bytes; the USA/Europe Rev 1\nrelease (1.1) has %llu.",
+        snprintf(msg, sizeof msg, "sdmc:/lotr/default.xex is %ld bytes; the World release\nhas %llu.",
                  size, (unsigned long long)kXexBytes);
         lsw_switch_fatal_screen("Unsupported game version", msg);
         return -1;
@@ -989,7 +991,7 @@ extern "C" int lsw_switch_image_from_xex(uint8_t* image, size_t capacity, uint32
     sha256CalculateHash(digest, xex.data(), xex.size());
     to_hex(digest, 32, hex);
     if (strcmp(hex, kXexSha256) != 0) {
-        snprintf(msg, sizeof msg, "sdmc:/lswtcs/default.xex is not the USA/Europe Rev 1 release (1.1)\n"
+        snprintf(msg, sizeof msg, "sdmc:/lotr/default.xex is not the World release\n"
                                   "this port supports.\n\nSHA-256 %s", hex);
         lsw_switch_fatal_screen("Unsupported game version", msg);
         return -1;

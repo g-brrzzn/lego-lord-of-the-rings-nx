@@ -330,8 +330,10 @@ set_source_files_properties("${RT}/main.cpp" PROPERTIES COMPILE_DEFINITIONS "mai
 target_include_directories(lotr PRIVATE
     include/win32 "${RT}" "${RECOMP_OUTPUT}" "${LSW_ROOT}/LSWTCSRuntime/include" "${LSW_SIMDE_DIR}"
     "${XENIA_ROOT}/third_party/xxhash" include "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_compile_definitions(lotr PRIVATE LSW_ROOT_DIR="sdmc:/lotr" LSW_DATA_DIR="sdmc:/lotr")
+target_compile_definitions(lotr PRIVATE LSW_ROOT_DIR="sdmc:/lotr" LSW_DATA_DIR="sdmc:/lotr" LSW_GAME_LOTR=1)   # LOTR: TCS-only patches off
 target_compile_options(lotr PRIVATE ${LSW_ARCH_FLAGS} ${LSW_COMPAT} ${LSW_WIN32} -O2 -g -w -fno-strict-aliasing)
+# LOTR: declarations TCS kept in its hand-edited ppc_context.h (runtime target only)
+target_compile_options(lotr PRIVATE "SHELL:-include ${LSW_ROOT}/LSWTCSRuntime/include/lsw_runtime_decls.h")
 # log91 B: game code from an output copy with tune_tcs360_context.py --fold-fast. The runtime includes output/ppc_context.h by a
 # fixed path (table form, the same addresses except the unmapped 0xE0000000), so it learns of the fold here: main.cpp then refuses
 # the heap bypass and prints the build's line.

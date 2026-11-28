@@ -9,6 +9,30 @@
 namespace lsw_kernel {
 inline constexpr uint32_t arena_bytes = 0x10000, header_offset = 0x200;
 struct Binding { uint32_t slot, offset, bytes; const char* name; };
+#ifdef LSW_GAME_LOTR
+// LOTR (27 November 2026): its records, found by ordinal from TCS's table (tools/kernel_variables.py). LOTR has 12
+// variable imports (ordinals with no thunk): 10 of TCS's 13 (not the event, semaphore and timer object types) and two
+// more, xboxkrnl 0x156 and 0x1BF, which the export table names XboxHardwareInfo and VdGlobalXamDevice (UNVERIFIED names).
+// VdGlobalDevice / VdGlobalXamDevice: zeroed cells in the arena for the game's D3D init to fill (TCS pointed
+// VdGlobalDevice at a TCS global). XboxHardwareInfo: 16 bytes, flags 0 and 6 hardware threads, as Xenia.
+inline constexpr Binding bindings[] = {
+    {0x82000720, 0x000, 24, "KeTimeStampBundle"},
+    {0x82000688, 0x080, 28, "VdHSIOCalibrationLock"},
+    {0x82000678, 0x0A0, 4, "VdGpuClockInMHz"},
+    {0x82000528, 0x0A8, 8, "XboxKrnlVersion"},
+    {0x820005F4, 0x0B0, 4, "KeCertMonitorData"},
+    {0x820005F8, 0x120, 4, "VdGlobalDevice"},
+    {0x820005B8, 0x0B8, 4, "XexExecutableModuleHandle"},
+    {0x82000544, 0x0C0, 14, "ExLoadedCommandLine"},
+    {0x8200057C, 0x0E0, 4, "KeDebugMonitorData"},
+    {0x82000570, 0x100, 28, "ExThreadObjectType"},
+    {0x820005EC, 0x124, 16, "XboxHardwareInfo"},
+    {0x820005FC, 0x134, 4, "VdGlobalXamDevice"},
+};
+inline constexpr uint32_t kImageSize = 0x011E0000, kEntryPoint = 0x82CFC060;
+inline constexpr uint32_t kPoolAlloc = 0, kPoolFree = 0;   // not imported by LOTR (the object types using them are not either)
+inline constexpr uint32_t kDeviceSlot = 0;                 // no binding outside the arena
+#else
 inline constexpr Binding bindings[] = {
     {0x83290A3C, 0x000, 24, "KeTimeStampBundle"},
     {0x83290A6C, 0x020, 28, "ExEventObjectType"},
@@ -25,6 +49,10 @@ inline constexpr Binding bindings[] = {
     {0x83290BDC, 0x0E0, 4, "KeDebugMonitorData"},
     {0x83290BF4, 0x100, 28, "ExThreadObjectType"},
 };
+inline constexpr uint32_t kImageSize = 0x01460000, kEntryPoint = 0x8229E618;
+inline constexpr uint32_t kPoolAlloc = 0x8213E3B0, kPoolFree = 0x8213DC50;   // ExAllocatePoolTypeWithTag, ExFreePool thunks
+inline constexpr uint32_t kDeviceSlot = 0x83290B90;   // bound to an address outside the arena (TCS global 0x830CB7E4)
+#endif
 inline uint32_t read32(const uint8_t* p) {
     return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3];
 }
@@ -36,7 +64,7 @@ inline void write64(uint8_t* p, uint64_t v) {
     write32(p, uint32_t(v >> 32)); write32(p + 4, uint32_t(v));
 }
 inline uint32_t target(const Binding& b, uint32_t arena) {
-    return b.slot == 0x83290B90 ? b.offset : arena + b.offset;
+    return kDeviceSlot && b.slot == kDeviceSlot ? b.offset : arena + b.offset;   // LOTR: was 0x83290B90
 }
 inline bool valid_header(const uint8_t* h, size_t n) {
     return h && n >= 24 && n <= arena_bytes - header_offset
@@ -56,8 +84,8 @@ inline bool initialize(uint8_t* arena, uint32_t address,
     const uint32_t tags[] = {0x76657645, 0x616D6553, 0x656D6954, 0x65726854};
     for (unsigned i = 0; i < 4; ++i) {
         if (i != 3) {
-            write32(arena + offsets[i], 0x8213E3B0); // ExAllocatePoolTypeWithTag
-            write32(arena + offsets[i] + 4, 0x8213DC50); // ExFreePool
+            write32(arena + offsets[i], kPoolAlloc); // ExAllocatePoolTypeWithTag (LOTR: was 0x8213E3B0)
+            write32(arena + offsets[i] + 4, kPoolFree); // ExFreePool (LOTR: was 0x8213DC50)
         }
         write32(arena + offsets[i] + 24, tags[i]);
     }
@@ -66,15 +94,18 @@ inline bool initialize(uint8_t* arena, uint32_t address,
     arena[0x80] = 1; arena[0x81] = uint8_t((10000 + 255) >> 8);
     write32(arena + 0x80 + 16, 0xFFFFFFFFu);
     write32(arena + 0xA0, 500); // emulated Xenos MHz, never host GPU clocks
+#ifdef LSW_GAME_LOTR
+    arena[0x124 + 4] = 6;       // XboxHardwareInfo: number of hardware threads (Xenia)
+#endif
     // Pinned Xenia default compatibility version: 2.0.1888.0, four BE u16.
     arena[0xA9] = 2; arena[0xAC] = 0x07; arena[0xAD] = 0x60;
     std::memcpy(arena + 0xC0, "\"default.xex\"", 14);
     // Export -> cell -> LDR_DATA_TABLE_ENTRY -> copied XEX header.
     write32(arena + 0xB8, address + 0x140);
     write32(arena + 0x140 + 0x1C, 0x82000000);
-    write32(arena + 0x140 + 0x20, 0x01460000);
-    write32(arena + 0x140 + 0x38, 0x01460000);
-    write32(arena + 0x140 + 0x3C, 0x8229E618);
+    write32(arena + 0x140 + 0x20, kImageSize);    // LOTR: was 0x01460000
+    write32(arena + 0x140 + 0x38, kImageSize);
+    write32(arena + 0x140 + 0x3C, kEntryPoint);   // LOTR: was 0x8229E618
     write32(arena + 0x140 + 0x58, address + header_offset);
     std::memcpy(arena + header_offset, header, header_bytes);
     return true;

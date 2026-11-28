@@ -95,3 +95,59 @@ Every run and decision, in order. Append; never shorten (the full history is par
 - `run_passes.py` runs them in TCS's order (raw `private/gen/m03` -> `private/gen/output` -> `private/gen/output_nv`,
   1 min 44 s) and writes a SHA-256 manifest. **`--check`**: every tool's own check, then a rebuild into a temporary
   folder compared byte for byte: 211 + 211 files, 0 differences.
+
+## 27 November 2026 (second session): M0.5 started; M1 LZX, imports, matcher
+
+- **TCS sources imported** (`tools/import_tcs_sources.py`): `source/switch`, `source/LSWTCSRuntime`, `profiles/*.env`,
+  160 files, each with a first line naming its TCS path. Left out: TCS's icon (cover art), unit grouping and section
+  order (TCS's own hot functions), `native_reverb.cpp` (needs an include generated from TCS's game code).
+- **CMake** (`source/switch/CMakeLists.txt`): generated code from `private/gen/output_nv`; xenia-canary, SPIRV-Cross and
+  TCS's patched Mesa build used read-only from the TCS checkout (`LSW_DEPS_ROOT`, from `private/paths.env`); SIMDe from
+  XenonRecomp's copy; target `lotr`, data in `sdmc:/lotr`, NACP "LEGO The Lord of the Rings" 0.0.1-m0.
+  `tools/build_switch.sh` (devkitA64 GCC 16.1.0, Unix Makefiles, 2 jobs). One game unit with ctx functions and
+  live-in code compiles in 55 s.
+- **Generator fix:** `ctx_functions` code would not compile: with registers as locals, `PPCContext` has no r12/r14-r31
+  etc. XenonRecomp now writes `PPC_CONFIG_CTX_ALL_REGISTERS` when such functions exist, and XenonUtils'
+  `ppc_context.h` keeps every member then (the runtime's own `PPC_CONFIG_*_AS_LOCAL` tests are unchanged).
+- **LZX on the console** (`lsw_lzx.cpp`, written for this port from the format description, no third-party code; wired
+  into `lsw_xex_image.cpp` as compression 2). `tools/lzx_check.cmd` (`tests/lzx_oracle.cpp`): **0 bytes differ** from
+  libmspack over the 18.7 MB image, for the decoder alone and for the runtime's whole `build_image` path; 51 ms
+  decode, 129 ms with AES on the PC. libmspack is linked only into that PC test. LOTR's LZX window is 32 KB.
+  (`private/image.bin` differs from both in 2,794 bytes: XenonUtils rewrites the import table and thunks after
+  loading.)
+- **The 14 missing imports** (`lotr_kernel_imports.inc`, included at the end of `kernel_stubs.cpp`), Xenia's
+  semantics, each logging its first calls (`[LOTRIMP]`): `KeInitializeDpc`, `KeInsertQueueDpc` (recorded, not
+  dispatched, as Xenia), `KeSetCurrentProcessType`, `MmMapIoSpace`, `MmQueryStatistics` (Xenia's figures; UNVERIFIED
+  whether the engine sizes heaps from them), `RtlInitUnicodeString`, `RtlUnicodeStringToAnsiString`,
+  `RtlFreeAnsiString`, `_snprintf` (a real formatter: register and stack arguments; TCS's `sprintf`/`_vsnprintf`
+  still return 0), `VdSetDisplayModeOverride`, `XAudioGetSpeakerConfig`, `XamLoaderGet/SetLaunchData`,
+  `XamUserGetSigninInfo`. Not compiled or run yet.
+- **Function matcher** (`tools/match_functions.py`): function starts from `.pdata` + `bl` targets (TCS 23,110, LOTR
+  45,789), then exact masked bodies (124), unique strings (81), unique import sequences (36), and propagation along
+  callees/callers (+267): 508 TCS functions matched. Of the runtime's 188 named TCS function starts, **19 are found**
+  (TCS's exact-signature tool: 7 of 254 addresses). By region: xboxkrnl/xapi glue 5 of 6, D3D 6 of 25, engine I/O +
+  CRT 6 of 39, TT engine 2 of 62, XAudio/XMedia/HLSL/network 0 (LOTR uses XAudio2/XMCORE; those hooks do not carry
+  over as such). Results in `private/match_functions.csv`.
+- **Boot path made LOTR's** (all behind `LSW_GAME_LOTR`, set for the `lotr` target):
+  - `main()`: TCS's Xenia-dump repairs, TCS function redirects, the host-pointer scan (it would zero real LOTR
+    `.data`: LOTR's `.data` is at 0x82D80000, not TCS's 0x82E70000) and TCS globals are off. 54 TCS overrides
+    exist in the runtime; none collides with a LOTR function start.
+  - The main thread's attach call: TCS `sub_8229F180` -> LOTR `sub_82CFD8C0` (matcher, then checked by hand: the
+    same critical-section-guarded walk of attach callbacks). The matcher's `_xstart` pair (0x8229E618 -> 0x82CFC060)
+    is LOTR's real entry point from the XEX header.
+  - Kernel variables (`tools/kernel_variables.py`, by import ordinal from TCS's table, read from both games' clean
+    images made by `tools/probes/xex_clean_image.cpp`): LOTR has 12 variable imports (ordinals without a thunk), at
+    the start of `.rdata`: 10 of TCS's 13 plus xboxkrnl 0x156 and 0x1BF (XboxHardwareInfo, VdGlobalXamDevice by
+    the export table; names UNVERIFIED). Image size and entry point in the loader entry are LOTR's.
+  - Platform: `sdmc:/lotr`, LOTR's XEX size and SHA-256, the six `GAME*.DAT` with the disc's sizes, no `Movies/` or
+    `audio/` folders (inside the DATs).
+- **Build state:** all 42 game units and all libraries compile; the runtime needed TCS's declarations from its
+  hand-edited `ppc_context.h`, now in `lsw_runtime_decls.h`, force-included into the runtime only.
+- **M0 done: the NRO links** (28 November 2026). `tools/build_switch.sh` -> `build/switch/lotr.nro`, 56.8 MB (ELF
+  230 MB with -g1). No stubs were needed: the TCS overrides and hooks that name TCS functions missing in LOTR are
+  unreferenced, and `--gc-sections` drops them. Not run yet (no emulator or console run in this session).
+- **M1 still open** before the first emulator boot: ~35 TCS-address lines in `kernel_stubs.cpp` (mostly diagnostics
+  that read TCS globals; a few write, e.g. the frame-timer floor), the GPU interrupt path's TCS D3D offsets
+  (device +10900, tile slots +11316, callback 0x822D2BA0), `menu_switch.cpp`, and the hooks the matcher has not found
+  (169 of 188 named functions; XAudio/XMedia/HLSL/network do not carry over). Then Ryubing (`tools/emu_run.py` from
+  TCS, adapted).
