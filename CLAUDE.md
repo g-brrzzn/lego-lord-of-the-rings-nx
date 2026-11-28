@@ -35,7 +35,7 @@ It is not an emulator.
 ## Rules (from the TCS port; each cost us time once)
 
 - **Nothing is installed, published, pushed or contacted without his explicit OK.** Commit locally; push only when he
-  asks. There is no remote yet.
+  asks. The remote is the private GitHub repo `g-brrzzn/lego-lord-of-the-rings` (since 28 November 2026); push only when he asks.
 - **No game data in Git:** XEX, DAT files, images, generated code, saves, keys and personal paths stay under
   `private/` (ignored).
 - **Measure on the console.**
