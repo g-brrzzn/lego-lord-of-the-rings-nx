@@ -12,3 +12,12 @@ private/
 build*/
 __pycache__/
 *.pyc
+
+# XenonRecomp's submodules: copied locally from the TCS checkout by tools/setup_xenonrecomp.sh (pins in
+# XenonRecomp/PROVENANCE.md)
+XenonRecomp/thirdparty/fmt/
+XenonRecomp/thirdparty/libmspack/
+XenonRecomp/thirdparty/simde/
+XenonRecomp/thirdparty/tiny-AES-c/
+XenonRecomp/thirdparty/tomlplusplus/
+XenonRecomp/thirdparty/xxHash/
