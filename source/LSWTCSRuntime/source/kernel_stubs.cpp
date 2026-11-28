@@ -6515,6 +6515,22 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
                     g_xe_regs[0x2000], k ? vb : " none");
         }
     }
+#ifdef LSW_GAME_LOTR
+    {   // Run 88: the screen-space setup of 4-vertex draws (the legal-screen quad): surface, viewport transform, scissors, window offset, vertex positions
+        static std::atomic<int> nq{0};
+        extern uint64_t g_geom_swaps_pub;
+        if (nidx == 4 && prim == 6 && g_geom_swaps_pub >= 8 && nq < 2) { ++nq;
+            const uint32_t* R = g_xe_regs; auto fl = [](uint32_t w) { float x; __builtin_memcpy(&x, &w, 4); return x; };
+            printf("[LOTRQUAD] swap %llu prim=%u surf=%08X color=%08X depth=%08X vte=%08X clip=%08X sc_mode=%08X vp x(%g,%g) y(%g,%g) z(%g,%g) win_off=%08X win_sc=%08X..%08X scr_sc=%08X..%08X"
+                   "\n", (unsigned long long)g_geom_swaps_pub, prim, R[0x2000], R[0x2001], R[0x2002], R[0x2206], R[0x2204], R[0x2205], fl(R[0x210F]), fl(R[0x2110]), fl(R[0x2111]), fl(R[0x2112]), fl(R[0x2113]), fl(R[0x2114]),
+                   R[0x2080], R[0x2081], R[0x2082], R[0x200E], R[0x200F]);
+            printf("[LOTRQUAD]   vs float constants, non-zero rows of the first 64 (count %u):", (unsigned)d.vs_float_count); for (int r2 = 0; r2 < 64; ++r2) { const float* q = d.vs_float + r2 * 4; if (q[0] != 0 || q[1] != 0 || q[2] != 0 || q[3] != 0) printf("  c%d=(%g %g %g %g)", r2, q[0], q[1], q[2], q[3]); } printf("\n");
+            const uint32_t va = d.vfetch_count ? (d.vfetch_addr[0] < 0x20000000u ? d.vfetch_addr[0] + 0x80000000u : d.vfetch_addr[0]) : 0u; const uint32_t sz = d.vfetch_count ? d.vfetch_size[0] : 0u;
+            printf("[LOTRQUAD]   vfetch0 %08X size %u words:", va, sz);
+            if (va >= 0x80000000u && va < 0xA0000000u) for (int i = 0; i < 24; ++i) { uint32_t w = __builtin_bswap32(*reinterpret_cast<const uint32_t*>(g_base + va + i * 4)); printf(" %g/%08X", fl(w), w); }
+            printf("\n"); fflush(stdout); }
+    }
+#endif
     r.vertex_count = nidx; r.topology = topo; r.ib_32bit = idx32 ? 1 : 0;
     if (src == 0 || src == 1) {
         uint32_t bytes = nidx * (idx32 ? 4u : 2u);

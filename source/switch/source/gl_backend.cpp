@@ -2352,6 +2352,8 @@ void collect_units(const LswGlShader* s, const uint32_t* fetch_all, bool gpurt, 
                 std::string s = " nz32K:";
                 for (uint32_t c = 0; c < 16; ++c) { uint32_t nz = 0; for (uint32_t i = 0; i < 8192; ++i) nz += m[c * 8192 + i] != 0; snprintf(b, sizeof b, " %u", nz); s += b; }
                 g_unit_log += s;
+                static bool dumped = false;
+                if (!dumped) { dumped = true; char path[160]; lsw_log_path(path, sizeof path, "tex_1024_dxt1.bin"); if (FILE* fo = fopen(path, "wb")) { fwrite(m, 1, 0x80000, fo); fclose(fo); } }   // Run 92: raw guest bytes, decoded offline
             }
         }
         out.push_back({u.unit, want, tex, get_sampler(f6, u.sampler), map & 0xFFFu});
