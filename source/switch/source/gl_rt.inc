@@ -284,6 +284,18 @@ void blit(const HostTex& src, const HostTex& dst, int x, int y, int w, int h, in
     }
     ++g_blit_count;
     ++g_gl_epoch;
+    {   // Run 107 (A/B, LSWTCS_BLITFB=1): plain framebuffer blit for the 1:1 copy, to tell a bad blit shader/binding from a bad source
+        static const bool fbblit = env_on("LSWTCS_BLITFB", false);
+        if (fbblit && program_mode == 0 && !swap_rb) {
+            glDisable(GL_SCISSOR_TEST);
+            glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, single_fbo(src));
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, single_fbo(dst));
+            glBlitFramebuffer(x + offx, y + offy, x + offx + w, y + offy + h, x, y, x + w, y + h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            glEnable(GL_SCISSOR_TEST);
+            return;
+        }
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, single_fbo(dst));
     glUseProgram(bp.prog);
     glUniform2i(bp.u_off, offx, offy);
@@ -570,6 +582,24 @@ void do_resolve(const LswGpuDrawRec& r, bool copy = true, bool clears = true) {
                 if (composite) blit(src->t, *composite, r.rs_dest_x, r.rs_dest_y + int(row), w, h, x0 - r.rs_dest_x, y0 - (r.rs_dest_y + int(row)), mode, int32_t(sx), int32_t(sy));
                 else if (hand) resolve_hand_over(*src, *dst, r.rs_dest, dh);
                 else blit(src->t, dst->t, r.rs_dest_x, r.rs_dest_y, w, h, x0 - r.rs_dest_x, y0 - r.rs_dest_y, mode, int32_t(sx), int32_t(sy));
+                if (g_capture_frame && r.rs_dest_pitch == 1280 && w == 1280 && h == 720) {   // Run 105: the copy just made, read back
+                    std::vector<uint8_t> px(size_t(1280) * 720 * 4);
+                    glFinish(); glBindFramebuffer(GL_READ_FRAMEBUFFER, single_fbo(dst->t)); glPixelStorei(GL_PACK_ALIGNMENT, 1);
+                    glReadPixels(0, 0, 1280, 720, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+                    uint32_t nz = 0, rmax = 0; for (size_t i = 0; i < px.size(); i += 4) if (px[i] | px[i + 1] | px[i + 2]) { ++nz; rmax = std::max<uint32_t>(rmax, uint32_t((i / 4) % 1280)); }
+                    uint32_t snz = 0, equal = 0; { std::vector<uint8_t> sp(size_t(1280) * 720 * 4); glBindFramebuffer(GL_READ_FRAMEBUFFER, single_fbo(src->t)); glReadPixels(0, 0, 1280, 720, GL_RGBA, GL_UNSIGNED_BYTE, sp.data()); for (size_t i = 0; i < sp.size(); i += 4) { snz += (sp[i] | sp[i + 1] | sp[i + 2]) != 0; equal += sp[i] == px[i] && sp[i + 1] == px[i + 1] && sp[i + 2] == px[i + 2]; }
+                        static int sv = 0; if (sv++ < 2) { for (size_t i = 3; i < sp.size(); i += 4) { sp[i] = 255; px[i] = 255; } char p1[128], p2[128]; lsw_log_path(p1, sizeof p1, sv == 1 ? "resolve_src_a.png" : "resolve_src_b.png"); lsw_log_path(p2, sizeof p2, sv == 1 ? "resolve_dst_a.png" : "resolve_dst_b.png"); save_png(p1, std::move(sp), 1280, 720); save_png(p2, std::vector<uint8_t>(px), 1280, 720); } }
+                    printf("[GLRESOLVE] src vs dest: %u of %u pixels equal" "%c", equal, 1280u * 720u, 10);
+                    {   // Run 109: the same copy into a fresh texture
+                        static HostTex tmp; if (!tmp.tex) tmp = host_tex_create(1280, 720, dst->t.fmt);
+                        blit(src->t, tmp, 0, 0, 1280, 720, 0, 0, 0, 1, 1);
+                        std::vector<uint8_t> tp(size_t(1280) * 720 * 4); glFinish(); glBindFramebuffer(GL_READ_FRAMEBUFFER, single_fbo(tmp)); glReadPixels(0, 0, 1280, 720, GL_RGBA, GL_UNSIGNED_BYTE, tp.data());
+                        uint32_t tn = 0, rm = 0; for (size_t i = 0; i < tp.size(); i += 4) if (tp[i] | tp[i + 1] | tp[i + 2]) { ++tn; rm = std::max<uint32_t>(rm, uint32_t((i / 4) % 1280)); }
+                        printf("[GLRESOLVE] same copy into a fresh 1280x720 texture (id %u, dest id %u, src id %u): %u non-black, rightmost col %u" "%c", tmp.tex, dst->t.tex, src->t.tex, tn, rm, 10); fflush(stdout);
+                    }
+                    printf("[GLRESOLVE] %08X after copy: dest %u non-black px (rightmost col %u); source RT %ux%u fmt %u had %u; mode %d sx %u sy %u sample %u rect %d,%d..%d,%d dest at %d,%d src_fmt %u dst_fmt %u composite %d hand %d stale %d regions %zu\n", r.rs_dest, nz, rmax,
+                           src->t.w, src->t.h, src->t.fmt, snz, mode, sx, sy, r.rs_sample, x0, y0, x1, y1, r.rs_dest_x, r.rs_dest_y, src->t.fmt, dst->t.fmt, int(composite != nullptr), int(hand), int(dst->stale), g_stitch_regions.size()); fflush(stdout);
+                }
                 dst->direct = dst->stale = composite != nullptr;
                 dst->swap = r.rs_dest_swap != 0;
                 dst->frame = ++g_resolve_seq;

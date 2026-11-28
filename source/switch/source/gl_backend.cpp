@@ -2219,10 +2219,10 @@ GLuint get_sampler(const uint32_t* fetch6, const LswGpuSamplerBinding& b) {
 }
 
 // ---- EDRAM render targets / resolves (port of gpu_xedraw.inc) -----------------------------------
+// DIAG: the frame being captured (shot_now / LSWTCS_GLTEST replays 300 and 1500) logs every draw. (Declared before gl_rt.inc: do_resolve reads it.)
+bool g_capture_frame = false;
 #include "gl_rt.inc"
 
-// DIAG: the frame being captured (shot_now / LSWTCS_GLTEST replays 300 and 1500) logs every draw.
-bool g_capture_frame = false;
 bool g_resdump_requested = false;   // full capture combo: maybe_resdump dumps at this replay's present
 bool g_hist_dump_requested = false;   // capture combo: the frames before this one go out too (hist_dump)
 bool g_replay_same = false;   // LSWTCS_GLUNTILECHECK: replay the frame just drawn again, without taking a newer one
@@ -4483,6 +4483,19 @@ PresentSrc replay() {
                 issue();
             }
             draw_pixels = gpu_pixels_end();
+            if (g_capture_frame && (g_unit_log.find("fmt18 1024x1024") != std::string::npos || draw_i - 1 == 124 || draw_i - 1 == 160 || draw_i - 1 == 230 || draw_i - 1 == 289) && dt.rt_w >= 1280) {   // Run 102: the render target right after the picture draw
+                static int dumped = 0;
+                if (dumped < 12) { ++dumped;
+                    std::vector<uint8_t> px(size_t(1280) * 720 * 4);
+                    glFinish();
+                    glBindFramebuffer(GL_READ_FRAMEBUFFER, g_sc.fbo);
+                    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+                    glReadPixels(0, 0, 1280, 720, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+                    uint32_t nz = 0; for (size_t i = 0; i < px.size(); i += 4) { nz += (px[i] | px[i + 1] | px[i + 2]) != 0; px[i + 3] = 255; }
+                    char nm[48], path[128]; snprintf(nm, sizeof nm, "rt_after_%u.png", draw_i - 1); lsw_log_path(path, sizeof path, nm);
+                    printf("[GLRTDUMP] draw #%u: %u of %u pixels non-black, saved %s dt.rt_w=%u msx=%u\n", draw_i - 1, nz, 1280u * 720u, path, dt.rt_w, dt.msx); fflush(stdout);
+                    save_png(path, std::move(px), 1280, 720);
+                } }
         }
         if (g_capture_frame) { capture_probe(draw_i - 1, dt); zprobe(draw_i - 1, dt, r); }
         if (first_use) {
@@ -4519,6 +4532,26 @@ PresentSrc replay() {
         } else {
             auto ct = g_rts.find((uint64_t(g_rt_pool) << 56) | (uint64_t(0) << 40) | (uint64_t(1280) << 16) | uint64_t(kDxgiRGBA8));
             if (ct != g_rts.end() && ct->second.t.tex) { present = {single_fbo(ct->second.t), kSceneW, kSceneH}; shown = "RT0"; }
+        }
+        if (g_capture_frame) {   // Run 102: what the present shows
+            printf("[GLPRESENT] replay %llu shown=%s swap_fb=%08X present fbo %u %ux%u; resolved targets:", (unsigned long long)g_replays, shown, f.swap_fb, present.fbo, present.w, present.h);
+            for (const auto& kv : g_resolved) printf(" %08X(%ux%u)", kv.first, kv.second.t.w, kv.second.t.h);
+            printf("\n"); fflush(stdout);
+            {   // Run 104: the resolve target and colour RT 0 at the end of the frame, as PNG
+                auto dump = [&](GLuint fbo, const char* what) {
+                    std::vector<uint8_t> px(size_t(1280) * 720 * 4);
+                    glFinish(); glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo); glPixelStorei(GL_PACK_ALIGNMENT, 1);
+                    glReadPixels(0, 0, 1280, 720, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+                    uint32_t nz = 0, rmax = 0; for (size_t i = 0; i < px.size(); i += 4) { if (px[i] | px[i + 1] | px[i + 2]) { ++nz; rmax = std::max<uint32_t>(rmax, uint32_t((i / 4) % 1280)); } px[i + 3] = 255; }
+                    char nm[64], path[128]; snprintf(nm, sizeof nm, "end_%s_%llu.png", what, (unsigned long long)g_replays); lsw_log_path(path, sizeof path, nm);
+                    printf("[GLPRESENT] %s: %u non-black pixels, rightmost non-black column %u, saved %s\n", what, nz, rmax, path); fflush(stdout);
+                    save_png(path, std::move(px), 1280, 720);
+                };
+                dump(present.fbo, "present");
+                auto ct = g_rts.find((uint64_t(g_rt_pool) << 56) | (uint64_t(0) << 40) | (uint64_t(1280) << 16) | uint64_t(kDxgiRGBA8));
+                if (ct != g_rts.end() && ct->second.t.tex) dump(single_fbo(ct->second.t), "rt0");
+                else { printf("[GLPRESENT] no RT0 with the present key\n"); }
+            }
         }
         if (g_num_workers > 0 && !prog_wait_mode()) {   // keep this complete frame for frames held while programs compile
             if (!g_last_good.tex) g_last_good = host_tex_create(kSceneW, kSceneH, kDxgiRGBA8);
