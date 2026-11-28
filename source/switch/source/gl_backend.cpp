@@ -4483,6 +4483,31 @@ PresentSrc replay() {
                 issue();
             }
             draw_pixels = gpu_pixels_end();
+            if (g_capture_frame) {   // Run 114: sample-copy colour RT 0 after chosen draws, and read it directly, to find where the two views diverge
+                const uint32_t di = draw_i - 1;
+                if (di == 121 || di == 122 || di == 123 || di == 124 || di == 125 || di == 130 || di == 160 || di == 200 || di == 230 || di == 289 || di == 290) {
+                    auto ct = g_rts.find((uint64_t(g_rt_pool) << 56) | (uint64_t(0) << 40) | (uint64_t(1280) << 16) | uint64_t(kDxgiRGBA8));
+                    if (ct != g_rts.end() && ct->second.t.tex) {
+                        static HostTex tmp2; if (!tmp2.tex) tmp2 = host_tex_create(1280, 720, kDxgiRGBA8);
+                        glFinish();
+                        auto count = [&](GLuint fbo, uint32_t& rm) { std::vector<uint8_t> q(size_t(1280) * 720 * 4); glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo); glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, 0, 1280, 720, GL_RGBA, GL_UNSIGNED_BYTE, q.data()); uint32_t n = 0; rm = 0; for (size_t i = 0; i < q.size(); i += 4) if (q[i] | q[i + 1] | q[i + 2]) { ++n; rm = std::max<uint32_t>(rm, uint32_t((i / 4) % 1280)); } return n; };
+                        uint32_t rm1 = 0, rm2 = 0; const uint32_t direct = count(single_fbo(ct->second.t), rm1);
+                        { const float green[4] = {0.f, 1.f, 0.f, 1.f}; clear_color_tex(tmp2, green, nullptr); }   // Run 117: does the copy write at all?
+                        const GLenum e0 = glGetError(); while (glGetError() != GL_NO_ERROR) {}
+                        blit(ct->second.t, tmp2, 0, 0, 1280, 720, 0, 0, 0, 1, 1); const GLenum e1 = glGetError(); glFinish();
+                        GLint fbst = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
+                        { GLint act = 0, b0 = 0, bs = 0, sm = 0, ps = 0, pr = 0; glGetIntegerv(GL_ACTIVE_TEXTURE, &act); glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &b0); glGetIntegerv(GL_SAMPLER_BINDING, &sm); glGetIntegerv(GL_CURRENT_PROGRAM, &pr);
+                          GLint vp[4]; glGetIntegerv(GL_VIEWPORT, vp); GLint sc[4]; glGetIntegerv(GL_SCISSOR_BOX, sc); GLboolean cm[4]; glGetBooleanv(GL_COLOR_WRITEMASK, cm);
+                          printf("[GLDIVERGE]   after blit: active unit %d, 2D-array binding %d (src %u, tmp %u), sampler %d, program %d, viewport %d,%d,%d,%d scissor %d,%d,%d,%d colour mask %d%d%d%d" "%c", act - GL_TEXTURE0, b0, ct->second.t.tex, tmp2.tex, sm, pr, vp[0], vp[1], vp[2], vp[3], sc[0], sc[1], sc[2], sc[3], cm[0], cm[1], cm[2], cm[3], 10); (void)bs; (void)ps; }
+                        const uint32_t sampled = count(single_fbo(tmp2), rm2);
+                        { std::vector<uint8_t> q(size_t(1280) * 720 * 4); glBindFramebuffer(GL_READ_FRAMEBUFFER, single_fbo(tmp2)); glReadPixels(0, 0, 1280, 720, GL_RGBA, GL_UNSIGNED_BYTE, q.data()); uint32_t g = 0, k = 0, o = 0; for (size_t i = 0; i < q.size(); i += 4) { if (q[i] == 0 && q[i + 1] == 255 && q[i + 2] == 0) ++g; else if ((q[i] | q[i + 1] | q[i + 2]) == 0) ++k; else ++o; }
+                          printf("[GLDIVERGE]   tmp after clearing it green and copying: %u green (not written), %u black, %u other" "%c", g, k, o, 10); }
+                        printf("[GLDIVERGE] after draw #%u: RT0 read directly %u px (col %u), sample-copied %u px (col %u); GL error before 0x%X, after blit 0x%X, draw fbo status 0x%X, discard %d" "%c", di, direct, rm1, sampled, rm2, e0, e1, fbst, int(glIsEnabled(GL_RASTERIZER_DISCARD)), 10); fflush(stdout);
+                        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_sc.fbo); glBindFramebuffer(GL_READ_FRAMEBUFFER, g_sc.fbo);
+                        g_sc.key_valid = false;
+                    }
+                }
+            }
             if (g_capture_frame && (g_unit_log.find("fmt18 1024x1024") != std::string::npos || draw_i - 1 == 124 || draw_i - 1 == 160 || draw_i - 1 == 230 || draw_i - 1 == 289) && dt.rt_w >= 1280) {   // Run 102: the render target right after the picture draw
                 static int dumped = 0;
                 if (dumped < 12) { ++dumped;
