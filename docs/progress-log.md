@@ -200,3 +200,30 @@ Every run and decision, in order. Append; never shorten (the full history is par
 - Side sessions (read-only reports in the shared notes folder): `switch-catalogue.md` done (368 switches, 8 compiled
   out for LOTR; 181 imports, 64 stubs); TCS fix map and function matching still running.
 
+
+## 28 November 2026 (night): runs 11-21, the inflate crash found and fixed (memset fall-through)
+
+| Run | Build | Result | Cause | Fix |
+|---|---|---|---|---|
+| 11 | 7 | crash 16.8 s, as run 10 | file layer logging on stdout (`[LOTRIO]`): `GAME*.DAT` open and read correctly, sequential reads with the right sizes | none (diagnostic) |
+| 12 | 8 | crash | job 0 (`sub_82478C90` type 3): source 0x98A2D900, sizes 0x8000 / 0xBA3 = exactly the file bytes at 0x20C | none |
+| 13-15 | 9-11 | crash (fault address differs with the build, e.g. 0x57A2F000) | inflate state words stay inside the source buffer (polled from a host thread): the crash address is a decode artefact, not a bad input pointer | none |
+| 16-17 | 12-13 | crash | source bytes in guest memory equal the file; .rdata/.data tables (0x82046750/850, 0x82E32BD8/C58) equal the image | none |
+| 18-19 | 14-15 | crash | decoded output differs from the first byte: got `46 46 6C 20 88`, expected `44 44 53 20 7C` ("DDS |"). The stream is standard DEFLATE except the block-type bits (game: type 0 = dynamic, found with zlib after patching the first byte) | none |
+| 20 | 16 | crash | `sub_8244A818` (Huffman table builder) output is correct for its input lengths, and a Python decode with the game's lengths reproduces the wrong output, so the lengths are wrong: the code-length table from `sub_8244AF38` has 0 at 37, 38 where the stream's "repeat previous" code (16, 3 times, value 8) must write 8 | see run 21 |
+| 21 | 17 | **no crash in 150 s** (run 10 died at 16.8 s) | the fill is the guest memset `sub_82C865A0`; its tail (1-3 bytes) continues in `sub_82C86630` / `sub_82C86638`, generated as separate functions with no fall-through after the conditional return `bdzlr-`, so a count with remainder 2-3 wrote one byte | native `sub_82C865A0` in `lotr_game_hooks.inc` (`lsw_guest::fill`) |
+
+- **Evidence chain (all from the logs and offline checks, not from the console):** file bytes right -> inflate tables right
+  -> the table builder right for its input -> input lengths wrong at exactly the two entries a 3-byte memset leaves
+  unwritten. Run 21 gets past the crash point; no crash for 150 s. Decoded data not compared byte for byte yet
+  (UNVERIFIED that every block now decodes right).
+- **Generic cause, other cases:** a scan of all 36,000+ generated functions finds only two that end in a conditional return
+  (`sub_82C865A0`, `sub_82C86630`), so memset is the only fall-through of this kind. Others ending oddly are jump-table
+  data read as code (`sub_8245F2A8/F6B0/FAC8`, `lwz` last) and two with `.long 0x0` last (`sub_82C990D4`, `sub_82C9D6A0`).
+  A proper fix is a pass that appends the fall-through call (not done; the native memset covers the one case).
+- **Next stop (not a crash):** the main thread (sid 0, `lr 824E5FCC`) blocks on critical section 0x83010AB4 held by sid 7
+  (`lr 824EB12C`) for the rest of the run; one guest thread waits on event 0x84005E38 (entry `sub_82D1CB50`) for 60 s+;
+  0 draws, `[LOADEP]` reads only 0.9 MB. Cause not investigated.
+- Diagnostics kept: `[LOTRIO]` file-layer lines on stdout (first 80 opens, 120 reads, 40 scatter reads; `NtReadFileScatter`
+  is still the TCS stub that fills nothing, and the game has not called it in these runs).
+- Note: heredocs with `\n` inside C strings broke once more (edit silently not applied; found by `git diff --stat` being empty).

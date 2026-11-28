@@ -3079,6 +3079,9 @@ PPC_FUNC(__imp__NtCreateFile) {
         return;
     }
 
+#ifdef LSW_GAME_LOTR
+    { static int n = 0; if (n++ < 80) { printf("[LOTRIO] Create '%s' -> '%s' handle=0x%X\n", xbox.c_str(), host.c_str(), gh); fflush(stdout); } }
+#endif
     if (hptr) PPC_STORE_U32(hptr, gh);
     if (iosb) { PPC_STORE_U32(iosb, 0); PPC_STORE_U32(iosb + 4, 1); }
     ctx.r3.u32 = 0;
@@ -3161,6 +3164,9 @@ PPC_FUNC(__imp__NtReadFile) {
                            handle, has_off ? "" : "cur+", (unsigned long long)offset, length, bytes_read, buf_ptr,
                            PPC_LOAD_U32(buf_ptr), PPC_LOAD_U32(buf_ptr + 4), PPC_LOAD_U32(buf_ptr + 8), PPC_LOAD_U32(buf_ptr + 12)); }
 
+#ifdef LSW_GAME_LOTR
+    { static std::atomic<uint32_t> n{0}; uint32_t c = ++n; if (c <= 120) { printf("[LOTRIO] Read#%u h=0x%X off=%s0x%llX len=0x%X got=0x%X buf=0x%08X first=%08X %08X\n", c, handle, has_off ? "" : "cur+", (unsigned long long)offset, length, bytes_read, buf_ptr, PPC_LOAD_U32(buf_ptr), PPC_LOAD_U32(buf_ptr + 4)); fflush(stdout); } }
+#endif
     ctx.r3.u32 = (bytes_read > 0) ? 0u : 0xC0000011u;  // 0 or STATUS_END_OF_FILE
     if (iosb) { PPC_STORE_U32(iosb, ctx.r3.u32); PPC_STORE_U32(iosb + 4, bytes_read); }
 }
@@ -10548,6 +10554,12 @@ PPC_FUNC(__imp__NtReadFileScatter) {
     static std::atomic<uint32_t> n{0}; uint32_t c = ++n;
     if (c <= 24) dbg_ram("[NtReadFileScatter] call#%u handle=0x%08X seg=0x%08X len=%u iosb=0x%08X\n",
                           c, ctx.r3.u32, ctx.r8.u32, ctx.r9.u32, ctx.r7.u32);
+#ifdef LSW_GAME_LOTR
+    if (c <= 40) { uint32_t sa = ctx.r8.u32; uint32_t off_ptr = ctx.r10.u32;
+      printf("[LOTRIO] Scatter#%u h=0x%X ev=0x%X apc=0x%X iosb=0x%X seg=0x%08X len=0x%X offp=0x%08X off=0x%llX seg[0..5]=%08X %08X %08X %08X %08X %08X\n", c, ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r7.u32, sa, ctx.r9.u32, off_ptr,
+             (unsigned long long)(off_ptr ? (((uint64_t)PPC_LOAD_U32(off_ptr) << 32) | PPC_LOAD_U32(off_ptr + 4)) : 0),
+             PPC_LOAD_U32(sa), PPC_LOAD_U32(sa+4), PPC_LOAD_U32(sa+8), PPC_LOAD_U32(sa+12), PPC_LOAD_U32(sa+16), PPC_LOAD_U32(sa+20)); fflush(stdout); }
+#endif
     ctx.r3.u32 = 0;
 }
 PPC_FUNC(__imp__ObCreateSymbolicLink) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }

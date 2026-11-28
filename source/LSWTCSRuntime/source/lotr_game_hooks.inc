@@ -32,3 +32,15 @@ PPC_FUNC(sub_82CFB8B0) {
     }
     __imp__sub_82CFB8B0(ctx, base);
 }
+
+// sub_82C865A0: the XDK memset (r3 destination, r4 byte, r5 count; returns r3 unchanged). Run 20 (evidence: the inflate's
+// code-length table had 0 where the stream's "repeat previous length" code 16 had to write 8 three times, so every
+// later Huffman code was wrong and the decoded texture header read "FFl " instead of "DDS "): the generated function
+// ends at the `bdzlr-` that finishes the 1-3 trailing bytes, and the next two instructions (`stb r4,1(r6); bdzlr-` and
+// `stb r4,2(r6); blr` = sub_82C86630 / sub_82C86638, generated as separate functions) are never reached, so a count with
+// a remainder of 2 or 3 bytes wrote only the first of them. XenonRecomp emits no fall-through into the next function
+// after a conditional return. A native memset has the same result for every count.
+PPC_FUNC(sub_82C865A0) {
+    const uint32_t dst = ctx.r3.u32, n = ctx.r5.u32;
+    if (n) lsw_guest::fill(lsw_host(dst), (int)ctx.r4.u8, n);
+}
