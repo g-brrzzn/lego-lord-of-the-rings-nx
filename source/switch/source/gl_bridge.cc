@@ -463,6 +463,18 @@ const LswGlShader* get_glsl(Bridge& b, SpirvShader& shader, uint64_t modificatio
     xlate_log(id, "saved", ms_since(t_start), -1);
     return raw;
   }
+  // Run 76 (LOTR): a shader that exports to memory (eM writes) reaches SpirvShaderTranslator::ProcessAllocInstruction, which stores to variables
+  // that are only created when memory export is supported (the Features here say it is not): null id in spv::Builder::createStore, guest thread
+  // crash. Such a draw is dropped (as a failed translation is) until memexport has a GL form. LSWTCS_MEMEXPORT_TRANSLATE=1 translates anyway.
+  if (shader.memexport_eM_written()) {
+    static const bool force = [] { const char* e = getenv("LSWTCS_MEMEXPORT_TRANSLATE"); return e && e[0] == '1'; }();
+    if (!force) {
+      log_once(key, stage == kLswGlPixel ? "PS exports to memory (memexport), draw dropped" : "VS exports to memory (memexport), draw dropped", nullptr);
+      b.gl.emplace(key, nullptr);
+      g_gl_count.store(uint32_t(b.gl.size()), std::memory_order_relaxed);
+      return nullptr;
+    }
+  }
   const bool dump = ucode_dump_on();
   if (dump) ucode_dump(shader, modification, stage);
   auto t0 = std::chrono::steady_clock::now();

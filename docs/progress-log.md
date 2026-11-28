@@ -368,3 +368,9 @@ Every run and decision, in order. Append; never shorten (the full history is par
 - **Run 76 (build 58):** `[LOTRIRQ]` interrupts fire, `CP_RB_WPTR` 7275 -> 9675 (was 37), 17 kicks, **`nvc0 draws 316` per replay** (was 0). Then a guest-thread crash at 33.9 s:
   null access in `spv::Builder::createStore` <- `ShaderTranslator::TranslateControlFlowInstruction` (shader_translator.cc:773) <- `get_glsl` (gl_bridge.cc:215) <- `gpu_record_draw_impl`.
   The first draws reach the Xenia shader translator; one LOTR shader breaks it. NOT yet analysed.
+- **Run 77 (build 59):** `gl_bridge.cc` `get_glsl` drops a draw whose shader exports to memory (`Shader::memexport_eM_written()`), because the translator's `ProcessAllocInstruction` stores to variables created only
+  when memexport is supported (`Features(false)` here): that was the run-76 crash. `[GLBRIDGE] VS exports to memory (memexport), draw dropped` (one VS so far). `LSWTCS_MEMEXPORT_TRANSLATE=1` translates anyway.
+  90 s without a crash: 2819 draws and 1.5 M vertices per replay, ~19 frames/s in the emulator (swap to swap 53 ms), game state word 12 (unchanged), 3 load episodes.
+- **Run 78 (build 59, `profiles/lotr-shots.env`, `LSWTCS_SHOTAT`):** **first LOTR picture** (`private/runs/run78-build59/*/shot_800.png`): the LEGO / New Line legal screen with the red LEGO logo and text,
+  textures decode correctly. It is **cropped**: the picture ends at x ~ 320 of 1280 (text cut at the right edge), logo at the left. Replays 1100/1400 (2793 draws) are black. Both UNANALYSED
+  (candidates: viewport/scissor or EDRAM-resolve size taken from TCS assumptions, 1/4 width = 320; a fade/clear drawn last; the memexport VS dropped).
