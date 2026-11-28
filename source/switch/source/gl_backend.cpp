@@ -3850,6 +3850,10 @@ PresentSrc replay() {
         printf("[XLATEWAIT] replay %llu: %.1f ms, %u run here\n", (unsigned long long)g_replays, (gp_now() - t0) / 1e6, here);
     }
     ++g_gl_epoch;   // present / capture / clears changed state since the last replay
+    {   // Run 119 (test, off by default, LSWTCS_RTRECREATE=1): every colour render target gets new storage each replay (a new GL name), to see whether the sampled view follows
+        static const bool on = env_on("LSWTCS_RTRECREATE", false);
+        if (on) for (auto it = g_rts.begin(); it != g_rts.end();) { if (!it->second.depth) { host_tex_free(it->second.t); it = g_rts.erase(it); } else ++it; }
+    }
     g_tex_memo.clear();
     const bool gpurt = gpurt_on();
     const uint64_t replay_t0 = gp_now();
