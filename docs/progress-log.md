@@ -151,3 +151,34 @@ Every run and decision, in order. Append; never shorten (the full history is par
   (device +10900, tile slots +11316, callback 0x822D2BA0), `menu_switch.cpp`, and the hooks the matcher has not found
   (169 of 188 named functions; XAudio/XMedia/HLSL/network do not carry over). Then Ryubing (`tools/emu_run.py` from
   TCS, adapted).
+
+## 28 November 2026 (later): first emulator boots; M1's target reached (first guest frame)
+
+- **TCS addresses gated** (`LSW_GAME_LOTR`) in `kernel_stubs.cpp`: the frame-time floor and `[FTSTAT]` block (writes
+  0x8203679C, reads 0x830AA97C), `lsw_hsio_nowait_set` (0x82FE0E00), and the GPU interrupt path's reads and writes
+  through TCS's D3D device offset +10900. TILEDRAIN only runs when the fired callback is TCS's 0x822D2BA0, so it is off.
+  `menu_switch.cpp` refuses by its own table check. Strong `sub_*` overrides in the runtime objects (from `nm`): 99, of
+  which 1 is a LOTR function start (0x82358568, an FNLOG pass-through, logging off by default).
+- **Tools:** `tools/emu_run.py` (copied from TCS, adapted: `sdmc:/lotr`, LOTR's files, `--script` optional, defaults
+  to `private/emu/ryubing-1.3.3`); `profiles/lotr-boot.env` (diagnostics only, none of TCS's game fixes).
+  `tools/build_switch.sh`: builds from inside the build folder. Its re-exec from Git Bash still fails (CMake sees the
+  build folder as `C:/...` and refuses the cache, even with `MSYS_NO_PATHCONV=1` or a cleared environment; cause not
+  found). It works when started from MSYS2's bash: `/c/devkitPro/msys2/usr/bin/bash.exe -lc 'cd /c/.../lotr360-nx && sh tools/build_switch.sh'`.
+- Emulator runs (Ryubing 1.3.3, handheld, OpenGL; logs and ELFs in `private/runs/runN-buildN`):
+
+| Run | Build | Result | Cause | Fix |
+|---|---|---|---|---|
+| 1 | 1 | exit 1 at 1.3 s | runtime refuses `LSWTCS_HEAPBYPASS` on with the fast address fold | profile sets it to 0 |
+| 2 | 1 | stall after `_xstart` | main thread loops in the game allocator (`sub_824315B8`) | see run 3 |
+| 3 | 1 | same, 4 GDB samples | every indirect call skipped (`ppc_indirect_skip_log`, target 0x82430AF0 is mapped): `main.cpp` filled the dispatch table with TCS's `PPC_CODE_BASE` 0x82130000, the generated code reads it with LOTR's 0x822C0000 | LOTR image/code base and size in `main.cpp` and `kernel_stubs.cpp` |
+| 4 | 2 | crash at 5 s | "[PHYS] OUT OF MEMORY: 0x19000000 bytes": the game sizes its heap from `GlobalMemoryStatus` (`sub_82CFD450` <- `MmQueryStatistics`) and the stub reported a fixed 416 MB while 256 MB was already used | `MmQueryStatistics` reports the largest block the physical allocator can still give (`lsw_phys_available`) |
+| 5 | 2 | same crash | `LSWTCS_TRACE` gives an empty `trace.log` (the process dies before the dump) | `[PHYS]` lines on stdout for blocks of 16 MB or more |
+| 6 | 3 | **first guest frame at 12.06 s**, crash at 19 s | see below | open |
+
+- Run 6: the game allocates 256 MB (0x10000000 at 0x88011000) and then a 112 MB heap (0x6FE0000) from the new figure.
+  Whether 112 MB is enough for the game is UNVERIFIED (it asked for 400 MB). The first guest frame reaches the
+  renderer (one vertex shader translated). At 19 s a game thread (entry `sub_82D03FB8` -> `sub_8244C688` ->
+  `sub_8247DF18` -> `sub_82478C90` -> `sub_8244B640`) faults in a byte-copy loop: `strb` to a guest pointer loaded from
+  memory whose value is 0x00B07xxx (not valid Xbox memory; window base + 0x00B07000 is unmapped). The bad pointer's
+  origin is not found yet. ELF kept in `private/runs/run6-build3/`.
+- **M1 status:** done as defined (boot to the first guest frame in the emulator). Not run on the console.

@@ -2556,7 +2556,11 @@ PPC_FUNC(__imp__NtQueryVirtualMemory) {
 // (0x88001000 + 0x17201000 = 0x9F202000), then 16 MB command buffer that ends at
 // ~0xA0214000, plus additional pool/thread buffers. 0xC0000000 is safe (896 MB space).
 // Returns 0 for allocations too large to fit — callers handle 0 gracefully.
+#ifdef LSW_GAME_LOTR
+static const uint32_t PPC_IMAGE_SIZE_RT = 0x11E0000u;   // LOTR image (main.cpp PPC_IMAGE_SIZE)
+#else
 static const uint32_t PPC_IMAGE_SIZE_RT = 0x1460000u;   // image.bin at VA 0x82000000 (= main.cpp PPC_IMAGE_SIZE)
+#endif
 // log136: not from the image's end: the main thread's stack grows down from 0x835FFFF0 (main.cpp), so log134/log135
 // handed out the stack (run 127: a 6.6 MB player block at 0x83460000, zeroed, and the player failed at once).
 static uint32_t vheap_extra_lo() {
@@ -2614,7 +2618,24 @@ static uint32_t g_phys_alloc(uint32_t raw_size) {
     lsw_deko_allocation_lifetime(lsw_host(addr),size);
 #endif
     g_phys_sizes[addr] = size;
+    if (size >= 0x01000000u) {   // LOTR run 4: blocks of 16 MB or more, on stdout (the RAM trace is lost when the process dies)
+        static int nbig = 0; if (nbig++ < 16) { printf("[PHYS] block 0x%X -> 0x%08X (bump now 0x%08X)\n", size, addr, g_phys_bump); fflush(stdout); }
+    }
     return addr;
+}
+// LOTR (28 November 2026): the largest block g_phys_alloc could still hand out (bytes), for MmQueryStatistics. The game
+// sizes its main heap from GlobalMemoryStatus's available physical memory (sub_82CFD450), less 16 MB (UNVERIFIED).
+extern "C" uint32_t lsw_phys_available() {
+    std::lock_guard<std::mutex> lk(g_phys_mutex);
+    const uint32_t img_lo = 0xA2000000u, img_hi = 0xA2000000u + ((PPC_IMAGE_SIZE_RT + 0xFFFFu) & ~0xFFFFu);
+    const uint32_t phys_top = vreuse_on() ? img_lo : 0xA8000000u;
+    uint32_t best = 0;
+    auto span = [&](uint32_t lo, uint32_t hi) { if (hi > lo && hi - lo > best) best = hi - lo; };
+    const uint32_t b = g_phys_bump;
+    if (b < 0xA0000000u) { span(b, 0xA0000000u); span(0xA0000000u, std::min(img_lo, phys_top)); span(img_hi, phys_top); }
+    else if (b < img_lo) { span(b, std::min(img_lo, phys_top)); span(img_hi, phys_top); }
+    else span(std::max(b, img_hi), phys_top);
+    return best;
 }
 #ifdef __SWITCH__
 extern "C" const uint8_t* lsw_switch_xex_header(size_t* size);   // platform_switch.cpp (log107)
@@ -7398,6 +7419,7 @@ static void pm4_fire_interrupt(uint32_t cpu_mask) {
     PPCFunc* fn = PPC_LOOKUP_FUNC(g_base, g_gfx_interrupt_callback);
     if (!fn) return;
     uint32_t fired_cb = 0;
+#ifndef LSW_GAME_LOTR   // LOTR: +10900 is TCS's D3D device layout (XDK 6132); the guards below read and write through it
     if (g_gfx_interrupt_data) { uint8_t* base = g_base; uint32_t sa = PPC_LOAD_U32(g_gfx_interrupt_data + 10900);
         if (sa >= 0x82000000u && sa < 0xC0000000u) fired_cb = PPC_LOAD_U32(sa + 16); }
     // Guard: the D3D ISR traps (twi) when scratch4 holds the 0x0BADF00D poison the
@@ -7413,6 +7435,7 @@ static void pm4_fire_interrupt(uint32_t cpu_mask) {
             if (++n_ok <= 10 || (n_ok % 500) == 0) dbg_ram("[IRQ] #%llu mask=0x%02X cb=0x%08X arg=0x%08X\n", (unsigned long long)n_ok, cpu_mask, cb, PPC_LOAD_U32(sa + 20));
         }
     }
+#endif
     for (int n = 0; n < 6; n++) {
         if (!(cpu_mask & (1u << n))) continue;
         PPCContext icb = *g_interrupt_ctx;
@@ -7431,12 +7454,14 @@ static void pm4_fire_interrupt(uint32_t cpu_mask) {
         gpu_shm_new_epoch(1);
         if (pcr >= 0x80000000u) PPC_STORE_U8(pcr + 268, saved);
     }
+#ifndef LSW_GAME_LOTR
     if (g_gfx_interrupt_data) {
         uint8_t* base = g_base;
         uint32_t mp = PPC_LOAD_U32(g_gfx_interrupt_data + 10900);
         if (lsw_gptr82(mp))
             PPC_STORE_U32(mp, 0);
     }
+#endif
     // TILEDRAIN (LSWTCS_TILEDRAIN, default on): the predicated-tiling callback 0x822D2BA0 only
     // queues the tile list (4-slot ring per CPU at dev+11316+cpu*80) and wakes worker sub_822D2AB0.
     // On hardware the worker runs at once; under our scheduler it lagged, the ring wrapped and it read
@@ -8898,6 +8923,7 @@ PPC_FUNC(__imp__VdSwap) {
     // the boot intro, tools/fix_ftfloor_sites.py), NOT by overwriting [0x830AA980] as before 2026-10-11: the
     // game also uses that word as its nominal frame length (the intro caps a frame at 3x it, which became 3 ms
     // and stretched the intro to ~55 s; sub_8242F728/FA28 convert frame counts to seconds with it).
+#ifndef LSW_GAME_LOTR   // LOTR: TCS frame-timer globals (0x8203679C, 0x830AA97C, ...); off until found in LOTR
     {
         if (lsw_ftfloor_on() && !g_ftfloor_k_done) {
             g_ftfloor_k_done = true;
@@ -8922,6 +8948,7 @@ PPC_FUNC(__imp__VdSwap) {
             q0 = qn; ft_sum = 0; swaps = 0;
         }
     }
+#endif
 
     // ── Frame-rate limiter — lock to the Nintendo Switch Lite's 60 Hz display ──
     // Paces every frame to exactly 1/target_fps using an accumulating deadline
@@ -10392,6 +10419,9 @@ PPC_FUNC(__imp__VdInitializeScalerCommandBuffer) {
 // and fence waits elsewhere, which this runtime serves. The stub below still returns 0 at boot (see its note); h only clears the word
 // while the state is on, and puts the 1 back after.
 extern "C" void lsw_hsio_nowait_set(int on) {
+#ifdef LSW_GAME_LOTR
+    (void)on; return;   // LOTR: 0x82FE0E00 is a TCS global
+#endif
     uint8_t* base = g_base;
     if (!base) return;
     static bool seen = false;

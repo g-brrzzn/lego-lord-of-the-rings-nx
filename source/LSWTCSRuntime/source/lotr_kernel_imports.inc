@@ -60,6 +60,7 @@ PPC_FUNC(__imp__MmMapIoSpace) {
 // heap, virtual, page table, cache pages), highest physical page. Values as Xenia's (512 MB of 4 KB pages); the title's
 // available pages come from what the runtime's physical allocator has left when it can tell, else Xenia's figure.
 // UNVERIFIED: the engine may size its heaps from `available`.
+extern "C" uint32_t lsw_phys_available();   // kernel_stubs.cpp: largest block the physical allocator can still give
 PPC_FUNC(__imp__MmQueryStatistics) {
     PPC_FUNC_PROLOGUE();
     const uint32_t s = ctx.r3.u32;
@@ -69,7 +70,8 @@ PPC_FUNC(__imp__MmQueryStatistics) {
         return;
     }
     const uint32_t total = 0x00020000, kernel = 0x00000100;
-    const uint32_t title[11] = {0x0001A000, 0x2FFE0000, 0x00160000, 0x00001000, 0x00000800, 0x00000100,
+    const uint32_t avail_pages = lsw_phys_available() >> 12;
+    const uint32_t title[11] = {avail_pages, 0x2FFE0000, 0x00160000, 0x00001000, 0x00000800, 0x00000100,
                                 0x00000800, 0x00000800, 0x00000800, 0x00000800, 0x00000800};
     const uint32_t system[11] = {0x00000000, 0x00000000, 0x00000000, 0x00001000, 0x00000800, 0x00000100,
                                  0x00000800, 0x00000800, 0x00000800, 0x00000800, 0x00000800};

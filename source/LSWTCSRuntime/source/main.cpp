@@ -28,9 +28,18 @@ extern "C" int lsw_switch_image_from_xex(uint8_t* image, size_t capacity, uint32
 #include <windows.h>
 
 #define PPC_IMAGE_BASE  0x82000000u
+#ifdef LSW_GAME_LOTR
+// LOTR (28 November 2026, run 3): must match the generated ppc_config.h, which PPC_LOOKUP_FUNC uses. With TCS's code base
+// the dispatch table was filled 0x190000 guest bytes off, every indirect call found an empty slot and was skipped, and
+// the game's allocator (sub_824315B8, vtable call at 0x82431834) retried forever during _xstart.
+#define PPC_IMAGE_SIZE  0x11E0000u
+#define PPC_CODE_BASE   0x822C0000u
+#define PPC_CODE_SIZE   0xAB7500u
+#else
 #define PPC_IMAGE_SIZE  0x1460000u
 #define PPC_CODE_BASE   0x82130000u
 #define PPC_CODE_SIZE   0xD3527Cu
+#endif
 
 extern void _xstart(PPCContext& ctx, uint8_t* base);
 extern "C" void lswtcs_gil_enter();   // kernel_stubs.cpp — main thread joins the GIL

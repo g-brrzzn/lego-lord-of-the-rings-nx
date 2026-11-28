@@ -6,9 +6,11 @@
 # the generated code: tools/regen.py, then tools/passes/run_passes.py. At most 2 compile jobs (15 GB RAM).
 set -e
 if [ -z "$DEVKITPRO" ]; then
-  exec /c/devkitPro/msys2/usr/bin/bash.exe -lc "cd '$(cd "$(dirname "$0")/.." && pwd -W)' && sh tools/build_switch.sh $*"
+  # 28 November 2026: from Git Bash this re-exec fails (CMake sees the build folder as C:/... and refuses its cache). Works:
+  #   /c/devkitPro/msys2/usr/bin/bash.exe -lc 'cd /c/Users/.../lotr360-nx && sh tools/build_switch.sh'
+  exec /c/devkitPro/msys2/usr/bin/bash.exe -lc "cd '$(cd "$(dirname "$0")/.." && pwd)' && sh tools/build_switch.sh $*"
 fi
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
+ROOT=$(cygpath -u "$(cd "$(dirname "$0")/.." && pwd)")   # /c/... form, as in CMakeCache.txt (a C:/ form makes CMake refuse the cache)
 . "$ROOT/private/paths.env"
 TARGET=${1:-lotr_nro}
 [ $# -gt 0 ] && shift
@@ -18,4 +20,5 @@ if [ ! -f "$BUILD/CMakeCache.txt" ]; then
     -DCMAKE_BUILD_TYPE=Release -DLSW_DEPS_ROOT="$TCS_ROOT/source" -DLSW_DEKO_BACKEND=OFF \
     -DLSW_GAME_UNITY_BATCH_SIZE=5 -DLSW_GAME_PCH=ON -DLSW_RPMALLOC=ON -DLSW_GUEST_NONVOLATILE=ON "$@"
 fi
-cmake --build "$BUILD" --target "$TARGET" --parallel 2
+cd "$BUILD"   # 28 November 2026: from another folder, CMake saw the build folder as C:/... and refused the cache
+cmake --build . --target "$TARGET" --parallel 2
