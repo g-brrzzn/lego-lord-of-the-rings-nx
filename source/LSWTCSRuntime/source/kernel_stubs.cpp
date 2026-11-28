@@ -2303,6 +2303,25 @@ static std::mutex g_vheap_mtx;
 static std::map<uint32_t, uint32_t> g_vres;    // live reservations from the bump/free list: start -> size
 static std::map<uint32_t, uint32_t> g_vfree;   // released ranges: start -> size
 static uint32_t vheap_extra_lo();   // the executable image's end in the 0x80 view (defined with PPC_IMAGE_SIZE_RT)
+// LOTR (28 November 2026, run 8): where the physical blocks start; the virtual heap gets 0x84000000 up to it. TCS:
+// 0x88000000. LOTR takes a 256 MB GPU block and then sizes its main heap from what is left (GlobalMemoryStatus); with
+// 0x88000000 it got 112 MB and ran out ([GAMEOOM]). LSWTCS_PHYSLO=0x8NNNNNNN sets it (64 KB aligned, 0x84000000 to
+// 0x88000000).
+static uint32_t lsw_phys_lo() {
+    static const uint32_t v = [] {
+#ifdef LSW_GAME_LOTR
+        uint32_t d = 0x86000000u;
+#else
+        uint32_t d = 0x88000000u;
+#endif
+        if (const char* e = getenv("LSWTCS_PHYSLO")) {
+            const uint32_t x = (uint32_t)strtoul(e, nullptr, 0);
+            if (x >= 0x84000000u && x <= 0x88000000u && !(x & 0xFFFFu)) d = x;
+        }
+        return d;
+    }();
+    return v;
+}
 static std::map<uint32_t, uint32_t> g_vextra;   // the range after the image, used once the bump allocator is full
 // log135: reservations past both: address space at LSW_VEXT_LO (lsw_guest_ptr.h). log136: the console allows only a few
 // mappings made at run time (run 127: the fifth 1 MB chunk failed, rc 0xCE01), so the range's first 64 MB are mapped at
@@ -2396,10 +2415,15 @@ PPC_FUNC(__imp__NtAllocateVirtualMemory) {
     }
     region_size = (region_size + 0xFFFF) & ~0xFFFF;
     static uint32_t guest_heap = 0x84000000;
+    const uint32_t phys_lo = lsw_phys_lo();   // LOTR: the virtual heap ends where the physical blocks start (TCS: 0x88000000)
     // Honor requested base address if specified and within valid heap range
     uint32_t requested_base = base_addr_ptr ? PPC_LOAD_U32(base_addr_ptr) : 0;
     uint32_t alloc_addr;
+#ifdef LSW_GAME_LOTR
+    const bool requested_range = (requested_base >= 0x84000000 && requested_base < phys_lo) ||   // LOTR: not in the physical blocks
+#else
     const bool requested_range = (requested_base >= 0x84000000 && requested_base < 0x94000000) ||
+#endif
                                  (requested_base && vreuse_on() && vheap_in_reservation(requested_base));
     if (requested_range) {
         alloc_addr = requested_base;
@@ -2437,7 +2461,7 @@ PPC_FUNC(__imp__NtAllocateVirtualMemory) {
         }
         // log137: off by default (LSWTCS_VEXTRA=1): log134/log135 handed out the main thread's stack from it (run 127).
         static const bool vextra = [] { const char* e = getenv("LSWTCS_VEXTRA"); return e && e[0] == '1'; }();
-        if (!reused && vreuse_on() && vextra && uint64_t(guest_heap) + region_size > 0x88000000ull) {
+        if (!reused && vreuse_on() && vextra && uint64_t(guest_heap) + region_size > phys_lo) {
             std::lock_guard<std::mutex> lk(g_vheap_mtx);
             static bool seeded = false;
             if (!seeded) { seeded = true; const uint32_t lo = vheap_extra_lo(); if (lo < 0x84000000u) g_vextra[lo] = 0x84000000u - lo; }
@@ -2453,7 +2477,7 @@ PPC_FUNC(__imp__NtAllocateVirtualMemory) {
             static int told = 0;
             if (reused && told++ < 4) { printf("[VHEAP] reservation of %u KB after the image at %08X\n", region_size >> 10, reused); fflush(stdout); }
         }
-        if (!reused && vreuse_on() && vext_on() && uint64_t(guest_heap) + region_size > 0x88000000ull) {
+        if (!reused && vreuse_on() && vext_on() && uint64_t(guest_heap) + region_size > phys_lo) {
             std::lock_guard<std::mutex> lk(g_vheap_mtx);
             uint32_t a = 0;
             if (!vext_pool()) {}
@@ -2477,7 +2501,7 @@ PPC_FUNC(__imp__NtAllocateVirtualMemory) {
             static int told = 0;
             if (reused && told++ < 6) { printf("[VEXT] reservation of %u KB at %08X (type %X), %u MB mapped\n", region_size >> 10, reused, ctx.r5.u32, g_vext_mapped_mb); fflush(stdout); }
         }
-        if (!reused && vreuse_on() && uint64_t(guest_heap) + region_size > 0x88000000ull) {
+        if (!reused && vreuse_on() && uint64_t(guest_heap) + region_size > phys_lo) {
             // Past 0x88000000 lie the main thread's PCR and the game's own physical arena: refuse instead.
             static int told = 0;
             if (told++ < 8) { printf("[VHEAP] OUT OF MEMORY: reservation of %u KB refused (lr %08X)\n", region_size >> 10, (uint32_t)ctx.lr); fflush(stdout); }
@@ -2492,7 +2516,12 @@ PPC_FUNC(__imp__NtAllocateVirtualMemory) {
             guest_heap += region_size;
             if (vreuse_on()) { std::lock_guard<std::mutex> lk(g_vheap_mtx); g_vres[alloc_addr] = region_size; }
             static bool warned = false;
-            if (!warned && guest_heap > 0x88000000u) {
+            {   // LOTR (28 November 2026): the virtual heap's high-water mark, every 4 MB, to size LSWTCS_PHYSLO
+                static uint32_t shown = 0x84000000u;
+                if (guest_heap >= shown + 0x400000u) { shown = guest_heap & ~0x3FFFFFu;
+                    printf("[VHEAP] virtual heap up to %08X (reservation %08X, %u KB)\n", guest_heap, alloc_addr, region_size >> 10); fflush(stdout); }
+            }
+            if (!warned && guest_heap > phys_lo) {
                 warned = true;
                 printf("[VHEAP] the virtual heap reached %08X, over the physical blocks from 88000000 (reservation %08X, %u KB)\n", guest_heap, alloc_addr, region_size >> 10);
                 fflush(stdout);
@@ -2567,7 +2596,7 @@ static uint32_t vheap_extra_lo() {
     const uint32_t img_end = 0x82000000u + ((PPC_IMAGE_SIZE_RT + 0xFFFFu) & ~0xFFFFu);
     return img_end > 0x83600000u ? img_end : 0x83600000u;
 }
-static uint32_t   g_phys_bump = 0x88000000u;
+static uint32_t   g_phys_bump = lsw_phys_lo();   // LOTR: was 0x88000000
 static std::mutex g_phys_mutex;
 // Freed blocks are recycled by exact size (MmFreePhysicalMemory used to be a no-op: the game's
 // per-frame 8 KB allocate/free churn leaked ~4 blocks a frame until the bump pointer, after wrapping
@@ -8561,7 +8590,7 @@ PPC_FUNC(__imp__VdSwap) {
         dbg_ram("[VdSwap] #%d fb=0x%08X %ux%u fmt=%u tiled=%u pitch=%u r8=0x%08X r8val=0x%08X fetch_ptr=0x%08X\n",
                count, frontbuffer_phys, width, height, fmt, tiled, pitch_field,
                ctx.r8.u32, r8val, ctx.r4.u32);
-        if (frontbuffer_phys != 0 && frontbuffer_phys < 0x94000000u) {
+        if (frontbuffer_phys != 0 && frontbuffer_phys < LSW_GUEST_PTR_TOP) {   // LOTR: was 0x94000000
             const uint8_t* fb = g_base + frontbuffer_phys;
             dbg_ram("[VdSwap]   px[0]=%02X%02X%02X%02X px[1]=%02X%02X%02X%02X px[640*360+0]=%02X%02X%02X%02X\n",
                    fb[0],fb[1],fb[2],fb[3], fb[4],fb[5],fb[6],fb[7],
@@ -8694,7 +8723,7 @@ PPC_FUNC(__imp__VdSwap) {
             if (g_rb_rptr_writeback) {
                 uint32_t wbphys = g_rb_rptr_writeback;
                 uint32_t wbg = (wbphys < 0x80000000u) ? (wbphys + 0x80000000u) : wbphys;
-                if (wbg < 0x94000000u)
+                if (wbg < LSW_GUEST_PTR_TOP)   // LOTR: was 0x94000000
                     dbg_ram("[RBSCAN] rptr_writeback[0x%08X]=0x%08X (block_log2=%u)\n",
                            wbphys, PPC_LOAD_U32(wbg), g_rb_rptr_block_log2);
             }
@@ -8835,7 +8864,7 @@ PPC_FUNC(__imp__VdSwap) {
         uint32_t destg = frontbuffer_phys + ((frontbuffer_phys < 0x80000000u) ? 0x80000000u : 0u);
         uint8_t  cb = cc & 0xFF, cg = (cc >> 8) & 0xFF, cr = (cc >> 16) & 0xFF, ca = (cc >> 24) & 0xFF;
         uint32_t bgra = ((uint32_t)ca << 24) | ((uint32_t)cr << 16) | ((uint32_t)cg << 8) | cb;
-        if (destg >= 0x82000000u && destg + (uint64_t)width * height * 4 <= 0x94000000u) {
+        if (destg >= 0x82000000u && destg + (uint64_t)width * height * 4 <= LSW_GUEST_PTR_TOP) {   // LOTR: was 0x94000000
             uint32_t* p = (uint32_t*)(g_base + destg);
             uint32_t  n = width * height;
             lsw_guest::WriteScope framebuffer_access(p, size_t(n) * 4);
@@ -10530,3 +10559,6 @@ PPC_FUNC(__imp__ObDeleteSymbolicLink) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
 
 // LOTR: kernel/XAM imports TCS did not need
 #include "lotr_kernel_imports.inc"
+#ifdef LSW_GAME_LOTR
+#include "lotr_game_hooks.inc"   // LOTR diagnostic hooks on guest functions (print only)
+#endif

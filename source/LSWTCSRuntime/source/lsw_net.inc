@@ -538,7 +538,7 @@ PPC_FUNC(__imp__XamUserGetXUID) {
     PPC_FUNC_PROLOGUE();
     uint32_t user = ctx.r3.u32, p = ctx.r5.u32;
     static int n = 0; if (n < 4) { n++; dbg_ram("[XAM] XamUserGetXUID user=%u mask=0x%X out=0x%08X lr=0x%08X\n", user, ctx.r4.u32, p, (uint32_t)ctx.lr); }
-    if (!(p >= 0x80000000u && p < 0x94000000u)) { ctx.r3.u32 = 0x80070057u; return; }   // E_INVALIDARG
+    if (!(p >= 0x80000000u && p < LSW_GUEST_PTR_TOP)) { ctx.r3.u32 = 0x80070057u; return; }   // E_INVALIDARG (LOTR: was 0x94000000)
     PPC_STORE_U64(p, 0);
     if (user >= 4) { ctx.r3.u32 = 0x80070057u; return; }
     if (user != 0) { ctx.r3.u32 = 0x80070525u; return; }                                 // NO_SUCH_USER
@@ -550,7 +550,7 @@ PPC_FUNC(__imp__XamUserGetName) {
     PPC_FUNC_PROLOGUE();
     uint32_t user = ctx.r3.u32, p = ctx.r4.u32, len = ctx.r5.u32;
     static int n = 0; if (n < 4) { n++; dbg_ram("[XAM] XamUserGetName user=%u buf=0x%08X len=%u lr=0x%08X\n", user, p, len, (uint32_t)ctx.lr); }
-    bool p_ok = p >= 0x80000000u && p < 0x94000000u;
+    bool p_ok = p >= 0x80000000u && p < LSW_GUEST_PTR_TOP;   // LOTR: was 0x94000000
     if (user >= 4) { ctx.r3.u32 = 0x00000057u; return; }                      // INVALID_PARAMETER
     if (user != 0) { if (p_ok) PPC_STORE_U8(p, 0); ctx.r3.u32 = 0x00000525u; return; }
     const char* name = lsw_identity().gamertag;
@@ -948,7 +948,7 @@ PPC_FUNC(__imp__NetDll_XNetGetTitleXnAddr) {
     // not STATIC (4). LSWTCS_XNET=0 restores PENDING, =8 the DHCP answer, for A/B.
     static int mode = -1;
     if (mode < 0) { const char* e = getenv("LSWTCS_XNET"); mode = e ? atoi(e) : 1; }
-    if (mode != 0 && ctx.r4.u32 >= 0x80000000u && ctx.r4.u32 < 0x94000000u) {
+    if (mode != 0 && ctx.r4.u32 >= 0x80000000u && ctx.r4.u32 < LSW_GUEST_PTR_TOP) {   // LOTR: was 0x94000000
         uint8_t* xn = lsw_host(ctx.r4.u32);
         lsw_guest::WriteScope xnaddr_access(xn, 36);
         lsw_guest::fill(xn, 0, 36);

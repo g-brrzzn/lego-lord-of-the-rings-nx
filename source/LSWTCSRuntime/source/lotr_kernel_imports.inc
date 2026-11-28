@@ -8,7 +8,7 @@
 
 #define LOTR_IMP_LOG(...) do { static int n_ = 0; if (n_ < 4) { n_++; dbg_ram("[LOTRIMP] " __VA_ARGS__); } } while (0)
 
-static inline bool lotr_gp(uint32_t p) { return p >= 0x80000000u && p < 0x94000000u; }
+static inline bool lotr_gp(uint32_t p) { return p >= 0x80000000u && p < LSW_GUEST_PTR_TOP; }   // was 0x94000000 (run 6)
 
 // ── DPCs ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // KDPC: u16 type (19), u8 selected cpu, u8 desired cpu, LIST_ENTRY (8 bytes), routine, context, arg1, arg2.

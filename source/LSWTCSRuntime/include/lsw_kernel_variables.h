@@ -73,7 +73,11 @@ inline bool valid_header(const uint8_t* h, size_t n) {
 }
 inline bool initialize(uint8_t* arena, uint32_t address,
                        const uint8_t* header, size_t header_bytes) {
+#ifdef LSW_GAME_LOTR
+    if (!arena || (address & 0xFFF) || address < 0x84000000u   // LOTR: physical blocks may start lower (LSWTCS_PHYSLO)
+#else
     if (!arena || (address & 0xFFF) || address < 0x88000000u
+#endif
         || uint64_t(address) + arena_bytes > 0xA0000000ull
         || !valid_header(header, header_bytes)) return false;
     std::memset(arena, 0, arena_bytes);

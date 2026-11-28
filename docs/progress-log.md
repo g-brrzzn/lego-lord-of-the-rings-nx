@@ -182,3 +182,21 @@ Every run and decision, in order. Append; never shorten (the full history is par
   memory whose value is 0x00B07xxx (not valid Xbox memory; window base + 0x00B07000 is unmapped). The bad pointer's
   origin is not found yet. ELF kept in `private/runs/run6-build3/`.
 - **M1 status:** done as defined (boot to the first guest frame in the emulator). Not run on the console.
+
+## 28 November 2026 (evening): runs 7-10, memory map and pointer range
+
+| Run | Build | Result | Cause | Fix |
+|---|---|---|---|---|
+| 7 | 4 | first frame 9.7 s, crash 13.6 s (main thread, memcpy near guest 0x00100000) | runtime pointer checks stopped at TCS's 0x94000000; LOTR's heap is at 0x98xxxxxx | `LSW_GUEST_PTR_TOP` 0xA0000000 for LOTR (`lsw_guest_ptr.h`, LOTR imports, GPU and network checks) |
+| 8 | 5 | crash 16.4 s | `[GAMEOOM]` hook: the game's heap (112 MB) refused 3.99 MB and 1 MB requests | diagnostic hooks `lotr_game_hooks.inc` (`[GAMEOOM]` on `sub_82432C90`, `[XGTILE]` on `sub_82CFB8B0`) |
+| 9 | 6 | first frame 10.0 s, crash 14.5 s in two decompression workers (inflate destination 0x00B07000, as run 6) | heap now 144 MB, no `[GAMEOOM]`; virtual heap under 4 MB | physical blocks from 0x86000000 for LOTR (`LSWTCS_PHYSLO`, 0x84000000-0x88000000; TCS 0x88000000); `[VHEAP]` high-water lines |
+| 10 | 6 | first frame 12.8 s, crash 16.8 s in the inflate (`sub_8244AAE0`), reading input | with `LSWTCS_GIL=1` the 0x00B07000 crash did not recur (one run) | GIL on in `profiles/lotr-boot.env` |
+
+- The decompression jobs (`sub_82478C90`: type 2 copy, 3 DEFLATE via `sub_8244B850`/`sub_8244B640`, 4 another codec)
+  run on 7 worker threads (entry `sub_8244C688`). The inflate state sits at 0x98B07DD0 in every run, so the crash is
+  deterministic; the leading suspect is wrong compressed input (UNVERIFIED). The game reads files only through
+  indirect calls to the import thunks (`NtCreateFile` 0x82D76FB0, `NtReadFile` 0x82D771E0, `NtReadFileScatter`
+  0x82D771D0; no direct call in the generated code), and `[LOADEP]` counts 0.0 MB read.
+- Side sessions (read-only reports in the shared notes folder): `switch-catalogue.md` done (368 switches, 8 compiled
+  out for LOTR; 181 imports, 64 stubs); TCS fix map and function matching still running.
+
