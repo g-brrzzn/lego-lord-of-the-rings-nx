@@ -325,3 +325,17 @@ Every run and decision, in order. Append; never shorten (the full history is par
   a value in guest memory tested by the main state machine, found only by reading its code; or a mis-translated instruction in that code (as the memset case was).
   Next step: trace which functions the main thread executes per frame after Read#101 (a function-entry trace for the 36,000 functions is too heavy; sample the
   PC with GDB many times and histogram the guest frames, or enable `-finstrument-functions` on one GameCode unit).
+
+## 28 November 2026 (night, later): runs 41-51, the wait status bug (loading continues)
+
+- **Cause found (run 50-51):** `NtWaitForSingleObjectEx` returned 0 ("signaled") for every wait, also when it timed out, and with a zero timeout it did not even consume the semaphore
+  (TCS code: `ctx.r3 = 0` unconditionally, `if (ms != 0 && WaitForSingleObject(h,0) != OBJECT_0) ...`). The engine's job/IO pump (`sub_8247D1B8` via `sub_82CFC2E0` ->
+  `sub_82D02058` WaitForSingleObjectEx) polls queues with a zero timeout and takes 0 as "a node was dequeued" (258 = timeout on the Xbox). The LoadData job
+  (`sub_827735C0`, pushed with `sub_824658A8` at the end of the init `sub_82777680`) therefore never made progress after the first files.
+- **Fix** (`kernel_stubs.cpp`, `LSW_GAME_LOTR`, `LSWTCS_LOTR_WAITSTATUS=0` restores the TCS behaviour): poll once without blocking, wait only if not signaled and the
+  timeout is not zero, return 0 when signaled and 0x102 on timeout.
+- **Run 51 (build 41):** 400+ file reads (the log cap) instead of 101; load episode #2: 34 MB read in 13.6 s; no crash in 60 s. Still 0 draws, CP_RB_WPTR 31, game state word 0x83114BE4 still 0.
+- **How it was found** (runs 41-49, all diagnostics): the main frame update `sub_824662C8` runs its pre-game path while the global at 0x82F51688 is 0 and the per-frame callback
+  at 0x82F4A124 is null; the game flow job `sub_827735C0` ("LoadData") started on sched id 8 and parsed its first data object (`sub_82448E08` -> `sub_824A1A50` ->
+  `sub_824A1098`), then waited in the IO pump `sub_8247DC70`. `[LOTRFLOW]`, `[LOTRSCRIPT]`, `[LOTRJOBQ]`, `[LOTRSEM2]`, `[LOTRPUMP]`, `[LOTRSTATE]` diagnostics were added
+  (LOTR hooks; capped). Also found: `mftb` runs at 19.2 MHz (see run 38, still pending), `d:\__DISC__` probe fails (harmless, run 40).

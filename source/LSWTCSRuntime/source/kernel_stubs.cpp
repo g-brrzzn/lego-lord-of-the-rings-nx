@@ -3874,9 +3874,37 @@ PPC_FUNC(__imp__NtWaitForSingleObjectEx) {
     PPC_FUNC_PROLOGUE();
     aw_isr_service(ctx);
     LswLongWait long_wait("NtWaitForSingleObjectEx", ctx, base, ctx.r3.u32, guest_timeout_ms(base, ctx.r6.u32));
+#ifdef LSW_GAME_LOTR
+    if ((g_sched_id == 4 || g_sched_id == 8) ) { static std::atomic<int> n4{0}, n8{0}; int k = (g_sched_id == 4 ? n4 : n8)++; if (k < 14) { printf("[LOTRSEM2] sid %d wait handle=%08X #%d lr=%08X timeout=%08X\n", g_sched_id, ctx.r3.u32, k, (uint32_t)ctx.lr, ctx.r6.u32); fflush(stdout); } }
+    if (ctx.r3.u32 == 0xF0010029u) { static std::atomic<int> n{0}; int k = n++; if (k < 12 || k % 1000 == 0) { printf("[LOTRSEM] wait F0010029 #%d sid=%d lr=%08X timeout=%08X\n", k, g_sched_id, (uint32_t)ctx.lr, ctx.r6.u32); fflush(stdout); } }
+#endif
     // r3=handle, r6=*timeout (int64 100ns; negative=relative from now)
     // Switch: replace with nn::os::WaitEvent / svcWaitSynchronization
     HANDLE h = kobj_get(ctx.r3.u32);
+#ifdef LSW_GAME_LOTR
+    // LOTR (run 50, evidence: the engine's job pump polls with a zero timeout through sub_82CFC2E0 -> WaitForSingleObjectEx and takes "0" as "got a
+    // node"): the TCS stub returned 0 even when the wait timed out, and with a zero timeout it did not even consume the semaphore. Xbox: 0 signaled,
+    // 0x102 STATUS_TIMEOUT. LSWTCS_LOTR_WAITSTATUS=0 restores the TCS behaviour.
+    { static const bool on = [] { const char* e = getenv("LSWTCS_LOTR_WAITSTATUS"); return !(e && e[0] == '0'); }();
+      if (on && h) {
+        DWORD ms = INFINITE;
+        if (lsw_gptr80(ctx.r6.u32)) {
+            int64_t t = (int64_t)PPC_LOAD_U64(ctx.r6.u32);
+            if (t == 0) ms = 0;
+            else if (t < 0) { uint64_t rel = (uint64_t)(-t); ms = (DWORD)(rel / 10000u); if (!ms) ms = 1; }
+        }
+        DWORD r = WaitForSingleObject(h, 0);
+        if (r != WAIT_OBJECT_0 && ms != 0) {
+            if (gil_on() && blockwait_on()) { GilYield y; r = WaitForSingleObject(h, ms); }
+            else if (gil_on()) {
+                int budget = (ms == INFINITE ? 100000 : (int)ms * 4 + 4);
+                for (int i = 0; i < budget && r != WAIT_OBJECT_0; i++) { sched_yield_turn(); r = WaitForSingleObject(h, 0); }
+            } else { GilYield y; r = WaitForSingleObject(h, ms); }
+        }
+        ctx.r3.u32 = (r == WAIT_OBJECT_0) ? 0u : (r == WAIT_TIMEOUT) ? 0x102u : 0u;
+        return;
+      } }
+#endif
     if (h) {
         DWORD ms = INFINITE;
         if (lsw_gptr80(ctx.r6.u32)) {
@@ -3962,6 +3990,10 @@ PPC_FUNC(__imp__NtReleaseSemaphore) {
     PPC_FUNC_PROLOGUE();
     // r3=handle, r4=release_count, r5=*prev_count
     HANDLE h = kobj_get(ctx.r3.u32);
+#ifdef LSW_GAME_LOTR
+    if ((g_sched_id == 4 || g_sched_id == 8 || g_sched_id == 0) ) { static std::atomic<int> n0{0}, n4{0}, n8{0}; int k = (g_sched_id == 4 ? n4 : g_sched_id == 8 ? n8 : n0)++; if (k < 14) { printf("[LOTRSEM2] sid %d release handle=%08X count=%u #%d lr=%08X\n", g_sched_id, ctx.r3.u32, ctx.r4.u32, k, (uint32_t)ctx.lr); fflush(stdout); } }
+    if (ctx.r3.u32 == 0xF0010029u) { static std::atomic<int> n{0}; int k = n++; if (k < 12 || k % 1000 == 0) { printf("[LOTRSEM] release F0010029 #%d count=%u sid=%d lr=%08X host=%p\n", k, ctx.r4.u32, g_sched_id, (uint32_t)ctx.lr, (void*)h); fflush(stdout); } }
+#endif
     if (h) {
         LONG prev = 0;
         ReleaseSemaphore(h, ctx.r4.u32 ? (LONG)ctx.r4.u32 : 1, &prev);

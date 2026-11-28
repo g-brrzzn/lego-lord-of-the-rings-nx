@@ -73,3 +73,104 @@ PPC_FUNC(sub_8244B850) {
         if (m++ < 200) { printf("[LOTRINF] #%d state=%08X src %08X..%08X dst %08X size %X -> ret %u, src now %08X, dst now %08X sid=%d\n", k, st, src0, end0, dst, dsz, ctx.r3.u32, PPC_LOAD_U32(st), PPC_LOAD_U32(st + 16), g_sched_id); fflush(stdout); }
     }
 }
+
+// Run 42: the per-frame update sub_824662C8 (called from sub_8277D1D8). It tests the global at r31+5240 (r31 = 0x82F50210) and
+// sub_8277D1D8 tests the game state word at 0x83114BE4 (values 11/12 seen in its code). Print them over time.
+extern "C" PPC_FUNC(__imp__sub_8277D1D8);
+PPC_FUNC(sub_8277D1D8) {
+    static std::atomic<int> n{0}; const int k = n++;
+    if (k < 6 || (k % 120) == 0) {
+        const uint32_t r31 = 0x82F50000u + 528u;   // lis r11,-32011 ; addi r31,r11,528
+        printf("[LOTRSTATE] frame #%d state[83114BE4]=%d flag[r31+5240=%08X]=%u [r31+5188]=%08X [r31+5220]=%u [r31+4984]=%d sid=%d\n", k,
+               (int32_t)PPC_LOAD_U32(0x83114BE4u), r31 + 5240, PPC_LOAD_U32(r31 + 5240), PPC_LOAD_U32(r31 + 5188), PPC_LOAD_U32(r31 + 5220), (int32_t)PPC_LOAD_U32(r31 + 4984), g_sched_id);
+        fflush(stdout);
+    }
+    __imp__sub_8277D1D8(ctx, base);
+}
+
+// Run 43: the game state word 0x83114BE4 stays 0. Its writers (found by searching the generated code for stores at offset 19428 of
+// 0x83110000): sub_8274AEC0, sub_8274EEA0, sub_827586B8, sub_82772F98, sub_827735C0, sub_82777680 (the big init). Log their calls and the state before/after.
+#define LOTR_STATE_HOOK(A) \
+    extern "C" PPC_FUNC(__imp__sub_##A); \
+    PPC_FUNC(sub_##A) { \
+        static std::atomic<int> n{0}; const int k = n++; const int32_t before = (int32_t)PPC_LOAD_U32(0x83114BE4u); \
+        const uint32_t lr0 = (uint32_t)ctx.lr, r3 = ctx.r3.u32, r4 = ctx.r4.u32; \
+        __imp__sub_##A(ctx, base); \
+        if (k < 6 || (k % 600) == 0) { printf("[LOTRSTATE] sub_" #A " call #%d r3=%08X r4=%08X lr=%08X state %d -> %d sid=%d\n", k, r3, r4, lr0, before, (int32_t)PPC_LOAD_U32(0x83114BE4u), g_sched_id); fflush(stdout); } \
+    }
+LOTR_STATE_HOOK(8274AEC0)
+LOTR_STATE_HOOK(8274EEA0)
+LOTR_STATE_HOOK(827586B8)
+LOTR_STATE_HOOK(82772F98)
+LOTR_STATE_HOOK(82777680)
+
+// Run 44: the pre-game frame path of sub_824662C8 (global flag 0x82F51688 == 0) calls sub_82507158(-1, [0x82F4A124], [0x82F4A128]): a per-frame
+// callback and its argument (r4, r5). Print them and the loading-pending word read by sub_82505A30 (0x830A06F0).
+extern "C" PPC_FUNC(__imp__sub_82507158);
+PPC_FUNC(sub_82507158) {
+    static std::atomic<int> n{0}; const int k = n++;
+    if (k < 4 || (k % 600) == 0) { printf("[LOTRSTATE] sub_82507158 #%d r3=%08X callback=%08X arg=%08X (r4=%08X r5=%08X) [830A06F0]=%08X lr=%08X\n", k, ctx.r3.u32, PPC_LOAD_U32(0x82F4A124u), PPC_LOAD_U32(0x82F4A128u), ctx.r4.u32, ctx.r5.u32, PPC_LOAD_U32(0x830A06F0u), (uint32_t)ctx.lr); fflush(stdout); }
+    __imp__sub_82507158(ctx, base);
+}
+
+// Run 45: sub_824658A8 = job-queue push (r3 queue object, r4 name, r5 function, r6-r8 arguments, r9 delay, r10 priority queue index). The
+// game's main flow is job sub_827735C0, pushed at the end of the init sub_82777680. Log pushes and what the queue looks like.
+extern "C" PPC_FUNC(__imp__sub_824658A8);
+PPC_FUNC(sub_824658A8) {
+    static std::atomic<int> n{0}; const int k = n++;
+    if (k < 40) {
+        const uint32_t q = ctx.r3.u32; char nm[48] = "?"; const uint32_t np = ctx.r4.u32;
+        if (lotr_gp(np)) { int i = 0; for (; i < 47; ++i) { const char c = (char)PPC_LOAD_U8(np + i); if (!c) break; nm[i] = c; } nm[i] = 0; }
+        printf("[LOTRJOBQ] push #%d queue=%08X name=\"%s\" func=%08X args=%08X %08X %08X prio=%u lr=%08X | q+136(direct)=%u q+156=%u q+60(sema)=%08X q+140(count)=%u q+64=%u sid=%d\n", k, q, nm, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32, ctx.r10.u32,
+               (uint32_t)ctx.lr, PPC_LOAD_U8(q + 136), PPC_LOAD_U32(q + 156), PPC_LOAD_U32(q + 60), PPC_LOAD_U32(q + 140), PPC_LOAD_U32(q + 64), g_sched_id);
+        fflush(stdout);
+    }
+    __imp__sub_824658A8(ctx, base);
+}
+
+// Run 47: sub_8247DC70(r3 = pool object) is a job/IO pump loop (run on the thread that took the "LoadData" job): it moves nodes between lists
+// and leaves when obj[808] == 16 and obj[0x5F154] == 18. Poll those words to see what it waits for.
+extern "C" PPC_FUNC(__imp__sub_8247DC70);
+PPC_FUNC(sub_8247DC70) {
+    const uint32_t obj = ctx.r3.u32;
+    printf("[LOTRPUMP] sub_8247DC70 entered obj=%08X sid=%d lr=%08X\n", obj, g_sched_id, (uint32_t)ctx.lr); fflush(stdout);
+    static std::atomic<bool> once{false};
+    if (!once.exchange(true)) {
+        std::thread([obj] {
+            for (int i = 0; i < 12; ++i) {
+                std::this_thread::sleep_for(std::chrono::seconds(3));
+                auto rd = [&](uint32_t off) { return __builtin_bswap32(*(volatile uint32_t*)(g_base + obj + off)); };
+                printf("[LOTRPUMP] obj=%08X [808]=%u [0x5F154]=%u [0x5F17C]=%08X | list words @1016+0x5ED58..: %u %u %u %u | [848+...]\n", obj, rd(808), rd(0x5F154), rd(0x5F17C),
+                       rd(1016 + 0x5ED58), rd(1016 + 0x5ED5C), rd(1016 + 0x5ED60), rd(1016 + 0x5ED64)); fflush(stdout);
+            }
+        }).detach();
+    }
+    __imp__sub_8247DC70(ctx, base);
+}
+
+// Run 48: entry of the stage hooks (the LOTR_STATE_HOOK above prints on return only): sub_824A1A50, sub_824A1098, sub_82485CD8, sub_824831E0, sub_82482D20.
+#define LOTR_ENTRY_HOOK(A) \
+    extern "C" PPC_FUNC(__imp__sub_##A); \
+    PPC_FUNC(sub_##A) { \
+        static std::atomic<int> n{0}; const int k = n++; \
+        if (k < 4) { printf("[LOTRFLOW] enter sub_" #A " #%d r3=%08X r4=%08X lr=%08X sid=%d\n", k, ctx.r3.u32, ctx.r4.u32, (uint32_t)ctx.lr, g_sched_id); fflush(stdout); } \
+        __imp__sub_##A(ctx, base); \
+        if (k < 4) { printf("[LOTRFLOW] leave sub_" #A " #%d r3=%08X sid=%d\n", k, ctx.r3.u32, g_sched_id); fflush(stdout); } \
+    }
+LOTR_ENTRY_HOOK(824A1A50)
+LOTR_ENTRY_HOOK(824A1098)
+LOTR_ENTRY_HOOK(82485CD8)
+LOTR_ENTRY_HOOK(824831E0)
+LOTR_ENTRY_HOOK(82482D20)
+LOTR_ENTRY_HOOK(827735C0)
+
+// Run 49: sub_82448E08(r3 = pointer to text, r4): the LoadData thread runs it for what looks like a script line. Print the text.
+extern "C" PPC_FUNC(__imp__sub_82448E08);
+PPC_FUNC(sub_82448E08) {
+    static std::atomic<int> n{0}; const int k = n++;
+    char tx[200] = "?"; const uint32_t p = ctx.r3.u32;
+    if (lotr_gp(p)) { int i = 0; for (; i < 199; ++i) { const char c = (char)PPC_LOAD_U8(p + i); if (!c) break; tx[i] = (c >= 32 && c < 127) ? c : '.'; } tx[i] = 0; }
+    if (k < 60) { printf("[LOTRSCRIPT] enter sub_82448E08 #%d r3=%08X \"%s\" r4=%08X lr=%08X sid=%d" "%c", k, p, tx, ctx.r4.u32, (uint32_t)ctx.lr, g_sched_id, 10); fflush(stdout); }
+    __imp__sub_82448E08(ctx, base);
+    if (k < 60) { printf("[LOTRSCRIPT] leave #%d r3=%08X sid=%d" "%c", k, ctx.r3.u32, g_sched_id, 10); fflush(stdout); }
+}
