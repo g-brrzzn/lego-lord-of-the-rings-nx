@@ -1,0 +1,29 @@
+[main]
+file_path = "../private/default.xex"
+out_directory_path = "../private/gen/output_locals_raw"
+switch_table_file_path = "switches.toml"
+savegprlr_14_address = 0x82C857F0
+restgprlr_14_address = 0x82C85840
+savefpr_14_address = 0x82C85DD0
+restfpr_14_address = 0x82C85E1C
+savevmx_14_address = 0x82C871B0
+restvmx_14_address = 0x82C87448
+savevmx_64_address = 0x82C87244
+restvmx_64_address = 0x82C874DC
+skip_lr = false
+ctr_as_local = true
+xer_as_local = true
+reserved_as_local = true
+cr_as_local = true
+non_argument_as_local = true
+non_volatile_as_local = true
+# Words in .text that are not code, skipped by XenonRecomp's linear sweep (27 November 2026). Without them its analysis
+# loops forever: the sweep decodes data as code, drifts into the next function and reaches an inline jump table.
+# - 0x00000000: 20,046 alignment words between functions.
+# - 0x82C86118 / 0x82D77FE0: the exception handler address (and its data word) that this compiler stores in the 8 bytes
+#   before each function with a handler; 5,611 and 43 of the 5,658 .pdata entries with the exception flag.
+invalid_instructions = [
+    { data = 0x00000000, size = 4 },
+    { data = 0x82C86118, size = 8 },
+    { data = 0x82D77FE0, size = 8 },
+]

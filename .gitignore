@@ -1,0 +1,14 @@
+# Game data, generated code and anything derived from the disc: never commit
+private/
+*.xex
+*.iso
+*.DAT
+*.bin
+*.elf
+*.nro
+*.nso
+*.nacp
+*.keys
+build*/
+__pycache__/
+*.pyc

@@ -1,0 +1,76 @@
+# LEGO The Lord of the Rings (Xbox 360) → Nintendo Switch: instructions for Claude
+
+Read these first, in order:
+1. this file;
+2. `docs/00-feasibility.md`;
+3. `docs/01-knowledge-from-tcs.md`;
+4. `docs/02-renderer-decision.md`;
+5. `docs/03-plan.md`;
+6. the end of `docs/progress-log.md`.
+
+## What this project is
+
+A static recompilation port, built the same way as our **LEGO Star Wars: The Complete Saga** port (lswtcs-nx):
+- XenonRecomp turns the PowerPC code into C++, built for the Switch's ARM64;
+- a runtime provides the Xbox 360's kernel, memory, threads, files, audio and input;
+- graphics go through OpenGL on Mesa/Nouveau.
+It is not an emulator.
+
+- The TCS port lives at `$TCS_ROOT`. **Read it freely; never write to it from
+  this project.** Copy what you need into this repo, with a header comment naming the TCS file it came from.
+- The game-neutral techniques are in `$PLAYBOOK_ROOT` (public: github.com/g-brrzzn/recomp-playbook).
+  Guides 05 (emulator, crash triage), 07 (GPU, video, caches) and 11 (memory and threads) matter most here.
+
+## The user
+
+- Gabriel. Reply in Portuguese, plainly; say what is unverified.
+- He wants brief updates with numbers:
+  - how feasible it looks;
+  - what fraction of a milestone is done;
+  - once the game runs, performance relative to the previous build, measured on the console.
+- Repo docs are in short, evidence-qualified English.
+
+## Rules (from the TCS port; each cost us time once)
+
+- **Nothing is installed, published, pushed or contacted without his explicit OK.** Commit locally; push only when he
+  asks. There is no remote yet.
+- **No game data in Git:** XEX, DAT files, images, generated code, saves, keys and personal paths stay under
+  `private/` (ignored).
+- **Measure on the console.**
+  - The emulator (Ryubing) only tells you "nothing broke".
+  - One console pass has about ±10 % noise. Claim a gain only when the 90 % interval clears 0 (in-session A/B,
+    load-matched); otherwise say "suggestive, not shown".
+  - Across sessions, compare CPU by ns per guest call.
+- **Handheld is GPU-bound, docked is CPU-bound** (the chain from the game's frame to the GPU). Say which mode a build
+  needs before asking for a session.
+- **Batch console tests:** one session answers several questions through in-session A/B switches (TCS:
+  `LSWTCS_ABCYCLE` + state letters). Stage with a hash manifest and a test request (TCS `tools/stage_run.py`; generic
+  version `recomp-playbook/tools/stage_console.py`).
+- **Locate a crash before fixing it:**
+  - the Ryujinx log's `PrintGuestStackTrace` and registers;
+  - then `aarch64-none-elf-addr2line -f -C -i -e <elf> <offsets>`.
+  No fix before the faulting instruction and the bad value are known. Keep the ELF of every tested build.
+- **Announce emulator batches of about an hour or more** before starting (duration, and a shorter option). Watch runs
+  for stalls and cut them when frames stop.
+- **Edits containing backslashes** (`\n` in C strings) go through the Write/Edit tools or a script file, never a Bash
+  heredoc: the heredoc silently breaks them.
+- **Logs and runs:**
+  - Keep the complete run history in `docs/progress-log.md`; never shorten it.
+  - Archive analysed logs under `private/runs/runN-buildN`: ELF as a hardlink, NTFS LZX-compressed.
+- **Defaults:** the default build includes every change that measured better; give each a switch to turn it off.
+  Never frame measured defaults as pending decisions.
+- **Build:** at most 2 compile jobs (15 GB RAM).
+- **Concrete techniques** (measured on the console, or proven to work) are proposed for recomp-playbook. Write there
+  only when he asks.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `docs/` | feasibility, knowledge from TCS, renderer decision, plan, progress log |
+| `recomp/` | XenonRecomp config (`lotr_locals.toml`) and `switches.toml` |
+| `tools/` | this project's tools (switch finder, XEX imports, XDVDFS reader, XEX probe) |
+| `private/` | not in Git: `default.xex`, the disc's file list, the decompressed image, generated code (`private/gen/`), logs |
+
+The disc image (the user's own copy): `$DISC_ISO`.
+`tools/xdvdfs.py` lists and extracts it, with no download needed.
