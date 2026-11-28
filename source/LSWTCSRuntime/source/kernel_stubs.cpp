@@ -6710,6 +6710,13 @@ static void pm4_trace_frame() {
 // SCRATCH_ADDR (0x1DD) + 4*i for each bit set in SCRATCH_UMSK (0x1DC). Without it the ISR
 // (sub_822ADA00) finds fn==0, the deferred-list worker (sub_822D2AB0) never wakes, and the
 // game stops kicking the ring after boot ([dev+11000] stuck at 1). LSWTCS_SCRATCHWB=0 disables.
+// Guest offset, in the D3D device, of the pointer to the CP scratch block the graphics ISR reads (TCS XDK 6132: 10900; LOTR XDK 21119: 11028,
+// ISR sub_82D0E6B8 reads [dev+11028] -> +0 CPUs to acknowledge, +16 callback, +20 argument).
+#ifdef LSW_GAME_LOTR
+#define LSW_D3D_SCRATCH_OFF 11028
+#else
+#define LSW_D3D_SCRATCH_OFF 10900
+#endif
 static int g_scratchwb = -1;
 static uint64_t g_scratch_writes = 0;
 static inline void pm4_reg_side_effect(uint32_t r, uint32_t v) {
@@ -6720,7 +6727,7 @@ static inline void pm4_reg_side_effect(uint32_t r, uint32_t v) {
     uint32_t umsk = g_xe_regs[0x1DC] ? g_xe_regs[0x1DC] : 0x33u;
     if (!(umsk & (1u << i))) return;
     uint8_t* base = g_base;
-    uint32_t sa = PPC_LOAD_U32(g_gfx_interrupt_data + 10900);   // guest VA of scratch block
+    uint32_t sa = PPC_LOAD_U32(g_gfx_interrupt_data + LSW_D3D_SCRATCH_OFF);   // guest VA of scratch block
     if (sa < 0x82000000u || sa >= 0xC0000000u) return;
     PPC_STORE_U32(sa + i * 4, v);
     if (++g_scratch_writes <= 12 || (g_scratch_writes % 2000) == 0)
@@ -6883,9 +6890,16 @@ static void pm4_extract_ib(uint32_t phys_addr, uint32_t dword_count, int depth) 
                 extern uint64_t g_geom_swaps_pub;
                 bool armed = g_geom_swaps_pub >= uint64_t(after);
                 bool fire = pm4_ib_interrupt_allowed(on, armed, 0);
+#ifdef LSW_GAME_LOTR
+                // Run 75 (evidence: LOTR's D3D (XDK 21119) links submitted segments on a chain whose head the first segment's INTERRUPT packet hands to the
+                // ISR callback sub_82D1BD08; that callback kicks the next segments. The TCS filter below reads dev+10900, TCS's layout, and fires only two
+                // TCS callbacks, so the chain never advanced: 6 kicks in total, CP_RB_WPTR stuck at 37). LSWTCS_LOTR_IBINT=0 restores "never fire".
+                { static int lm = -1; if (lm < 0) { const char* e = getenv("LSWTCS_LOTR_IBINT"); lm = (e && e[0] == '0') ? 0 : 1; }
+                  if (lm) { fire = armed; on = 1; } else { fire = false; on = 0; } }
+#endif
                 if (on == 2 && armed && g_gfx_interrupt_data) {
                     uint8_t* base = g_base;
-                    uint32_t sa = PPC_LOAD_U32(g_gfx_interrupt_data + 10900);
+                    uint32_t sa = PPC_LOAD_U32(g_gfx_interrupt_data + LSW_D3D_SCRATCH_OFF);
                     const uint32_t callback = (sa >= 0x82000000u && sa < 0xC0000000u) ? PPC_LOAD_U32(sa + 16) : 0;
                     // XMedia's three video surfaces are retired by this callback.
                     // Dropping it fills the queue, leaving the title waiting forever
@@ -8017,7 +8031,7 @@ static void aw_defer_serve(PPCContext& ctx) {
         // Only the registers the D3D ISR (sub_822ADA00) reads: 0 (CPUs still to acknowledge), 4 (callback) and 5 (its argument).
         // log85 put back all mirrored ones; register 1 is the VBlank path's (sub_822B7898 writes it), and an old value there
         // stopped the movie for good in run 88.
-        const uint32_t sa = g_gfx_interrupt_data ? PPC_LOAD_U32(g_gfx_interrupt_data + 10900) : 0;
+        const uint32_t sa = g_gfx_interrupt_data ? PPC_LOAD_U32(g_gfx_interrupt_data + LSW_D3D_SCRATCH_OFF) : 0;
         if (sa >= 0x82000000u && sa < 0xC0000000u)
             for (uint32_t i : {0u, 4u, 5u})
                 if (d.umsk & (1u << i)) PPC_STORE_U32(sa + i * 4, d.regs[i]);
@@ -9140,7 +9154,7 @@ PPC_FUNC(__imp__VdSwap) {
             // bit 0 is cleared, leaving the game spinning on the remaining 5 bits.
             // Zero the mask directly to unblock the per-frame spin-wait.
             if (g_gfx_interrupt_data) {
-                uint32_t mp = PPC_LOAD_U32(g_gfx_interrupt_data + 10900);
+                uint32_t mp = PPC_LOAD_U32(g_gfx_interrupt_data + LSW_D3D_SCRATCH_OFF);
                 if (lsw_gptr82(mp))
                     PPC_STORE_U32(mp, 0);
             }

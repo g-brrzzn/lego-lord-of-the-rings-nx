@@ -353,3 +353,18 @@ Every run and decision, in order. Append; never shorten (the full history is par
   FNCOUNT shows 20-60k calls/10 s in D3D functions, so commands are recorded but not submitted.
 - **Hypotheses (UNVERIFIED):** (a) recording goes through the per-CPU work queues (dev+11576+cpu*108, consumers `sub_82D1CB50` waiting on event 0x84005E38 that nothing sets);
   (b) the TCS kick/async-walk hook (TCS 822AE048) has no LOTR equivalent (`sub_82D0EE50`); (c) TCS D3D offsets inside the runtime (VdSwap interrupt block +10900 vs LOTR +11028, TILEDRAIN) are not ported.
+
+## 28 November 2026 (night, end 4): runs 72-76, the D3D submission chain runs (draws reach the renderer)
+
+- **Finding (runs 72-74, `[LOTRSUBMIT] path`, `[LOTRCHAIN]`):** the 12000+ calls of `sub_82D0F880` per run were never "only 12": the earlier count was the log cap. But only 6 reached the ring kick
+  `sub_82D0EE50`. After the first submit with `r7=1`, `dev+11152` is non-zero (it is a running count, nothing resets it) and every later segment is not kicked: `sub_82D0F880`
+  writes a 4-dword stub `{link, 0x8100xxxx|size, address, link}` into the command buffer and links it to the chain head (`r8[0]`) with `sub_82D0EB58`. The head's first segment holds
+  `{callback 82D1BD08, argument = chain head}` and an INTERRUPT packet: the real GPU raises the interrupt, the ISR `sub_82D0E6B8` runs `sub_82D1BD08`, which kicks the
+  next segments. So the ring is only fed from the interrupt.
+- **Cause (runs 75-76):** two TCS-layout assumptions in the shared runtime, both reading `dev+10900` (XDK 6132) instead of LOTR's `dev+11028` (the pointer to the CP scratch block: +0 CPUs
+  to acknowledge, +16 callback, +20 argument, as `sub_82D0E6B8` reads it): (1) INTERRUPT packets inside an IB were fired only for two TCS callbacks (`LSWTCS_IBINT=2`);
+  (2) the SCRATCH_REG4/5 write-back (`pm4_reg_side_effect`, which delivers callback and argument to the ISR) stored through `dev+10900`.
+- **Fix** (`kernel_stubs.cpp`, `LSW_GAME_LOTR` only): IB INTERRUPTs fire (`LSWTCS_LOTR_IBINT=0` restores "never"), `LSW_D3D_SCRATCH_OFF` = 11028 for the scratch block (TCS stays 10900).
+- **Run 76 (build 58):** `[LOTRIRQ]` interrupts fire, `CP_RB_WPTR` 7275 -> 9675 (was 37), 17 kicks, **`nvc0 draws 316` per replay** (was 0). Then a guest-thread crash at 33.9 s:
+  null access in `spv::Builder::createStore` <- `ShaderTranslator::TranslateControlFlowInstruction` (shader_translator.cc:773) <- `get_glsl` (gl_bridge.cc:215) <- `gpu_record_draw_impl`.
+  The first draws reach the Xenia shader translator; one LOTR shader breaks it. NOT yet analysed.

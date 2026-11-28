@@ -204,7 +204,16 @@ extern "C" PPC_FUNC(__imp__sub_82D0F880);
 PPC_FUNC(sub_82D0F880) {
     static std::atomic<int> n{0}; const int k = n++;
     if (k < 12 || (k % 2000) == 0) { printf("[LOTRSUBMIT] sub_82D0F880 #%d dev=%08X r4=%08X addr=%08X size/flags=%08X r7=%08X r8=%08X r9=%08X lr=%08X sid=%d\n", k, ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32, ctx.r9.u32, (uint32_t)ctx.lr, g_sched_id); fflush(stdout); }
+    if (k < 12 || (k % 2000) == 0) { const uint32_t d = ctx.r3.u32; printf("[LOTRSUBMIT] path: dev+13600=%08X dev+24392=%08X dev+21940=%08X dev+23768=%08X dev+11069=%02X dev+11152=%u dev+11088=%u\n", PPC_LOAD_U32(d + 13600), PPC_LOAD_U32(d + 24392), PPC_LOAD_U32(d + 21940), PPC_LOAD_U32(d + 23768), (unsigned)PPC_LOAD_U8(d + 11069), PPC_LOAD_U32(d + 11152), PPC_LOAD_U32(d + 11088)); fflush(stdout); }
+    // Run 73: the 11152 != 0 path appends a {header, address, NOP} stub to the command buffer and links it (sub_82D0EB58) instead of kicking the ring.
+    const bool chain = PPC_LOAD_U32(ctx.r3.u32 + 11152) != 0 && PPC_LOAD_U32(ctx.r3.u32 + 13600) == 0;
+    const uint32_t a4 = ctx.r4.u32, a8 = ctx.r8.u32;
+    static std::atomic<int> nc{0}; const int kc = chain ? nc++ : 1000000;
+    const bool dumpc = kc < 8 || (kc % 3000) == 0;
+    if (dumpc) { printf("[LOTRCHAIN] #%d pre  r8[0..5]=%08X %08X %08X %08X %08X %08X | r4-16..r4+16:", kc, PPC_LOAD_U32(a8), PPC_LOAD_U32(a8 + 4), PPC_LOAD_U32(a8 + 8), PPC_LOAD_U32(a8 + 12), PPC_LOAD_U32(a8 + 16), PPC_LOAD_U32(a8 + 20)); for (int i = -4; i < 5; ++i) printf(" %08X", PPC_LOAD_U32(a4 + i * 4)); printf("\n"); }
     __imp__sub_82D0F880(ctx, base);
+    if (kc == 1) { printf("[LOTRCHAIN] first segment 9F0124A0:"); for (int i = 0; i < 48; ++i) printf(" %08X", PPC_LOAD_U32(0x9F0124A0u + i * 4)); printf("\n[LOTRCHAIN] 9F012700:"); for (int i = 0; i < 40; ++i) printf(" %08X", PPC_LOAD_U32(0x9F012700u + i * 4)); printf("\n[LOTRCHAIN] 9F012480:"); for (int i = 0; i < 12; ++i) printf(" %08X", PPC_LOAD_U32(0x9F012480u + i * 4)); printf("\n"); }
+    if (dumpc) { printf("[LOTRCHAIN] #%d post r8[0..5]=%08X %08X %08X %08X %08X %08X | r4-16..r4+16:", kc, PPC_LOAD_U32(a8), PPC_LOAD_U32(a8 + 4), PPC_LOAD_U32(a8 + 8), PPC_LOAD_U32(a8 + 12), PPC_LOAD_U32(a8 + 16), PPC_LOAD_U32(a8 + 20)); for (int i = -4; i < 5; ++i) printf(" %08X", PPC_LOAD_U32(a4 + i * 4)); printf("\n"); fflush(stdout); }
 }
 
 // Run 65-66 (evidence: with the HSIO answer fixed the ring gets packets, CP_RB_WPTR moves, then the render thread sits in D3D's BlockOnFence
