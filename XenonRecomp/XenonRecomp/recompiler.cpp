@@ -663,10 +663,32 @@ bool Recompiler::Recompile(
         break;
 
     case PPC_INST_BDNZF:
-        // NOTE: assuming eq here as a shortcut because all the instructions in the game do that
+    case PPC_INST_BDNZT:
+    case PPC_INST_BDZF:
+    {
+        // LOTR: decrement CTR, then branch if (CTR != 0 for bdnz*, == 0 for bdz*) and CR bit BI is
+        // false (*f) or true (*t). Upstream's BDNZF assumed the eq bit; the CR bit is now taken from BI
+        // (same output when BI is an eq bit).
+        static constexpr const char* fields[] = { "lt", "gt", "eq", "so" };
+        bool zero = id == PPC_INST_BDZF;
+        bool ifTrue = id == PPC_INST_BDNZT;
+        auto cond = fmt::format("{}.u32 {} 0 && {}{}.{}", ctr(), zero ? "==" : "!=", ifTrue ? "" : "!",
+            cr(insn.operands[0] / 4), fields[insn.operands[0] & 3]);
         println("\t--{}.u64;", ctr());
-        println("\tif ({}.u32 != 0 && !{}.eq) goto loc_{:X};", ctr(), cr(insn.operands[0] / 4), insn.operands[1]);
+        if (insn.operands[1] < fn.base || insn.operands[1] >= fn.base + fn.size)
+        {
+            println("\tif ({}) {{", cond);
+            print("\t");
+            printFunctionCall(insn.operands[1]);
+            println("\t\treturn;");
+            println("\t}}");
+        }
+        else
+        {
+            println("\tif ({}) goto loc_{:X};", cond, insn.operands[1]);
+        }
         break;
+    }
 
     case PPC_INST_BEQ:
         printConditionalBranch(false, "eq");
@@ -1133,6 +1155,7 @@ bool Recompiler::Recompile(
         println("\t{}.s64 = {};", r(insn.operands[0]), int32_t(insn.operands[1] << 16));
         break;
 
+    case PPC_INST_LVEHX: // LOTR: the other elements are undefined, so loading the whole quadword is valid
     case PPC_INST_LVEWX:
     case PPC_INST_LVEWX128:
     case PPC_INST_LVX:
@@ -2088,6 +2111,7 @@ bool Recompiler::Recompile(
         break;
 
     case PPC_INST_VSEL:
+    case PPC_INST_VSEL128: // LOTR: vsel128 vD,vA,vB uses vD as the mask; the disassembler lists it as operand 3
         println("\tsimde_mm_store_si128((simde__m128i*){}.u8, simde_mm_or_si128(simde_mm_andnot_si128(simde_mm_load_si128((simde__m128i*){}.u8), simde_mm_load_si128((simde__m128i*){}.u8)), simde_mm_and_si128(simde_mm_load_si128((simde__m128i*){}.u8), simde_mm_load_si128((simde__m128i*){}.u8))));", v(insn.operands[0]), v(insn.operands[3]), v(insn.operands[1]), v(insn.operands[3]), v(insn.operands[2]));
         break;
 
@@ -2261,6 +2285,176 @@ bool Recompiler::Recompile(
 
     case PPC_INST_XORIS:
         println("\t{}.u64 = {}.u64 ^ {};", r(insn.operands[0]), r(insn.operands[1]), insn.operands[2] << 16);
+        break;
+
+    // ---- LOTR additions (27 November 2026): instructions the upstream generator did not implement. ----
+    // Conventions follow the upstream cases above: 32-bit effective addresses, CA from the low 32 bits
+    // (as upstream's ADDE/SUBFE and Xenia), update forms write ea back to rA.u32, lanes of a vector are
+    // stored reversed (elementwise ops are unaffected; packs put vA in the high half).
+
+    case PPC_INST_EQV:
+        println("\t{}.u64 = ~({}.u64 ^ {}.u64);", r(insn.operands[0]), r(insn.operands[1]), r(insn.operands[2]));
+        if (strchr(insn.opcode->name, '.'))
+            println("\t{}.compare<int32_t>({}.s32, 0, {});", cr(0), r(insn.operands[0]), xer());
+        break;
+
+    case PPC_INST_ADDC:
+        println("\t{}.ca = {}.u32 + {}.u32 < {}.u32;", xer(), r(insn.operands[1]), r(insn.operands[2]), r(insn.operands[1]));
+        println("\t{}.u64 = {}.u64 + {}.u64;", r(insn.operands[0]), r(insn.operands[1]), r(insn.operands[2]));
+        if (strchr(insn.opcode->name, '.'))
+            println("\t{}.compare<int32_t>({}.s32, 0, {});", cr(0), r(insn.operands[0]), xer());
+        break;
+
+    case PPC_INST_ADDME:
+        // rD = rA + CA - 1; carry out of rA.u32 + CA + 0xFFFFFFFF unless rA.u32 == 0 and CA == 0
+        println("\t{}.u64 = {}.u64 + {}.ca - 1;", temp(), r(insn.operands[1]), xer());
+        println("\t{}.ca = ({}.u32 != 0) | {}.ca;", xer(), r(insn.operands[1]), xer());
+        println("\t{}.u64 = {}.u64;", r(insn.operands[0]), temp());
+        if (strchr(insn.opcode->name, '.'))
+            println("\t{}.compare<int32_t>({}.s32, 0, {});", cr(0), r(insn.operands[0]), xer());
+        break;
+
+    case PPC_INST_SUBFZE:
+        // rD = ~rA + CA; carry out of ~rA.u32 + CA only when rA.u32 == 0 and CA == 1
+        println("\t{}.u64 = ~{}.u64 + {}.ca;", temp(), r(insn.operands[1]), xer());
+        println("\t{}.ca = ({}.u32 == 0) & {}.ca;", xer(), r(insn.operands[1]), xer());
+        println("\t{}.u64 = {}.u64;", r(insn.operands[0]), temp());
+        if (strchr(insn.opcode->name, '.'))
+            println("\t{}.compare<int32_t>({}.s32, 0, {});", cr(0), r(insn.operands[0]), xer());
+        break;
+
+    case PPC_INST_MULHD:
+        println("\t{}.s64 = int64_t((__int128({}.s64) * __int128({}.s64)) >> 64);", r(insn.operands[0]), r(insn.operands[1]), r(insn.operands[2]));
+        if (strchr(insn.opcode->name, '.'))
+            println("\t{}.compare<int64_t>({}.s64, 0, {});", cr(0), r(insn.operands[0]), xer());
+        break;
+
+    case PPC_INST_MULHDU:
+        println("\t{}.u64 = uint64_t((unsigned __int128)({}.u64) * (unsigned __int128)({}.u64) >> 64);", r(insn.operands[0]), r(insn.operands[1]), r(insn.operands[2]));
+        if (strchr(insn.opcode->name, '.'))
+            println("\t{}.compare<int64_t>({}.s64, 0, {});", cr(0), r(insn.operands[0]), xer());
+        break;
+
+    case PPC_INST_LHBRX:
+        print("\t{}.u64 = __builtin_bswap16(PPC_LOAD_U16(", r(insn.operands[0]));
+        if (insn.operands[1] != 0)
+            print("{}.u32 + ", r(insn.operands[1]));
+        println("{}.u32));", r(insn.operands[2]));
+        break;
+
+    // Integer loads and stores with update: D form (rD, d, rA) and X form (rD, rA, rB).
+    case PPC_INST_LHZU:
+    case PPC_INST_LHAU:
+    case PPC_INST_LHZUX:
+    case PPC_INST_LWZUX:
+    {
+        bool indexed = id == PPC_INST_LHZUX || id == PPC_INST_LWZUX;
+        size_t ra = indexed ? insn.operands[1] : insn.operands[2];
+        if (indexed)
+            println("\t{} = {}.u32 + {}.u32;", ea(), r(ra), r(insn.operands[2]));
+        else
+            println("\t{} = {} + {}.u32;", ea(), int32_t(insn.operands[1]), r(ra));
+        if (id == PPC_INST_LHAU)
+            println("\t{}.s64 = int16_t(PPC_LOAD_U16({}));", r(insn.operands[0]), ea());
+        else
+            println("\t{}.u64 = PPC_LOAD_U{}({});", r(insn.operands[0]), id == PPC_INST_LWZUX ? 32 : 16, ea());
+        println("\t{}.u32 = {};", r(ra), ea());
+        break;
+    }
+
+    case PPC_INST_STHU:
+    case PPC_INST_STHUX:
+    {
+        bool indexed = id == PPC_INST_STHUX;
+        size_t ra = indexed ? insn.operands[1] : insn.operands[2];
+        if (indexed)
+            println("\t{} = {}.u32 + {}.u32;", ea(), r(ra), r(insn.operands[2]));
+        else
+            println("\t{} = {} + {}.u32;", ea(), int32_t(insn.operands[1]), r(ra));
+        println("\tPPC_STORE_U16({}, {}.u16);", ea(), r(insn.operands[0]));
+        println("\t{}.u32 = {};", r(ra), ea());
+        break;
+    }
+
+    // Float loads and stores with update.
+    case PPC_INST_LFSU:
+    case PPC_INST_LFSUX:
+    case PPC_INST_LFDU:
+    case PPC_INST_STFSU:
+    case PPC_INST_STFSUX:
+    case PPC_INST_STFDU:
+    {
+        bool indexed = id == PPC_INST_LFSUX || id == PPC_INST_STFSUX;
+        size_t ra = indexed ? insn.operands[1] : insn.operands[2];
+        printSetFlushMode(false);
+        if (indexed)
+            println("\t{} = {}.u32 + {}.u32;", ea(), r(ra), r(insn.operands[2]));
+        else
+            println("\t{} = {} + {}.u32;", ea(), int32_t(insn.operands[1]), r(ra));
+        switch (id)
+        {
+        case PPC_INST_LFSU:
+        case PPC_INST_LFSUX:
+            println("\t{}.u32 = PPC_LOAD_U32({});", temp(), ea());
+            println("\t{}.f64 = double({}.f32);", f(insn.operands[0]), temp());
+            break;
+        case PPC_INST_LFDU:
+            println("\t{}.u64 = PPC_LOAD_U64({});", f(insn.operands[0]), ea());
+            break;
+        case PPC_INST_STFSU:
+        case PPC_INST_STFSUX:
+            println("\t{}.f32 = float({}.f64);", temp(), f(insn.operands[0]));
+            println("\tPPC_STORE_U32({}, {}.u32);", ea(), temp());
+            break;
+        case PPC_INST_STFDU:
+            println("\tPPC_STORE_U64({}, {}.u64);", ea(), f(insn.operands[0]));
+            break;
+        }
+        println("\t{}.u32 = {};", r(ra), ea());
+        break;
+    }
+
+    case PPC_INST_VADDSWS:
+    case PPC_INST_VSUBUWS:
+        // TODO: vectorize. Saturating word add (signed) / subtract (unsigned); VSCR[SAT] is not modelled,
+        // as in upstream's VSUBSWS.
+        for (size_t i = 0; i < 4; i++)
+        {
+            if (id == PPC_INST_VADDSWS)
+            {
+                println("\t{}.s64 = int64_t({}.s32[{}]) + int64_t({}.s32[{}]);", temp(), v(insn.operands[1]), i, v(insn.operands[2]), i);
+                println("\t{}.s32[{}] = {}.s64 > INT_MAX ? INT_MAX : {}.s64 < INT_MIN ? INT_MIN : {}.s64;", v(insn.operands[0]), i, temp(), temp(), temp());
+            }
+            else
+            {
+                println("\t{}.u32[{}] = {}.u32[{}] > {}.u32[{}] ? {}.u32[{}] - {}.u32[{}] : 0;", v(insn.operands[0]), i,
+                    v(insn.operands[1]), i, v(insn.operands[2]), i, v(insn.operands[1]), i, v(insn.operands[2]), i);
+            }
+        }
+        break;
+
+    case PPC_INST_VCFPUXWS128:
+        // vctuxs: float * 2^uimm to unsigned word, truncated, saturated to [0, 0xFFFFFFFF], NaN -> 0.
+        printSetFlushMode(true);
+        println("\tsimde_mm_store_ps({}.f32, simde_mm_load_ps({}.f32));", vTemp(), v(insn.operands[1]));
+        for (size_t i = 0; i < 4; i++)
+        {
+            println("\t{{ float x = {}.f32[{}]{}; {}.u32[{}] = !(x > 0.0f) ? 0u : x >= 4294967296.0f ? 0xFFFFFFFFu : uint32_t(x); }}",
+                vTemp(), i, insn.operands[2] != 0 ? fmt::format(" * {}.0f", 1u << insn.operands[2]) : "", v(insn.operands[0]), i);
+        }
+        break;
+
+    case PPC_INST_VPKSWSS128:
+        println("\tsimde_mm_store_si128((simde__m128i*){}.u8, simde_mm_packs_epi32(simde_mm_load_si128((simde__m128i*){}.s32), simde_mm_load_si128((simde__m128i*){}.s32)));", v(insn.operands[0]), v(insn.operands[2]), v(insn.operands[1]));
+        break;
+
+    case PPC_INST_VPKSWUS128:
+        println("\tsimde_mm_store_si128((simde__m128i*){}.u8, simde_mm_packus_epi32(simde_mm_load_si128((simde__m128i*){}.s32), simde_mm_load_si128((simde__m128i*){}.s32)));", v(insn.operands[0]), v(insn.operands[2]), v(insn.operands[1]));
+        break;
+
+    case PPC_INST_VPKUHUS128:
+        // unsigned halfwords to unsigned bytes: clamp to 255 first, since packus treats its input as signed
+        println("\tsimde_mm_store_si128((simde__m128i*){}.u8, simde_mm_packus_epi16(simde_mm_min_epu16(simde_mm_load_si128((simde__m128i*){}.u16), simde_mm_set1_epi16(255)), simde_mm_min_epu16(simde_mm_load_si128((simde__m128i*){}.u16), simde_mm_set1_epi16(255))));", v(insn.operands[0]), v(insn.operands[2]), v(insn.operands[1]));
         break;
 
     default:
