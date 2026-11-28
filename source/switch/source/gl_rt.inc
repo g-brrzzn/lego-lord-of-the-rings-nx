@@ -79,7 +79,12 @@ HostTex host_tex_create(uint32_t w, uint32_t h, uint32_t fmt) {
     g_rt_bytes += uint64_t(w) * h * rt_bytes_per_pixel(fmt);
     return t;
 }
+void forget_fbos_of(GLuint tex);
+// Run 111: a freed texture name can be handed out again by GL; a cached framebuffer (single_fbo / draw_fbo, keyed by the name) would then
+// still hold the old, deleted object and draws/clears would go to it while sampling sees the new texture (LSWTCS_FORGETFBO=0: as before).
+bool forget_fbo_on() { static const bool on = [] { const char* e = getenv("LSWTCS_FORGETFBO"); return !(e && e[0] == '0'); }(); return on; }
 void host_tex_free(HostTex& t) {
+    if (t.tex && forget_fbo_on()) forget_fbos_of(t.tex);
     if (t.tex) { ++g_gl_epoch; glDeleteTextures(1, &t.tex); g_rt_bytes -= uint64_t(t.w) * t.h * rt_bytes_per_pixel(t.fmt); }
     t = HostTex{};
 }
@@ -592,6 +597,7 @@ void do_resolve(const LswGpuDrawRec& r, bool copy = true, bool clears = true) {
                     printf("[GLRESOLVE] src vs dest: %u of %u pixels equal" "%c", equal, 1280u * 720u, 10);
                     {   // Run 109: the same copy into a fresh texture
                         static HostTex tmp; if (!tmp.tex) tmp = host_tex_create(1280, 720, dst->t.fmt);
+                        glMemoryBarrier(GL_ALL_BARRIER_BITS);
                         blit(src->t, tmp, 0, 0, 1280, 720, 0, 0, 0, 1, 1);
                         std::vector<uint8_t> tp(size_t(1280) * 720 * 4); glFinish(); glBindFramebuffer(GL_READ_FRAMEBUFFER, single_fbo(tmp)); glReadPixels(0, 0, 1280, 720, GL_RGBA, GL_UNSIGNED_BYTE, tp.data());
                         uint32_t tn = 0, rm = 0; for (size_t i = 0; i < tp.size(); i += 4) if (tp[i] | tp[i + 1] | tp[i + 2]) { ++tn; rm = std::max<uint32_t>(rm, uint32_t((i / 4) % 1280)); }
