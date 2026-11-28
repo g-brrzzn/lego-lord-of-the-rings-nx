@@ -51,3 +51,28 @@ Every run and decision, in order. Append; never shorten (the full history is par
   `.dis`/`.s` files XenonRecomp's upstream test mode reads, checks every word disassembles to the intended mnemonic,
   then builds the generated C++ with clang-cl (`tools/insn_test_build.cmd`) and runs it: **0 mismatches**. A planted
   wrong expectation is reported, so the checks do run.
+
+## 27 November 2026 (second session): M0.3, jump tables and function bounds
+
+- **`tools/find_switches.py`** (rewritten): 155 tables, was 134.
+  - Bug in the old bound search: `(bo & 0x14) == 0x0C` can never be true. `bgt` was still caught by the `ble` test,
+    but the 11 switches bounded by **`bgtlr`** (the default returns) were skipped. Now handled.
+  - **10 offset tables** (`lbzx`/`lhzx` + `add` to a code base) in the CRT's printf/scanf state machines are resolved
+    to absolute labels and written in the same format.
+  - Not switches, left as indirect calls: 4 `bctr` through function-pointer tables with no bound (tail calls).
+  - The 134 previous tables are unchanged byte for byte. No table is skipped.
+- **Function bounds** (`tools/fix_switch_bounds.py`, writes a marked block in `recomp/lotr_locals.toml`):
+  - **28 switch owners**: leaf functions without `.pdata`; XenonRecomp's analysis stopped at the `bctr`, and the sweep
+    made the inline table and each case block separate "functions". The tool walks the control flow through the tables
+    and writes the real size.
+  - **25 tail targets**: hand-written CRT routines (0x82C8xxxx, 0x82D0xxxx) branch into the middle of other functions
+    (shared tails). These were `// ERROR <addr>` calls, which do nothing at run time: 556 such lines before this step
+    (most from the switches), 43 after the switch fix, **0** now.
+  - These tails read r30/r31/cr6 set before the branch, which registers-as-locals would lose. New generator option
+    **`ctx_functions`** (`recompiler_config.*`, `Recompile(const Function&)`): those functions keep every register in
+    ctx and call the save/restore helpers; the helpers are always generated that way (they are dead code in locals
+    functions, whose helper calls are not emitted). 43 functions: the 25 targets and the 18 that branch to them.
+- **Result** (`private/gen/m03`): **0 unrecognized, 0 "outside", 0 `// ERROR`**; 53,127 functions (360 fake
+  ones gone). A second run of the tool on that output changes nothing, and regeneration is byte-stable.
+- TCS for comparison: 1,669 `// ERROR` lines in its raw output; the hot ones were patched by hand (`LSW_SWITCH_FIX`).
+- Tooling: `tools/probes/dis_probe.cpp` disassembles image ranges with this repo's XenonRecomp build.

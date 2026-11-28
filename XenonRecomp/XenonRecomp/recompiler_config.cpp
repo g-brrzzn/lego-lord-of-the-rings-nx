@@ -58,6 +58,12 @@ void RecompilerConfig::Load(const std::string_view& configFilePath)
             }
         }
 
+        if (auto ctxArray = main["ctx_functions"].as_array())
+        {
+            for (auto& address : *ctxArray)
+                ctxFunctions.emplace(*address.value<uint32_t>());
+        }
+
         if (auto invalidArray = main["invalid_instructions"].as_array())
         {
             for (auto& instr : *invalidArray)

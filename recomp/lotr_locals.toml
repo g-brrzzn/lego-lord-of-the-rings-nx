@@ -17,6 +17,111 @@ reserved_as_local = true
 cr_as_local = true
 non_argument_as_local = true
 non_volatile_as_local = true
+# ---- begin fix_switch_bounds.py ----
+# Function bounds XenonRecomp gets wrong: switch owners whose cases follow an inline jump table, and targets
+# of tail branches into the middle of a function. Written by tools/fix_switch_bounds.py (see its header).
+functions = [
+    { address = 0x822EB658, size = 0x1DC }, # switch
+    { address = 0x8242D3F8, size = 0x12C }, # switch
+    { address = 0x8242D528, size = 0x78 }, # switch
+    { address = 0x82445570, size = 0x25C }, # switch
+    { address = 0x824457D0, size = 0xBC }, # switch
+    { address = 0x824DC690, size = 0x14C }, # switch
+    { address = 0x824FCEE8, size = 0x1FC }, # switch
+    { address = 0x825430A8, size = 0x19C }, # switch
+    { address = 0x82615AB8, size = 0x8C }, # switch
+    { address = 0x82615C28, size = 0x78 }, # switch
+    { address = 0x826233F0, size = 0xD4 }, # switch
+    { address = 0x82634360, size = 0x10C }, # switch
+    { address = 0x82646518, size = 0x124 }, # switch
+    { address = 0x82646640, size = 0x168 }, # switch
+    { address = 0x82713820, size = 0x9C }, # switch
+    { address = 0x8276D620, size = 0x88 }, # switch
+    { address = 0x827B53A0, size = 0x320 }, # switch
+    { address = 0x827BBFE0, size = 0x31C }, # switch
+    { address = 0x827BC300, size = 0x2FC }, # switch
+    { address = 0x827E88F0, size = 0xD0 }, # switch
+    { address = 0x827EE830, size = 0x120 }, # switch
+    { address = 0x82829AC0, size = 0x154 }, # switch
+    { address = 0x8282CD18, size = 0x178 }, # switch
+    { address = 0x8289EE98, size = 0x168 }, # switch
+    { address = 0x8289F000, size = 0x1A0 }, # switch
+    { address = 0x829095D0, size = 0xF4 }, # switch
+    { address = 0x829162D0, size = 0x348 }, # switch
+    { address = 0x8291D198, size = 0x100 }, # switch
+    { address = 0x829B0B20, size = 0x78 }, # tail
+    { address = 0x829F12FC, size = 0x88 }, # tail
+    { address = 0x82C8BFA0, size = 0xE4 }, # tail
+    { address = 0x82C8C03C, size = 0xC }, # tail
+    { address = 0x82C8C07C, size = 0x8 }, # tail
+    { address = 0x82C8C1A4, size = 0x14 }, # tail
+    { address = 0x82C8C510, size = 0x14 }, # tail
+    { address = 0x82C8C51C, size = 0x8 }, # tail
+    { address = 0x82C8C650, size = 0x8 }, # tail
+    { address = 0x82C8CD38, size = 0xB0 }, # tail
+    { address = 0x82C8CD40, size = 0xA8 }, # tail
+    { address = 0x82C8CDDC, size = 0xC }, # tail
+    { address = 0x82C8DDCC, size = 0x14 }, # tail
+    { address = 0x82C9D654, size = 0x18 }, # tail
+    { address = 0x82CCE6D0, size = 0x18 }, # tail
+    { address = 0x82CD5244, size = 0x8 }, # tail
+    { address = 0x82D00328, size = 0x50C }, # tail
+    { address = 0x82D00330, size = 0x504 }, # tail
+    { address = 0x82D0033C, size = 0x4F8 }, # tail
+    { address = 0x82D01B34, size = 0x14C }, # tail
+    { address = 0x82D01C18, size = 0x68 }, # tail
+    { address = 0x82D01C20, size = 0x60 }, # tail
+    { address = 0x82D01C4C, size = 0x34 }, # tail
+    { address = 0x82D01C68, size = 0x18 }, # tail
+    { address = 0x82D01C78, size = 0x8 }, # tail
+]
+# Functions that keep every register in ctx (tail targets and the functions branching to them).
+ctx_functions = [
+    0x829B0AC0,
+    0x829B0B20,
+    0x829F1278,
+    0x829F12FC,
+    0x82C8BF00,
+    0x82C8BFA0,
+    0x82C8C028,
+    0x82C8C03C,
+    0x82C8C07C,
+    0x82C8C128,
+    0x82C8C1A4,
+    0x82C8C2A0,
+    0x82C8C50C,
+    0x82C8C510,
+    0x82C8C51C,
+    0x82C8C530,
+    0x82C8C650,
+    0x82C8CBD8,
+    0x82C8CD2C,
+    0x82C8CD38,
+    0x82C8CD40,
+    0x82C8CDDC,
+    0x82C8DD68,
+    0x82C8DDCC,
+    0x82C9D638,
+    0x82C9D654,
+    0x82CCE680,
+    0x82CCE6D0,
+    0x82CD5158,
+    0x82CD5244,
+    0x82D00270,
+    0x82D00328,
+    0x82D00330,
+    0x82D0033C,
+    0x82D01430,
+    0x82D01AE4,
+    0x82D01B1C,
+    0x82D01B34,
+    0x82D01C18,
+    0x82D01C20,
+    0x82D01C4C,
+    0x82D01C68,
+    0x82D01C78,
+]
+# ---- end fix_switch_bounds.py ----
 # Words in .text that are not code, skipped by XenonRecomp's linear sweep (27 November 2026). Without them its analysis
 # loops forever: the sweep decodes data as code, drifts into the next function and reaches an inline jump table.
 # - 0x00000000: 20,046 alignment words between functions.

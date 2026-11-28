@@ -2478,6 +2478,39 @@ bool Recompiler::Recompile(
 
 bool Recompiler::Recompile(const Function& fn)
 {
+    // LOTR: ctx_functions and the save/restore helpers keep every register in ctx. The helpers then work when a
+    // ctx function calls them; functions with locals never call them (their calls are not emitted).
+    struct LocalFlagsGuard
+    {
+        RecompilerConfig& c;
+        bool saved[6];
+        bool active = false;
+        explicit LocalFlagsGuard(RecompilerConfig& c) : c(c) {}
+        void Disable()
+        {
+            bool* f[6] = { &c.ctrAsLocalVariable, &c.xerAsLocalVariable, &c.reservedRegisterAsLocalVariable,
+                &c.crRegistersAsLocalVariables, &c.nonArgumentRegistersAsLocalVariables,
+                &c.nonVolatileRegistersAsLocalVariables };
+            for (size_t i = 0; i < 6; i++) { saved[i] = *f[i]; *f[i] = false; }
+            active = true;
+        }
+        ~LocalFlagsGuard()
+        {
+            if (!active) return;
+            bool* f[6] = { &c.ctrAsLocalVariable, &c.xerAsLocalVariable, &c.reservedRegisterAsLocalVariable,
+                &c.crRegistersAsLocalVariables, &c.nonArgumentRegistersAsLocalVariables,
+                &c.nonVolatileRegistersAsLocalVariables };
+            for (size_t i = 0; i < 6; i++) *f[i] = saved[i];
+        }
+    } localFlagsGuard(config);
+    {
+        auto symbol = image.symbols.find(fn.base);
+        bool helper = symbol != image.symbols.end() && symbol->address == fn.base &&
+            (symbol->name.find("__rest") == 0 || symbol->name.find("__save") == 0);
+        if (helper || config.ctxFunctions.count(fn.base) != 0)
+            localFlagsGuard.Disable();
+    }
+
     auto base = fn.base;
     auto end = base + fn.size;
     auto* data = (uint32_t*)image.Find(base);

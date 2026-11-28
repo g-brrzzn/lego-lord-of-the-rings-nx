@@ -50,6 +50,9 @@ struct RecompilerConfig
     uint32_t longJmpAddress = 0;
     uint32_t setJmpAddress = 0;
     std::unordered_map<uint32_t, uint32_t> functions;
+    // LOTR: functions recompiled with every register in ctx (no *_as_local), calling the save/restore helpers.
+    // For code that passes register state through a branch into the middle of another function.
+    std::unordered_set<uint32_t> ctxFunctions;
     std::unordered_map<uint32_t, uint32_t> invalidInstructions;
     std::unordered_map<uint32_t, RecompilerMidAsmHook> midAsmHooks;
 
