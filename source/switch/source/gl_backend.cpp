@@ -4500,6 +4500,10 @@ PresentSrc replay() {
                         const GLenum e0 = glGetError(); while (glGetError() != GL_NO_ERROR) {}
                         blit(ct->second.t, tmp2, 0, 0, 1280, 720, 0, 0, 0, 1, 1); const GLenum e1 = glGetError(); glFinish();
                         GLint fbst = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
+                        { std::vector<uint8_t> q(size_t(1280) * 2048 * 4); glBindTexture(GL_TEXTURE_2D_ARRAY, ct->second.t.tex); glPixelStorei(GL_PACK_ALIGNMENT, 1); glGetTexImage(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA, GL_UNSIGNED_BYTE, q.data());
+                          uint32_t n = 0, rm = 0, nlow = 0; for (size_t i = 0; i < size_t(1280) * 720 * 4; i += 4) if (q[i] | q[i + 1] | q[i + 2]) { ++n; rm = std::max<uint32_t>(rm, uint32_t((i / 4) % 1280)); }
+                          for (size_t i = size_t(1280) * 720 * 4; i < q.size(); i += 4) nlow += (q[i] | q[i + 1] | q[i + 2]) != 0;
+                          printf("[GLDIVERGE]   glGetTexImage of RT0: rows 0-719 %u px (col %u), rows 720-2047 %u px" "%c", n, rm, nlow, 10); }
                         { GLint act = 0, b0 = 0, bs = 0, sm = 0, ps = 0, pr = 0; glGetIntegerv(GL_ACTIVE_TEXTURE, &act); glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &b0); glGetIntegerv(GL_SAMPLER_BINDING, &sm); glGetIntegerv(GL_CURRENT_PROGRAM, &pr);
                           GLint vp[4]; glGetIntegerv(GL_VIEWPORT, vp); GLint sc[4]; glGetIntegerv(GL_SCISSOR_BOX, sc); GLboolean cm[4]; glGetBooleanv(GL_COLOR_WRITEMASK, cm);
                           printf("[GLDIVERGE]   after blit: active unit %d, 2D-array binding %d (src %u, tmp %u), sampler %d, program %d, viewport %d,%d,%d,%d scissor %d,%d,%d,%d colour mask %d%d%d%d" "%c", act - GL_TEXTURE0, b0, ct->second.t.tex, tmp2.tex, sm, pr, vp[0], vp[1], vp[2], vp[3], sc[0], sc[1], sc[2], sc[3], cm[0], cm[1], cm[2], cm[3], 10); (void)bs; (void)ps; }
