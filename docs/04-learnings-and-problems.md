@@ -36,7 +36,11 @@ Emulator and console (handheld, build 114/115): boot, legal screen, intro cutsce
    - Rounds 1-2 (replays ~840 and ~1560, the intro cutscene) had pictures. Each frame had 1,158 MRT (nrt=3) draws and 1,910 plain draws, and draw #1000 had 200-326 k lit px. The composite chain therefore works.
    - From replay 2400 to the end (6840) every frame is the same: 1001-1005 draws, 109 plain, 18-22 MRT. Loading had finished: the resource queue was empty from frame ~2760.
    - So the G-buffer is nearly empty; no pass is lost after drawing.
-   - Lead (unverified): ~776 colour-off point draws per frame look like occlusion-query proxies. The PM4 parser does not handle `EVENT_WRITE_ZPD` (0x5B) or the sample-count address, so the game may read zero counts and cull the level.
+   - Occlusion queries ruled out (builds 116-118, emulator).
+     - The packet stream has no `EVENT_WRITE_ZPD` (0x5B) and no ZPASS/VIZQUERY events.
+     - The ~800 colour-off 16x16 point draws (VS `CF3046249BD855C7`) come every frame, even on the legal screen.
+   - The emulator reaches the same constant frame.
+   - Next: the camera constants of the MRT draws (black vs cutscene), the scene's per-frame object count, and the pad input.
    - Other candidates: camera or visibility state (state word 12), and the dropped memexport VS.
    - The emulator's resolve copies are also cropped at x=319 (problem 2).
 2. **Emulator resolve/sampling crop** (texture-side reads of render targets see 320 px, runs 105-120); the console does not show it. Emulator cannot judge final pictures until understood.
