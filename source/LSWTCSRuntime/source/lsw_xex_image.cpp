@@ -5,6 +5,9 @@
 
 #include <cstring>
 
+// LOTR: {slot_count, raw_data_address, data_size, raw_data_size} of the XEX's TLS info header, all zero when it has none (read by kernel_stubs.cpp).
+extern "C" uint32_t g_lsw_xex_tls_info[4] = {0, 0, 0, 0};
+
 namespace lsw_xex {
 
 const uint8_t kRetailKey[16] = {0x20, 0xB1, 0x85, 0xA5, 0x9D, 0x28, 0xFD, 0xC3,
@@ -48,6 +51,11 @@ const char* parse(const uint8_t* xex, size_t size, Info* out) {
     uint32_t v = 0;
     if (opt_header(xex, size, kOptImageBase, &v)) info.load_address = v;
     if (opt_header(xex, size, kOptEntryPoint, &v)) info.entry_point = v;
+    // LOTR (run 141): the TLS info header (key 0x20104, Xenia xex2_opt_tls_info): slot count, raw data address, data size, raw data size.
+    // The guest reads its static TLS block through [r13+0] (the PCR), so the runtime has to give every thread one.
+    if (opt_header(xex, size, 0x00020104, &v) && v + 16 <= info.header_size) {
+        for (int i = 0; i < 4; ++i) g_lsw_xex_tls_info[i] = be32(xex + v + 4 * i);
+    }
     if (!opt_header(xex, size, kOptFileFormat, &v) || v + 8 > info.header_size) return "XEX has no file format header";
     info.encryption = be16(xex + v + 4);
     info.compression = be16(xex + v + 6);

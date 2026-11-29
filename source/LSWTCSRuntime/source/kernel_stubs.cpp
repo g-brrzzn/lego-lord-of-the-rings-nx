@@ -2784,11 +2784,32 @@ extern "C" int lswtcs_d070_advance(uint8_t* base, uint32_t node, uint32_t pre8) 
 // The main thread is not created via ExCreateThread, so its r13 is never set up;
 // sub_822AFB88 reads r13+256 → KPRCB → tick, and with r13=0 the tick is always 0
 // → sub_822AE698 never times out → infinite spin whenever T10 calls it.
+extern "C" uint32_t g_lsw_xex_tls_info[4];   // lsw_xex_image.cpp: slot count, raw data address, data size, raw data size
+#ifdef LSW_GAME_LOTR
+// LOTR run 141 (evidence: triage session's static read, runs 138-140): the game reads its per-thread "current thread descriptor" as [[r13]+4], i.e. through
+// the static TLS block that PCR+0 points to (23 sites, e.g. the owner-thread test sub_8245D688 that sub_82B42478 uses to choose between loading an item
+// synchronously and posting a job). The runtime left PCR+0 = 0, so every thread shared the single guest word at 0x00000004. Each PCR now gets its own
+// block (PCR+0x300) filled from the XEX's TLS raw data; the dynamic slots of KeTlsAlloc stay host thread-locals. LSWTCS_LOTR_PCRTLS=0 restores the old state.
+static void lotr_pcr_static_tls(uint32_t pcr) {
+    static const bool on = [] { const char* e = getenv("LSWTCS_LOTR_PCRTLS"); return !(e && e[0] == '0'); }();
+    uint8_t* base = g_base;  // PPC_STORE_* macros require a local named 'base'
+    const uint32_t raw_addr = g_lsw_xex_tls_info[1], data_size = g_lsw_xex_tls_info[2], raw_size = g_lsw_xex_tls_info[3];
+    if (!on || !pcr || data_size == 0 || data_size > 0x400 || raw_size > data_size) return;
+    const uint32_t blk = pcr + 0x300;
+    for (uint32_t i = 0; i < raw_size; ++i) PPC_STORE_U8(blk + i, PPC_LOAD_U8(raw_addr + i));
+    PPC_STORE_U32(pcr + 0, blk);
+    static std::atomic<int> n{0};
+    if (n++ < 6) { printf("[PCRTLS] pcr=%08X block=%08X raw=%08X data_size=%u raw_size=%u [block+0]=%08X [block+4]=%08X\n", pcr, blk, raw_addr, data_size, raw_size, PPC_LOAD_U32(blk), PPC_LOAD_U32(blk + 4)); fflush(stdout); }
+}
+#endif
 extern "C" uint32_t ppc_alloc_main_thread_pcr() {
     uint8_t* base = g_base;  // PPC_STORE_* macros require a local named 'base'
     uint32_t pcr = g_phys_alloc(0x1000);
     if (pcr) {
         lsw_guest::fill(lsw_host(pcr), 0, 0x1000);
+#ifdef LSW_GAME_LOTR
+        lotr_pcr_static_tls(pcr);
+#endif
         PPC_STORE_U8(pcr + 268, 0);              // cpu_id = 0
         PPC_STORE_U32(pcr + 256, pcr + 0x200);  // PCR+256 → KPRCB at PCR+0x200
         PPC_STORE_U32(pcr + 0x200 + 88, (uint32_t)(lswtcs_now_ms() * 10000ULL));
@@ -4346,6 +4367,9 @@ PPC_FUNC(__imp__ExCreateThread) {
         uint32_t pcr = g_phys_alloc(0x1000);
         if (pcr) {
             lsw_guest::fill(lsw_host(pcr), 0, 0x1000);
+#ifdef LSW_GAME_LOTR
+            lotr_pcr_static_tls(pcr);
+#endif
             uint8_t cpu_id;
             { std::lock_guard<std::mutex> lk(g_thread_mutex); cpu_id = g_next_cpu_id++; if (g_next_cpu_id > 5) g_next_cpu_id = 1; }
             // Creation flags bits 24-31 = hardware-thread affinity mask (Xenia: lowest set bit is the

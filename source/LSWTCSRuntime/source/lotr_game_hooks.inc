@@ -545,3 +545,36 @@ PPC_FUNC(sub_8277CA90) {
     }
     __imp__sub_8277CA90(ctx, base);
 }
+
+// Run 141 (print only; evidence: the triage session's static read, and runs 138-140: the item sub_82B41588 polls has [item+100]==0 and byte [item+104]==0x80, i.e.
+// it was posted as a job (non-owner path of sub_82B42478) and sub_82AEE908 (the only writer of [item+100]==2) has not run on it; the queue's pending list holds
+// 82B24580 (DoLoad) nodes behind the running Unload job 8277ADB8). Who runs jobs: sub_8246CCF0 is the executor loop seen in GDB.
+extern "C" PPC_FUNC(__imp__sub_82AEE908);
+PPC_FUNC(sub_82AEE908) {
+    static std::atomic<int> n{0}; const int k = n++; const uint32_t it = ctx.r3.u32;
+    if (k < 60) { printf("[LOTRLOADRES] enter #%d item=%08X [100]=%u [104]=%08X [112]=%u frame=%u sid=%d%c", k, it, PPC_LOAD_U32(it + 100), PPC_LOAD_U32(it + 104), PPC_LOAD_U32(it + 112), PPC_LOAD_U32(0x82F50210u + 5028u), g_sched_id, 10); fflush(stdout); }
+    __imp__sub_82AEE908(ctx, base);
+    if (k < 60) { printf("[LOTRLOADRES] leave #%d item=%08X [100]=%u sid=%d%c", k, it, PPC_LOAD_U32(it + 100), g_sched_id, 10); fflush(stdout); }
+}
+extern "C" PPC_FUNC(__imp__sub_82B42478);
+PPC_FUNC(sub_82B42478) {
+    static std::atomic<int> n{0}; const int k = n++; const uint32_t it = ctx.r3.u32, lr = (uint32_t)ctx.lr;
+    const uint32_t b104 = PPC_LOAD_U32(it + 104), r112 = PPC_LOAD_U32(it + 112);
+    __imp__sub_82B42478(ctx, base);
+    if (k < 80) { printf("[LOTRADDREF] #%d item=%08X lr=%08X [112] %u -> %u [104] %08X -> %08X [100]=%u frame=%u sid=%d%c", k, it, lr, r112, PPC_LOAD_U32(it + 112), b104, PPC_LOAD_U32(it + 104), PPC_LOAD_U32(it + 100), PPC_LOAD_U32(0x82F50210u + 5028u), g_sched_id, 10); fflush(stdout); }
+}
+extern "C" PPC_FUNC(__imp__sub_8246CCF0);
+PPC_FUNC(sub_8246CCF0) {
+    static std::atomic<int> n{0}; const int k = n++;
+    printf("[LOTRJOBRUN] executor loop sub_8246CCF0 #%d entered r3=%08X sid=%d%c", k, ctx.r3.u32, g_sched_id, 10); fflush(stdout);
+    __imp__sub_8246CCF0(ctx, base);
+    printf("[LOTRJOBRUN] executor loop #%d returned sid=%d%c", k, g_sched_id, 10); fflush(stdout);
+}
+
+// Run 141 (print only): the owner-thread test sub_8245D688 (r3 = [[r13]+4] descriptor compare); shows whether each thread now sees its own static TLS block.
+extern "C" PPC_FUNC(__imp__sub_8245D688);
+PPC_FUNC(sub_8245D688) {
+    static std::atomic<int> n{0}; const int k = n++; const uint32_t r13 = ctx.r13.u32, blk = PPC_LOAD_U32(r13 + 0), r3 = ctx.r3.u32;
+    __imp__sub_8245D688(ctx, base);
+    if (k < 40) { printf("[LOTROWNER] #%d r13=%08X [r13+0]=%08X [[r13]+4]=%08X r3(arg)=%08X -> %u sid=%d%c", k, r13, blk, PPC_LOAD_U32(blk + 4), r3, ctx.r3.u32, g_sched_id, 10); fflush(stdout); }
+}
