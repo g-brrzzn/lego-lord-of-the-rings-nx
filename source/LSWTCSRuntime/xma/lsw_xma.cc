@@ -79,6 +79,17 @@ uint32_t ctx_dword(uint32_t i, uint32_t d) {
     uint32_t v = *reinterpret_cast<const uint32_t*>(ppc_view_base[va >> 29] + va);
     return __builtin_bswap32(v);
 }
+// Run 165: Work() with the per-context totals the decoder produced: output blocks written (write offset delta mod block count) and input bits
+// consumed (positive read-offset deltas; a buffer swap resets the offset and is not counted).
+uint64_t g_ob[kContextCount], g_ib[kContextCount];
+bool work_measured(uint32_t i) {
+    const uint32_t d0 = ctx_dword(i, 0), d2 = ctx_dword(i, 2);
+    const bool r = g_ctx[i]->Work();
+    const uint32_t e0 = ctx_dword(i, 0), e2 = ctx_dword(i, 2), bc = (d0 >> 22) & 31;
+    if (bc) g_ob[i] += (((e0 >> 27) & 31) + bc - ((d0 >> 27) & 31)) % bc;
+    if ((e2 & 0x3FFFFFF) > (d2 & 0x3FFFFFF)) g_ib[i] += (e2 & 0x3FFFFFF) - (d2 & 0x3FFFFFF);
+    return r;
+}
 void census_sample() {
     for (uint32_t i = 0; i < kContextCount; ++i) {
         if (!g_ctx[i] || !g_ctx[i]->is_allocated()) continue;
@@ -124,10 +135,10 @@ void census_print() {
         census_headers(i);
         const uint32_t d0 = ctx_dword(i, 0), d1 = ctx_dword(i, 1), d2 = ctx_dword(i, 2), d4 = ctx_dword(i, 4), d9 = ctx_dword(i, 9);
         printf("[XMACTX] ctx %u en=%d kicks=%llu works=%llu in0v=%u in1v=%u outv=%u | pk0=%u pk1=%u outblk=%u outw=%u outr=%u inoff=%u(pkt %u) cur=%u err=%u/%u stereo=%u rate=%u "
-               "in0=%08X in1=%08X out=%08X | rise in0/in1/out=%llu/%llu/%llu fall=%llu/%llu/%llu%c",
+               "sdc=%u pad=%u loop=%u ob=%llu blocks ib=%llu kbit (%.2f blocks/packet) in0=%08X in1=%08X out=%08X | rise in0/in1/out=%llu/%llu/%llu fall=%llu/%llu/%llu%c",
                i, (int)g_ctx[i]->is_enabled(), (unsigned long long)g_ck[i], (unsigned long long)g_cw[i], (d0 >> 20) & 1, (d0 >> 21) & 1, (d1 >> 31) & 1,
                d0 & 0xFFF, d1 & 0xFFF, (d0 >> 22) & 31, (d0 >> 27) & 31, d9 & 31, d2 & 0x3FFFFFF, (d2 & 0x3FFFFFF) / 16384, (d4 >> 31) & 1, (d2 >> 26) & 31, (d2 >> 31) & 1,
-               (d1 >> 29) & 1, (d1 >> 27) & 3, ctx_dword(i, 5), ctx_dword(i, 6), ctx_dword(i, 7),
+               (d1 >> 29) & 1, (d1 >> 27) & 3, (d1 >> 20) & 15, (d1 >> 24) & 7, (d0 >> 12) & 255, (unsigned long long)g_ob[i], (unsigned long long)(g_ib[i] / 1000), g_ib[i] ? double(g_ob[i]) * 16384.0 / double(g_ib[i]) : 0.0, ctx_dword(i, 5), ctx_dword(i, 6), ctx_dword(i, 7),
                (unsigned long long)g_rise[i][0], (unsigned long long)g_rise[i][1], (unsigned long long)g_rise[i][2],
                (unsigned long long)g_fall[i][0], (unsigned long long)g_fall[i][1], (unsigned long long)g_fall[i][2], 10);
     }
@@ -142,7 +153,7 @@ void worker_main() {
     for (;;) {
         bool did = false;
         for (uint32_t i = 0; i < kContextCount; ++i)
-            if (g_ctx[i] && g_ctx[i]->is_enabled() && g_ctx[i]->Work()) { did = true; ++g_works; ++g_cw[i]; }
+            if (g_ctx[i] && g_ctx[i]->is_enabled() && work_measured(i)) { did = true; ++g_works; ++g_cw[i]; }
         census_sample();
         if (!did) worker_wait();
         static DWORD last = GetTickCount();
@@ -222,7 +233,7 @@ extern "C" void lswtcs_xma_mmio_store(uint8_t* base, uint32_t addr, uint32_t val
             uint32_t id = id0 + std::countr_zero(v); v &= v - 1;
             if (id < kContextCount && g_ctx[id]) {
                 g_ctx[id]->Enable();
-                ++g_ck[id]; if (!g_kick_async.load(std::memory_order_relaxed) && g_ctx[id]->Work()) { ++g_works; ++g_cw[id]; }
+                ++g_ck[id]; if (!g_kick_async.load(std::memory_order_relaxed) && work_measured(id)) { ++g_works; ++g_cw[id]; }
                 ++g_kicks;
             }
         }
