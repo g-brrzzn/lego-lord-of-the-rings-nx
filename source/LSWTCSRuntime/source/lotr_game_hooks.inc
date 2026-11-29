@@ -24,11 +24,23 @@ PPC_FUNC(sub_82432C90) {
 // r3-r10 and two on the stack). Run 7 faulted in the memcpy below it writing near guest 0x00100000.
 PPC_FUNC(sub_82CFB8B0) {
     static int n = 0;
-    if (n++ < 24 || ctx.r3.u32 >= 0x400) {
+    if (n++ >= 0) {   // run 131: print every call (the 55 s crash is in a call whose arguments the filter hid)   // run 131: also every call with a low pointer (the 69 s / 55 s crash reads guest 0x00100000)
         printf("[XGTILE] #%d r3=%08X r4=%08X r5=%08X r6=%08X r7=%08X r8=%08X r9=%08X r10=%08X sp+84=%08X sp+92=%08X lr=%08X\n",
                n, ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32, ctx.r9.u32, ctx.r10.u32,
                PPC_LOAD_U32(ctx.r1.u32 + 84), PPC_LOAD_U32(ctx.r1.u32 + 92), (uint32_t)ctx.lr);
         fflush(stdout);
+    }
+    // Run 133 (diagnostic; the skip is OFF by default, LSWTCS_LOTR_XGGUARD=1 turns it on): runs 121 and 131 died reading guest 0x00100000 (unmapped) inside this
+    // routine's copy. A call whose destination/source pointer is below 0x10000000 is logged with its arguments, a few return addresses from the guest stack
+    // (r12 saved at -8 of the caller's frame, XDK convention, UNVERIFIED) and the latest low allocator result, to trace the pointer to its origin.
+    static const bool xgskip = [] { const char* e = getenv("LSWTCS_LOTR_XGGUARD"); return e && e[0] == '1'; }();
+    if ((ctx.r8.u32 && ctx.r8.u32 < 0x10000000u) || (ctx.r10.u32 && ctx.r10.u32 < 0x10000000u) || (ctx.r9.u32 && ctx.r9.u32 < 0x10000000u)) {
+        uint32_t fr = ctx.r1.u32, rets[5] = {0, 0, 0, 0, 0};
+        for (int i = 0; i < 5 && fr > 0x10000; ++i) { const uint32_t nx = PPC_LOAD_U32(fr); if (nx <= fr || nx - fr > 0x100000) break; rets[i] = PPC_LOAD_U32(nx - 8); fr = nx; }
+        printf("[XGTILEBAD] r3=%08X r4=%08X r5=%08X r6=%08X r7=%08X r8=%08X r9=%08X r10=%08X lr=%08X chain %08X %08X %08X %08X %08X sid=%d skip=%d\n", ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32, ctx.r9.u32, ctx.r10.u32, (uint32_t)ctx.lr,
+               rets[0], rets[1], rets[2], rets[3], rets[4], g_sched_id, (int)xgskip);
+        fflush(stdout);
+        if (xgskip) return;
     }
     const bool big = ctx.r3.u32 == 0x400 && ctx.r4.u32 == 0x400 && ctx.r6.u32 == 0x12;   // Run 85: the legal-screen texture (1024x1024 DXT1): is it all there before/after tiling?
     uint32_t nz0[4] = {0, 0, 0, 0}; const uint32_t dst = ctx.r8.u32, words = 0x400 * 0x400 / 2 / 4;
@@ -297,8 +309,31 @@ extern "C" PPC_FUNC(__imp__sub_824334A0);
 PPC_FUNC(sub_824334A0) {
     const uint32_t a3 = ctx.r3.u32, a4 = ctx.r4.u32, a5 = ctx.r5.u32, a6 = ctx.r6.u32, a7 = ctx.r7.u32, lr = (uint32_t)ctx.lr;
     __imp__sub_824334A0(ctx, base);
+    if (ctx.r3.u32 < 0x10000000u) { static std::atomic<int> nb{0}; if (nb++ < 40) { printf("[LOTRALLOCBAD] heap=%08X size=%08X align=%08X r6=%08X lr=%08X -> %08X sid=%d\n", a3, a4, a5, a6, lr, ctx.r3.u32, g_sched_id); fflush(stdout); } }
     if (a4 >= 0x80000u) {
         static std::atomic<int> n{0}; const int k = n++;
         if (k < 40) { printf("[LOTRALLOC] #%d r3=%08X size=%08X align=%08X r6=%08X r7=%08X lr=%08X -> %08X sid=%d\n", k, a3, a4, a5, a6, a7, lr, ctx.r3.u32, g_sched_id); fflush(stdout); }
     }
+}
+
+// Run 131 (print only; evidence: run 130 GDB samples, thread of job StreamingLevel::Unload (sub_8277ADB8) sleeps in sub_82B41588 -> sub_82CFC498(10) at lr 82B416A4
+// while the game stays in state 12): sub_82B41588(r3 = queue) takes the head item [q+136] and, unless [item+100] == 2 and frame - [item+108] >= 2, sleeps 10 ms and retries.
+// Print the queue and the head item's words while it sleeps.
+extern "C" PPC_FUNC(__imp__sub_82B41588);
+static thread_local uint32_t g_lotr_q82B41588;
+PPC_FUNC(sub_82B41588) { g_lotr_q82B41588 = ctx.r3.u32; __imp__sub_82B41588(ctx, base); }
+extern "C" PPC_FUNC(__imp__sub_82CFC498);
+PPC_FUNC(sub_82CFC498) {
+    if ((uint32_t)ctx.lr == 0x82B416A4u) {
+        static std::atomic<int> n{0}; const int k = n++;
+        if (k < 4 || (k % 500) == 0) {
+            const uint32_t q = g_lotr_q82B41588, it = PPC_LOAD_U32(q + 136);
+            printf("[LOTRQWAIT] #%d q=%08X head=%08X frame=%u | item[100]=%u [108]=%u [0]=%08X [4]=%08X | q+132..: %08X %08X %08X %08X sid=%d\n", k, q, it, PPC_LOAD_U32(0x82F50210u + 5028u),
+                   it ? PPC_LOAD_U32(it + 100) : 0, it ? PPC_LOAD_U32(it + 108) : 0, it ? PPC_LOAD_U32(it) : 0, it ? PPC_LOAD_U32(it + 4) : 0,
+                   PPC_LOAD_U32(q + 132), PPC_LOAD_U32(q + 136), PPC_LOAD_U32(q + 140), PPC_LOAD_U32(q + 144), g_sched_id);
+            if (it) { printf("[LOTRQWAIT]   item words:"); for (int i = 0; i < 40; ++i) printf(" %08X", PPC_LOAD_U32(it + i * 4)); printf("\n"); }
+            fflush(stdout);
+        }
+    }
+    __imp__sub_82CFC498(ctx, base);
 }

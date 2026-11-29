@@ -488,3 +488,19 @@ Every run and decision, in order. Append; never shorten (the full history is par
   `keep/lotr-build100-m0.elf`; build 98's ELF restored to `keep/lotr-build98-m0.elf`), LEIA-ME updated. The 69 s emulator
   crash stays parked; the legal-screen crop still waits for a console run.
 
+
+## 28 November 2026 (late night, 2): runs 128-134, from the legal screen onward (emulator only)
+
+- **Run 128 (build 100, `lotr-shots.env`, 300 s):** the emulator itself exited at 45 s: `NvIoctlNotImplementedException` on nvhost-gpu ioctl 0x80804816 = `nvioctlChannel_GetErrorInfo` (found by disassembling libnx).
+  Caller: our slow-kickoff diagnostic `__wrap_nvGpuChannelKickoff` (`bo_check.cpp`), which asks the channel for its error info when a kickoff takes 100 ms or more. Ryubing does not implement it. Not a game problem.
+  **Fix (build 101):** the two error queries run only with `LSWTCS_KICKERR=1` (hardware diagnostic, off by default); the timing line still prints.
+- **Run 129 (build 101, 300 s) and run 130 (110 s + GDB at 100/110/120 s):** no crash. The game gets through load episodes #1-#4 (swaps up to 1104, ~73 s) and then idles: game state word 0x83114BE4 = 12 (0 -> 7 -> 10 -> 12 by replay 480, then constant),
+  316 draws per replay, no file I/O, game frame counter and dt advance (14250 replays in 279 s), picture identical (md5) at replays 400 and 3000: the cropped legal screen. Jobs pushed on the game's queue: LoadData (827735C0), StaticLoadSplashSequence x2, Ident, Ident_tt, Loading_Screen_default, titles,
+  CutsceneResourcePacket::DoLoad x4, StreamingLevel::Unload x2 (no further pushes later). GDB: the main thread runs the frame loop; ~12 guest threads wait in sub_82D02058 (event wait wrappers); the thread running the Unload job (`sub_8277ADB8`) sits in `sub_82B41588` -> `KeDelayExecutionThread` in all three samples.
+  `sub_82B41588(q)` takes the head item [q+136] and polls (sleep 10 ms) until [item+100] == 2 and frame - [item+108] >= 2. Build 102 `[LOTRQWAIT]` (print only): the queue head is 0 while it sleeps, i.e. the item is the local one it already dequeued; its fields are not visible from the hook. **What state 12 waits for is still open.**
+- **Run 131 (build 102):** emulator died at 55 s: `Invalid memory access at 0x0DCB900000` = guest 0x00100000 (guest window base 0xDCB800000), thread 68, PC `sub_82CFB198` (vector copy) <- `sub_82CFB3C8` <- `sub_82CFB8B0` (XGTile hook) <- `sub_82544FB0` (texture loader) <- `sub_824DD750`.
+  The fault is 1 MB past 0xDCB800000; the XGTile call made just before had 0x570 x 0x5C8 DXT1 (= 1 MB) with valid pointers, but the log filter (`r3 >= 0x400`) hid calls with smaller r3, so the failing call's arguments are not known. Same address class as run 121 (69 s) and run 7 (writes near guest 0x00100000, then a heap allocation that returned 0).
+  Registers hold the strings "update:\MEMDUMP_OUT_OF_MEMORY.TXT" (left over from the game's OOM handler in an earlier call; no `[GAMEOOM]` line printed in this run).
+- **Runs 132-134 (builds 103, 105; 150 s, 110 s, 110 s):** no crash (so 2 crashes in 8 emulator runs of builds 94-105: 121 and 131). Build 103 prints every XGTILE call. Build 105 (diagnostic only; **no skip by default**, `LSWTCS_LOTR_XGGUARD=1` makes it skip):
+  `[XGTILEBAD]` when r8/r9/r10 is below 0x10000000 (arguments, lr, five return addresses from the guest stack) and `[LOTRALLOCBAD]` when the allocator `sub_824334A0` returns a value below 0x10000000. Neither line appeared in runs 133-134. **Origin of the low pointer: unknown.**
+- Where the game stops: legal screen (cropped), state 12, idle. Main menu NOT reached. Not worth a console test yet for the menu; the crop question still needs one.

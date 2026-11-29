@@ -386,8 +386,11 @@ extern "C" Result __wrap_nvGpuChannelKickoff(NvGpuChannel* c) {
         if (logged++ < 50) {
             NvNotification note{};
             NvError err{};
-            const Result rn = nvGpuChannelGetErrorNotification(c, &note);
-            const Result re = nvGpuChannelGetErrorInfo(c, &err);
+            // Run 128 (LOTR, emulator): a slow kickoff reached nvioctlChannel_GetErrorInfo (nvhost-gpu 0x80804816), which Ryubing does not
+            // implement: NvIoctlNotImplementedException killed the emulator at 45 s. Hardware-only diagnostic now: LSWTCS_KICKERR=1.
+            static const bool kickerr = [] { const char* e = getenv("LSWTCS_KICKERR"); return e && e[0] == '1'; }();
+            const Result rn = kickerr ? nvGpuChannelGetErrorNotification(c, &note) : 0;
+            const Result re = kickerr ? nvGpuChannelGetErrorInfo(c, &err) : 0;
             std::printf("[GPUSUBMIT] kickoff took %.1f ms (rc 0x%X, %u entries, syncpoint %u value %u+%u) | error notification rc 0x%X "
                         "type %u info16 %u status 0x%X | error info rc 0x%X type %u info %08X %08X %08X %08X\n",
                         ns / 1e6, rc, entries, c->fence.id, c->fence.value, c->fence_incr, rn, note.info32, note.info16, note.status,
