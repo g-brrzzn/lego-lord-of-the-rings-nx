@@ -147,7 +147,8 @@ extern "C" void lswtcs_xma_release(uint32_t ptr) {
 // store keeps stwbrx semantics (host-native bytes, read back by the game's lwbrx).
 extern "C" void lswtcs_xma_mmio_store(uint8_t* base, uint32_t addr, uint32_t value) {
     lsw_guest::store<uint32_t>(base + addr, value);
-    if ((addr & 0xFFFF0000u) != kMmioBase || !g_mem) return;
+    static const bool off = [] { const char* e = getenv("LSWTCS_LOTR_XMAMMIO"); return e && e[0] == '0'; }();   // run 160: LOTR's sites reach here via tools/passes/xma_mmio.py; =0 makes them plain stores again
+    if (off || (addr & 0xFFFF0000u) != kMmioBase || !g_mem) return;
     uint32_t r = (addr & 0xFFFF) / 4;
     if (r >= kRegKick && r < kRegKick + 10) {
         uint32_t id0 = (r - kRegKick) * 32, v = value;
@@ -178,5 +179,7 @@ extern "C" void lswtcs_xma_mmio_store(uint8_t* base, uint32_t addr, uint32_t val
         }
     } else {
         ++g_other;
+        static std::atomic<int> nd{0}; static std::atomic<uint32_t> last_addr{0};
+        if (addr != last_addr.load() && nd < 60) { ++nd; last_addr = addr; printf("[XMA] other store addr=%08X reg=%X value=%08X%c", addr, r, value, 10); fflush(stdout); }   // run 161 diagnostic
     }
 }

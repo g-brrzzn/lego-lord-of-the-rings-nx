@@ -14,6 +14,7 @@ raw is never changed. Steps (each tool has its own --check):
   5. pass_livein_regs.py       registers passed to functions that read register locals first (SEH funclets etc.)
   6. tune_context.py           quiet float compares; --fold-fast (no region table); --vec-rev (constant shuffle)
   7. widen_guest_ptr_checks.py guard patches with fixed pointer ranges (none in LOTR yet: expects 0)
+  7b. xma_mmio.py              XMA register stwbrx -> lswtcs_xma_mmio_store (the decoder sees kick/lock/clear)
   8. make_nonvolatile_output.py out -> nv: guest memory without volatile, barriers at loop headers and fences
 
 The manifest (private/gen/passes_manifest.json: SHA-256 of raw, out and nv files) is written after a build. --check
@@ -55,6 +56,7 @@ def build(raw, out, nv, report):
     run(P / "tune_context.py", "--output-dir", out, "--fold-fast")
     run(P / "tune_context.py", "--output-dir", out, "--vec-rev")
     run(P / "widen_guest_ptr_checks.py", out)
+    run(P / "xma_mmio.py", out)
     run(P / "make_nonvolatile_output.py", out, nv)
 
 

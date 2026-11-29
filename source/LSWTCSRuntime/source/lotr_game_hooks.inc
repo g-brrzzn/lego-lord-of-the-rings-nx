@@ -583,3 +583,14 @@ PPC_FUNC(sub_8245D688) {
     __imp__sub_8245D688(ctx, base);
     if (k < 40) { printf("[LOTROWNER] #%d r13=%08X [r13+0]=%08X [[r13]+4]=%08X r3(arg)=%08X -> %u sid=%d%c", k, r13, blk, PPC_LOAD_U32(blk + 4), r3, ctx.r3.u32, g_sched_id, 10); fflush(stdout); }
 }
+
+// Run 162: sub_82CAB9D0 reads the XMA ContextArrayAddress register (0x7FEA1800) once and caches it; the game derives every context's hardware
+// index from it. The decoder (and the register) did not exist yet, so the game cached 0 and kicked contexts 0xD040-ish (XMA other-store addr
+// 7FEA3348, kicks=0). TCS calls lswtcs_xma_boot() right before this read. LSWTCS_LOTR_XMAMMIO=0 skips it.
+extern "C" void lswtcs_xma_boot();
+extern "C" PPC_FUNC(__imp__sub_82CAB9D0);
+PPC_FUNC(sub_82CAB9D0) {
+    static const bool on = [] { const char* e = getenv("LSWTCS_LOTR_XMAMMIO"); return !(e && e[0] == '0'); }();
+    if (on) lswtcs_xma_boot();
+    __imp__sub_82CAB9D0(ctx, base);
+}
