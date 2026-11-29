@@ -4488,6 +4488,16 @@ PresentSrc replay() {
                    (unsigned long long)vs->key, (unsigned long long)(ps ? ps->key : 0), (unsigned long long)(gs ? gs->key : 0), prog,
                    r.sc_mode_cntl, r.poly_scale, r.poly_offset, r.viewport[4], r.viewport[5], (unsigned long long)c03,
                    sflags, nsc[0], nsc[1], nsc[2], nof[0], nof[1], nof[2], g_unit_log.c_str());
+            if (dt.nrt >= 3 && r.cb_vsf_size >= 128 && size_t(r.cb_vsf_off) + 128 <= f.arena.size()) {   // Run 154 (LOTR, diagnostic): the VS float constants c0-c7 (view/projection) of the MRT draws
+                static std::atomic<int> ncam{0};
+                if (ncam++ < 80) {
+                    float cv[32]; memcpy(cv, f.arena.data() + r.cb_vsf_off, 128);
+                    int bad = 0; for (float x : cv) bad += !std::isfinite(x);
+                    printf("[GLCAMCAP] #%u vs=%016llX nrt=%u vsf_size=%u nonfinite=%d |", draw_i - 1, (unsigned long long)vs->key, dt.nrt, r.cb_vsf_size, bad);
+                    for (int c = 0; c < 8; ++c) printf(" c%d=(%g,%g,%g,%g)", c, cv[c * 4], cv[c * 4 + 1], cv[c * 4 + 2], cv[c * 4 + 3]);
+                    printf("%c", 10);
+                }
+            }
             dump_capture_glsl(vs);
             dump_capture_glsl(ps);
             dump_capture_glsl(gs);

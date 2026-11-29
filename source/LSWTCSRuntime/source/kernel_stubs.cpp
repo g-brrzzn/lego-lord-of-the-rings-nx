@@ -7100,7 +7100,7 @@ static void pm4_extract_ib(uint32_t phys_addr, uint32_t dword_count, int depth) 
                   // ignored the packet, so the game would read stale/zero ZPass counts and cull the level. LSWTCS_ZPDFAKE (default on for LOTR, =0 off) writes Xenia-style fake
                   // sample counts (Total_A = ZPass_A = a constant, the B fields 0) at RB_SAMPLE_COUNT_ADDR (0x2325); [ZPD] prints the first packets.
                   static std::atomic<uint64_t> nzpd{0}; const uint64_t kz = nzpd++;
-                  static const bool zfake = [] { const char* e = getenv("LSWTCS_ZPDFAKE"); return !(e && e[0] == '0'); }();
+                  static const bool zfake = [] { const char* e = getenv("LSWTCS_ZPDFAKE"); return e && e[0] == '1'; }();   // run 154: off by default (no ZPD packets exist in the stream: hypothesis rejected)
                   const uint32_t zctl = g_xe_regs[0x2324], zaddr = g_xe_regs[0x2325];
                   if (kz < 24 || (kz % 20000) == 0) { printf("[ZPD] #%llu body=%u init=%08X w1=%08X SAMPLE_COUNT_CTL=%08X ADDR=%08X fake=%d%c", (unsigned long long)kz, body, ib_rd(pos + 1), body >= 2 ? ib_rd(pos + 2) : 0, zctl, zaddr, (int)zfake, 10); fflush(stdout); }
                   g_xe_regs[0x21F9] = ib_rd(pos + 1) & 0x3F;
@@ -10466,7 +10466,8 @@ PPC_FUNC(__imp__XamInputGetState) {
         PPC_STORE_U32(p + 12, ((uint32_t)(uint16_t)pad.rx << 16) | (uint16_t)pad.ry);
     }
     static uint16_t lastb = 0;
-    if (pad.buttons != lastb) { static int bl = 0; if (bl++ < 200) dbg_ram("[XInput] buttons=0x%04X call#%u\n", pad.buttons, n); lastb = pad.buttons; }
+    if (pad.buttons != lastb) { static int bl = 0; if (bl++ < 200) { dbg_ram("[XInput] buttons=0x%04X call#%u\n", pad.buttons, n); printf("[XINPUT] buttons=0x%04X call#%u sid=%d%c", pad.buttons, n, g_sched_id, 10); fflush(stdout); } lastb = pad.buttons; }   // LOTR run 157: also on stdout
+    { static std::atomic<uint32_t> ncalls{0}; const uint32_t kc = ++ncalls; if ((kc % 2000) == 0) { printf("[XINPUT] %u polls so far, last buttons=0x%04X, index/user r3..=%08X %08X sid=%d%c", kc, pad.buttons, ctx.r3.u32, ctx.r4.u32, g_sched_id, 10); fflush(stdout); } }
     ctx.r3.u32 = 0;
 }
 PPC_FUNC(__imp__XamInputSetState) { PPC_FUNC_PROLOGUE(); LSW_XSTUB_LOG(); ctx.r3.u32 = 0; }

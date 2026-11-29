@@ -24,10 +24,15 @@ out.append('''static void lotr_fn_count_thread() {
     static uint64_t rep[%d];
     for (;;) {
         std::this_thread::sleep_for(std::chrono::seconds(10));
+        static int win = 0; ++win;   // run 154: every changed function, in lines of up to ~1.4 KB, numbered by 10 s window
         char line[1500]; int k = 0; int shown = 0;
-        k += snprintf(line + k, sizeof line - k, "[FNCOUNT] changed in 10 s (addr:+calls):");
-        for (size_t i = 0; i < %d && k < 1400; ++i) {
-            const uint64_t v = g_lotr_fn_count[i].load(); if (v != rep[i]) { k += snprintf(line + k, sizeof line - k, " %%08X:+%%llu", g_lotr_fn_addr[i], (unsigned long long)(v - rep[i])); rep[i] = v; ++shown; }
+        k += snprintf(line + k, sizeof line - k, "[FNCOUNT] window %%d (addr:+calls):", win);
+        for (size_t i = 0; i < %d; ++i) {
+            const uint64_t v = g_lotr_fn_count[i].load();
+            if (v != rep[i]) {
+                if (k > 1350) { printf("%%s%%c", line, 10); k = snprintf(line, sizeof line, "[FNCOUNT] window %%d (addr:+calls):", win); }
+                k += snprintf(line + k, sizeof line - k, " %%08X:+%%llu", g_lotr_fn_addr[i], (unsigned long long)(v - rep[i])); rep[i] = v; ++shown;
+            }
         }
         printf("%%s (%%d functions)%%c", line, shown, 10); fflush(stdout);
     }
