@@ -594,3 +594,54 @@ PPC_FUNC(sub_82CAB9D0) {
     if (on) lswtcs_xma_boot();
     __imp__sub_82CAB9D0(ctx, base);
 }
+
+// Run 166 (LOTR diagnostic, LSWTCS_LOTRTRACE=0 off): the voice-update functions that stop being called ~30 s into the run (runs 164-165): the first call and the
+// last 6 calls of each (time, scheduler id, lr, r3, r4, 16 words at r3), and a report once a function has not been called for 4 s, with the wait state of
+// the thread that made the last call and the time of the last NtReadFile.
+struct LotrTraceEnt { uint64_t ms = 0; int sid = -1; uint32_t lr = 0, r3 = 0, r4 = 0, w[16] = {}; };
+struct LotrTrace { uint32_t addr; uint64_t n = 0, reported_n = ~0ull; LotrTraceEnt first, ring[6]; std::mutex mu; };
+static LotrTrace g_lotr_tr[4] = {{0x82CD6B28u}, {0x82CC33D8u}, {0x82CA8450u}, {0x82CABC80u}};
+static void lotr_trace_call(int idx, PPCContext& ctx, uint8_t* base) {
+    LotrTraceEnt e; e.ms = lotr_wait_now_ms(); e.sid = g_sched_id; e.lr = (uint32_t)ctx.lr; e.r3 = ctx.r3.u32; e.r4 = ctx.r4.u32;
+    if (e.r3 >= 0x10000u && e.r3 < 0xA0000000u) for (int i = 0; i < 16; ++i) e.w[i] = PPC_LOAD_U32(e.r3 + i * 4);
+    LotrTrace& t = g_lotr_tr[idx];
+    std::lock_guard<std::mutex> lk(t.mu);
+    if (t.n == 0) {
+        t.first = e;
+        printf("[LOTRTRACE] %08X first call t=%llus sid=%d lr=%08X r3=%08X r4=%08X%c", t.addr, (unsigned long long)((e.ms - g_lotr_t0) / 1000), e.sid, e.lr, e.r3, e.r4, 10); fflush(stdout);
+    }
+    t.ring[t.n % 6] = e; ++t.n;
+}
+static void lotr_trace_report_thread() {
+    for (;;) {
+        std::this_thread::sleep_for(std::chrono::seconds(2));
+        const uint64_t now = lotr_wait_now_ms();
+        for (int i = 0; i < 4; ++i) {
+            LotrTrace& t = g_lotr_tr[i]; std::lock_guard<std::mutex> lk(t.mu);
+            if (!t.n || t.reported_n == t.n) continue;
+            const LotrTraceEnt& last = t.ring[(t.n - 1) % 6];
+            if (now - last.ms < 4000) continue;
+            t.reported_n = t.n;
+            printf("[LOTRTRACE] %08X STOPPED: %llu calls, last at t=%llus (now t=%llus), last NtReadFile t=%llus, last call sid=%d%c", t.addr, (unsigned long long)t.n,
+                   (unsigned long long)((last.ms - g_lotr_t0) / 1000), (unsigned long long)((now - g_lotr_t0) / 1000), (unsigned long long)((g_lotr_last_read_ms.load() - g_lotr_t0) / 1000), last.sid, 10);
+            for (uint64_t k = t.n > 6 ? t.n - 6 : 0; k < t.n; ++k) {
+                const LotrTraceEnt& e = t.ring[k % 6];
+                printf("[LOTRTRACE]   call #%llu t=%.2fs sid=%d lr=%08X r3=%08X r4=%08X w:", (unsigned long long)k, double(e.ms - g_lotr_t0) / 1000.0, e.sid, e.lr, e.r3, e.r4);
+                for (int w = 0; w < 16; ++w) printf(" %08X", e.w[w]);
+                printf("%c", 10);
+            }
+            if (last.sid >= 0 && last.sid < LSW_SCHED_MAX) {
+                LotrWaitSlot& ws = g_lotr_wait[last.sid];
+                printf("[LOTRTRACE]   thread sid %d (entry %08X) now: kind=%u obj=%08X lr=%08X waiting %llu ms, %llu waits so far%c", last.sid, g_sp_entry[last.sid], ws.kind.load(), ws.obj.load(), ws.lr.load(),
+                       ws.kind.load() ? (unsigned long long)(now - ws.since_ms.load()) : 0ull, (unsigned long long)ws.n.load(), 10);
+            }
+            fflush(stdout);
+        }
+    }
+}
+static const int g_lotr_trace_started = [] { const char* e = getenv("LSWTCS_LOTRTRACE"); if (!(e && e[0] == '0')) std::thread(lotr_trace_report_thread).detach(); return 1; }();
+#define LOTR_TRACE_HOOK(A, IDX) extern "C" PPC_FUNC(__imp__sub_##A); PPC_FUNC(sub_##A) { lotr_trace_call(IDX, ctx, base); __imp__sub_##A(ctx, base); }
+LOTR_TRACE_HOOK(82CD6B28, 0)
+LOTR_TRACE_HOOK(82CC33D8, 1)
+LOTR_TRACE_HOOK(82CA8450, 2)
+LOTR_TRACE_HOOK(82CABC80, 3)

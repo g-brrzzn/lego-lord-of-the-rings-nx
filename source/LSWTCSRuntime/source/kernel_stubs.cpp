@@ -1125,10 +1125,13 @@ static uint32_t g_sp_entry[LSW_SCHED_MAX];           // guest entry of each id (
 struct LotrWaitSlot { std::atomic<uint32_t> kind{0}, obj{0}, lr{0}; std::atomic<uint64_t> since_ms{0}; std::atomic<uint64_t> n{0}; };
 static LotrWaitSlot g_lotr_wait[LSW_SCHED_MAX];
 // NtReadFile census (run 163): calls and bytes per handle in the 10 s window (8 slots), plus calls with an event or APC (async completion).
+static uint64_t lotr_wait_now_ms();
+static std::atomic<uint64_t> g_lotr_last_read_ms{0};
 struct LotrReadSlot { std::atomic<uint32_t> handle{0}; std::atomic<uint64_t> calls{0}, bytes{0}; };
 static LotrReadSlot g_lotr_read[8]; static std::atomic<uint64_t> g_lotr_read_evt{0}, g_lotr_read_apc{0}, g_lotr_read_other{0};
 static void lotr_read_note(uint32_t h, uint32_t len, uint32_t evt, uint32_t apc) {
     if (evt) ++g_lotr_read_evt; if (apc) ++g_lotr_read_apc;
+    g_lotr_last_read_ms = lotr_wait_now_ms();
     for (int i = 0; i < 8; ++i) {
         uint32_t cur = g_lotr_read[i].handle.load();
         if (cur == h || (cur == 0 && g_lotr_read[i].handle.compare_exchange_strong(cur, h)) || g_lotr_read[i].handle.load() == h) { ++g_lotr_read[i].calls; g_lotr_read[i].bytes += len; return; }
@@ -1136,6 +1139,7 @@ static void lotr_read_note(uint32_t h, uint32_t len, uint32_t evt, uint32_t apc)
     ++g_lotr_read_other;
 }
 static uint64_t lotr_wait_now_ms() { return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+static const uint64_t g_lotr_t0 = lotr_wait_now_ms();   // run 166: "t=" in the LOTR diagnostics (seconds since this static was initialised)
 struct LotrWaitNote {
     int id;
     LotrWaitNote(uint32_t kind, uint32_t obj, uint32_t lr) : id(g_sched_id) {
@@ -1147,7 +1151,7 @@ struct LotrWaitNote {
 static void lotr_wait_thread() {
     for (;;) {
         std::this_thread::sleep_for(std::chrono::seconds(10));
-        char b[1500]; int k = snprintf(b, sizeof b, "[LOTRWAIT]"); const uint64_t now = lotr_wait_now_ms();
+        const uint64_t now = lotr_wait_now_ms(); char b[1500]; int k = snprintf(b, sizeof b, "[LOTRWAIT] t=%llus", (unsigned long long)((now - g_lotr_t0) / 1000));
         for (int i = 0; i < LSW_SCHED_MAX && k < 1400; ++i) {
             if (!g_sp_entry[i] && i) continue;
             LotrWaitSlot& w = g_lotr_wait[i]; const uint32_t kd = w.kind.load();
