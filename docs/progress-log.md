@@ -600,3 +600,11 @@ Every run and decision, in order. Append; never shorten (the full history is par
 - `[GLBRIDGE] 11708C9DCC609E7F: VS exports to memory (memexport), draw dropped` appears once, at swap 609 (VS `9E10D1C39A24E18B`, 84 dwords), i.e. when the scene starts; the draw index is not logged.
 - **Run 150 (emulator, build 115, `LSWTCS_MEMEXPORT_TRANSLATE=1`):** the emulator exited at 30 s, `Invalid memory access at 0x0` in a guest thread (the translator's memexport store path, as run 76); no capture frame. Translating memexport is not usable as is; supporting it needs real memexport support in the shader translator.
 - Written: `docs/04-learnings-and-problems.md` (learnings, mistakes, open problems), sent to the lead session for review.
+
+## 29 November 2026: runs 151-153, the occlusion-query hypothesis (emulator, builds 116-118)
+
+- The emulator reaches the same constant black-phase frame as the console (run 148, replays 3000/5000 captures: 1001-1005 draws, 18 with 3 colour targets, 864-866 colour-off 16x16 point draws; console 7b: 109 plain, 18 MRT, ~776 points).
+- Lead's hypothesis: the ~800 point draws are occlusion-query proxies and the parser ignores `EVENT_WRITE_ZPD` (0x5B), so the game reads stale ZPass counts and culls the level. Build 116 handles 0x5B (`[ZPD]` log, `LSWTCS_ZPDFAKE`, Xenia-style fake counts at RB_SAMPLE_COUNT_ADDR 0x2325, default on for LOTR, `=0` off).
+- **Run 151 (150 s): zero `[ZPD]` lines; run 152 (`LSWTCS_OPHIST=1`, build 117, histogram now on stdout): 5.2 M type-3 packets in 90 s and no 0x5B among them** (NOP, REG_RMW, DRAW_INDX, DRAW_INDX_2 1.9 M, IM_LOAD, LOAD_ALU_CONSTANT, SET_BIN_MASK_LO, INDIRECT_BUFFER, EVENT_WRITE 214 k, INTERRUPT, EVENT_WRITE_SHD, 0x3C/0x45/0x55/0x5A/0x60-0x63, XE_SWAP).
+- **Run 153 (build 118): EVENT_WRITE initiators (`[EVENTHIST]`, per 100,000): 0x06 = 25,380, 0x0F = 4,813, 0x19 = 69,807.** With Xenia's event numbering (from memory, UNVERIFIED): 0x06 CACHE_FLUSH, 0x0F TILE_FLUSH, 0x19 PIPELINESTAT_START; **no ZPASS_DONE (0x15), no VIZQUERY_START/END (0x07/0x08)**. So no occlusion/sample-count request reaches the parser in the emulator stream: the hypothesis is not supported here; the point draws are something else (same VS `CF3046249BD855C7`, `ps=n`, scissor 16x16, `sys=3818`).
+  `LSWTCS_ZPDFAKE` is therefore inert (kept, harmless); not a fix.

@@ -7018,6 +7018,7 @@ static void pm4_extract_ib(uint32_t phys_addr, uint32_t dword_count, int depth) 
                         k += snprintf(b + k, sizeof b - k, " | SET_CONSTANT types:");
                         for (int t = 0; t < 8 && k < 1000; ++t) if (sc_type[t]) k += snprintf(b + k, sizeof b - k, " t%d=%llu", t, (unsigned long long)sc_type[t]);
                         dbg_ram("%s\n", b);
+                        printf("%s\n", b); fflush(stdout);   // LOTR run 152: also on stdout (the RAM trace is lost)
                     }
                 }
             }
@@ -7090,6 +7091,26 @@ static void pm4_extract_ib(uint32_t phys_addr, uint32_t dword_count, int depth) 
               } else if (op == 0x46 && body >= 1) {
                   static int nl = 0; if (++nl <= 16) dbg_ram("[IBFENCE] EVENT_WRITE init=0x%08X body=%u w1=0x%08X w2=0x%08X\n", ib_rd(pos + 1), body,
                                                              body >= 2 ? ib_rd(pos + 2) : 0, body >= 3 ? ib_rd(pos + 3) : 0);
+                  { static std::atomic<uint64_t> ev[64], nev{0}; ++ev[ib_rd(pos + 1) & 0x3F];   // LOTR run 153: histogram of EVENT_WRITE initiators (0x15 = ZPASS_DONE on Xenos)
+                    if ((++nev % 100000) == 0) { char eb[600]; int ek = snprintf(eb, sizeof eb, "[EVENTHIST] after %llu EVENT_WRITE:", (unsigned long long)nev.load());
+                      for (int i = 0; i < 64 && ek < 560; ++i) if (ev[i]) ek += snprintf(eb + ek, sizeof eb - ek, " 0x%02X=%llu", i, (unsigned long long)ev[i].load());
+                      printf("%s%c", eb, 10); fflush(stdout); } }
+              } else if (op == 0x5B && body >= 1) {   // EVENT_WRITE_ZPD (occlusion query sample counts)
+                  // LOTR run 151 (hypothesis of the lead session, UNVERIFIED): the 776-864 colour-off 16x16 point draws per frame look like occlusion-query proxies; this parser
+                  // ignored the packet, so the game would read stale/zero ZPass counts and cull the level. LSWTCS_ZPDFAKE (default on for LOTR, =0 off) writes Xenia-style fake
+                  // sample counts (Total_A = ZPass_A = a constant, the B fields 0) at RB_SAMPLE_COUNT_ADDR (0x2325); [ZPD] prints the first packets.
+                  static std::atomic<uint64_t> nzpd{0}; const uint64_t kz = nzpd++;
+                  static const bool zfake = [] { const char* e = getenv("LSWTCS_ZPDFAKE"); return !(e && e[0] == '0'); }();
+                  const uint32_t zctl = g_xe_regs[0x2324], zaddr = g_xe_regs[0x2325];
+                  if (kz < 24 || (kz % 20000) == 0) { printf("[ZPD] #%llu body=%u init=%08X w1=%08X SAMPLE_COUNT_CTL=%08X ADDR=%08X fake=%d%c", (unsigned long long)kz, body, ib_rd(pos + 1), body >= 2 ? ib_rd(pos + 2) : 0, zctl, zaddr, (int)zfake, 10); fflush(stdout); }
+                  g_xe_regs[0x21F9] = ib_rd(pos + 1) & 0x3F;
+                  if (zfake && zaddr && (zaddr & 0x1FFFFFFFu) < 0x1FFFFFE0u) {
+                      uint8_t* d = g_base + 0x80000000ull + (zaddr & 0x1FFFFFFCu);
+                      lsw_guest::WriteScope zpd_access(d, 32);
+                      const uint32_t fake = 0x100;
+                      const uint32_t v[8] = {fake, 0, fake, 0, 0, 0, 0, 0};
+                      for (int i = 0; i < 8; ++i) { d[i * 4] = uint8_t(v[i] >> 24); d[i * 4 + 1] = uint8_t(v[i] >> 16); d[i * 4 + 2] = uint8_t(v[i] >> 8); d[i * 4 + 3] = uint8_t(v[i]); }
+                  }
               } }
             if (op == 0x2D && body >= 1) {                 // SET_CONSTANT
                 uint32_t d1    = ib_rd(pos + 1);
