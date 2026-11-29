@@ -4571,6 +4571,27 @@ PresentSrc replay() {
                     }
                 }
             }
+            if (g_capture_frame) {   // Run 149 (LOTR, diagnostic): LSWTCS_GLDUMPAT=auto|n,n,...: after those draws of a capture frame, read the draw framebuffer's colour 0 and print how much of it is not black
+                static const std::unordered_set<uint32_t> dumpat = [] {
+                    std::unordered_set<uint32_t> s; const char* e = getenv("LSWTCS_GLDUMPAT");
+                    if (e && !strcmp(e, "auto")) { for (uint32_t v : {71u, 98u, 107u, 155u, 164u, 188u, 215u, 248u, 257u, 329u, 331u, 333u, 334u, 359u, 392u, 396u, 397u, 445u, 480u, 576u, 600u, 631u, 635u, 659u, 660u, 756u, 758u, 806u, 808u, 1000u}) s.insert(v); }
+                    else if (e) { for (const char* c = e; *c;) { s.insert(uint32_t(strtoul(c, nullptr, 10))); while (*c && *c != ',') ++c; if (*c == ',') ++c; } }
+                    return s; }();
+                static std::atomic<int> ndump{0};
+                if (!dumpat.empty() && dumpat.count(draw_i - 1) && ndump < 400) {
+                    ++ndump;
+                    std::vector<uint8_t> px(size_t(1280) * 720 * 4);
+                    glFinish();
+                    glBindFramebuffer(GL_READ_FRAMEBUFFER, g_sc.fbo);
+                    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+                    glReadPixels(0, 0, 1280, 720, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+                    uint64_t sum = 0; uint32_t nz = 0, mx = 0;
+                    for (size_t i = 0; i < px.size(); i += 4) { const uint32_t m = std::max({px[i], px[i + 1], px[i + 2]}); nz += m != 0; mx = std::max(mx, m); sum += px[i] + px[i + 1] + px[i + 2]; px[i + 3] = 255; }
+                    char nm[48], path[128]; snprintf(nm, sizeof nm, "dump_%u.png", draw_i - 1); lsw_log_path(path, sizeof path, nm);
+                    printf("[GLDUMPAT] draw #%u: rt_w=%u msx=%u: %u of %u pixels not black, max channel %u, mean %.3f%c", draw_i - 1, dt.rt_w, dt.msx, nz, 1280u * 720u, mx, double(sum) / (1280.0 * 720.0 * 3.0), 10); fflush(stdout);
+                    save_png(path, std::move(px), 1280, 720);
+                }
+            }
             if (g_capture_frame && (g_unit_log.find("fmt18 1024x1024") != std::string::npos || draw_i - 1 == 124 || draw_i - 1 == 160 || draw_i - 1 == 230 || draw_i - 1 == 289) && dt.rt_w >= 1280) {   // Run 102: the render target right after the picture draw
                 static int dumped = 0;
                 if (dumped < 12) { ++dumped;
