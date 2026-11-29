@@ -10396,12 +10396,13 @@ PPC_FUNC(__imp__XamInputGetState) {
     }
     static int s_auto = -1; if (s_auto < 0) {
         const char* e = getenv("LSWTCS_AUTOSTART");
-        s_auto = e && e[0] == '1';
+        s_auto = e && (e[0] == '1' || e[0] == '2');   // LOTR run 135: '2' = Start, A, Y in turn (the cutscene after the legal screen says "Skip (Y)")
     }
+    static const bool s_auto_y = [] { const char* e = getenv("LSWTCS_AUTOSTART"); return e && e[0] == '2'; }();
     if (s_auto) {
         const uint32_t WARM = 300, PERIOD = 120, WIDTH = 6;
         if (n > WARM) { uint32_t ph = (n - WARM) % PERIOD;
-            if (ph < WIDTH) pad.buttons |= ((n - WARM) / PERIOD) & 1 ? 0x1000 : 0x0010; }
+            if (ph < WIDTH) { const uint32_t k = (n - WARM) / PERIOD; pad.buttons |= s_auto_y ? (k % 3 == 0 ? 0x0010 : k % 3 == 1 ? 0x1000 : 0x8000) : (k & 1 ? 0x1000 : 0x0010); } }
     }
     // Packet number must change when the state changes; bump it whenever anything differs.
     static LswPad last{}; static uint32_t packet = 1;

@@ -103,6 +103,9 @@ PPC_FUNC(sub_8277D1D8) {
                (int32_t)PPC_LOAD_U32(0x83114BE4u), r31 + 5240, PPC_LOAD_U32(r31 + 5240), PPC_LOAD_U32(r31 + 5188), PPC_LOAD_U32(r31 + 5220), (int32_t)PPC_LOAD_U32(r31 + 4984), (unsigned)PPC_LOAD_U8(0x83115EC2u), PPC_LOAD_U32(ctx.r3.u32), g_sched_id);
         { auto fl = [&](uint32_t off) { uint32_t v = PPC_LOAD_U32(r31 + off); float f; __builtin_memcpy(&f, &v, 4); return (double)f; };
           printf("[LOTRSTATE] floats: dt[5020]=%g [5016]=%g [5048]=%g [5028 frames]=%u [5032]=%u [4992 time]=%08X %08X" "%c", fl(5020), fl(5016), fl(5048), PPC_LOAD_U32(r31 + 5028), PPC_LOAD_U32(r31 + 5032), PPC_LOAD_U32(r31 + 4992), PPC_LOAD_U32(r31 + 4996), 10); }
+        { const uint32_t q = 0x9898CED4u, ob = PPC_LOAD_U32(0x82F30000u + 3632u);   // run 138: the ProcessResources push (lr 8277D528) needs [q+120]==0 and [[82F30E30]+8] > 0 (sub_8243ECF8, sub_82781BF8)
+          printf("[LOTRPROC] frame #%d queue %08X [q+104]=%d [q+120]=%u [q+140]=%u | resobj=%08X [+8]=%d\n", k, q, (int32_t)PPC_LOAD_U32(q + 104), PPC_LOAD_U32(q + 120), PPC_LOAD_U32(q + 140), ob, ob ? (int32_t)PPC_LOAD_U32(ob + 8) : -1);
+          if ((k % 600) == 0 && PPC_LOAD_U32(q + 120) > 0x10000000u) { uint32_t nd = PPC_LOAD_U32(q + 120); for (int c = 0; c < 4 && nd > 0x10000000u; ++c) { printf("[LOTRPROC]   node %08X:", nd); for (int w = 0; w < 24; ++w) printf(" %08X", PPC_LOAD_U32(nd + w * 4)); printf("%c", 10); nd = PPC_LOAD_U32(nd); } fflush(stdout); } }
         fflush(stdout);
     }
     __imp__sub_8277D1D8(ctx, base);
@@ -319,21 +322,226 @@ PPC_FUNC(sub_824334A0) {
 // Run 131 (print only; evidence: run 130 GDB samples, thread of job StreamingLevel::Unload (sub_8277ADB8) sleeps in sub_82B41588 -> sub_82CFC498(10) at lr 82B416A4
 // while the game stays in state 12): sub_82B41588(r3 = queue) takes the head item [q+136] and, unless [item+100] == 2 and frame - [item+108] >= 2, sleeps 10 ms and retries.
 // Print the queue and the head item's words while it sleeps.
-extern "C" PPC_FUNC(__imp__sub_82B41588);
-static thread_local uint32_t g_lotr_q82B41588;
-PPC_FUNC(sub_82B41588) { g_lotr_q82B41588 = ctx.r3.u32; __imp__sub_82B41588(ctx, base); }
-extern "C" PPC_FUNC(__imp__sub_82CFC498);
-PPC_FUNC(sub_82CFC498) {
-    if ((uint32_t)ctx.lr == 0x82B416A4u) {
-        static std::atomic<int> n{0}; const int k = n++;
-        if (k < 4 || (k % 500) == 0) {
-            const uint32_t q = g_lotr_q82B41588, it = PPC_LOAD_U32(q + 136);
-            printf("[LOTRQWAIT] #%d q=%08X head=%08X frame=%u | item[100]=%u [108]=%u [0]=%08X [4]=%08X | q+132..: %08X %08X %08X %08X sid=%d\n", k, q, it, PPC_LOAD_U32(0x82F50210u + 5028u),
-                   it ? PPC_LOAD_U32(it + 100) : 0, it ? PPC_LOAD_U32(it + 108) : 0, it ? PPC_LOAD_U32(it) : 0, it ? PPC_LOAD_U32(it + 4) : 0,
-                   PPC_LOAD_U32(q + 132), PPC_LOAD_U32(q + 136), PPC_LOAD_U32(q + 140), PPC_LOAD_U32(q + 144), g_sched_id);
-            if (it) { printf("[LOTRQWAIT]   item words:"); for (int i = 0; i < 40; ++i) printf(" %08X", PPC_LOAD_U32(it + i * 4)); printf("\n"); }
-            fflush(stdout);
-        }
+// Run 137: a copy of the generated sub_82B41588 with one print in its sleep branch (r31 = the dequeued item it waits on, r27 = the queue).
+// Generated text from private/gen/output_nv/ppc_recomp.167.cpp; LSWTCS builds only.
+PPC_FUNC(sub_82AEE760);
+PPC_FUNC(sub_82433FD8);
+PPC_FUNC(sub_82431948);
+PPC_FUNC(sub_82CFC498);
+PPC_FUNC(sub_82B41588) {
+	PPC_FUNC_PROLOGUE();
+	PPCXERRegister xer{};
+	PPCCRRegister cr6{};
+	PPCRegister r11{};
+	PPCRegister r12{};
+	PPCRegister r26{};
+	PPCRegister r27{};
+	PPCRegister r28{};
+	PPCRegister r29{};
+	PPCRegister r30{};
+	PPCRegister r31{};
+	PPCRegister temp{};
+	uint32_t ea{};
+	// mflr r12
+	r12.u64 = ctx.lr;
+	// bl 0x82c85820
+	ctx.lr = 0x82B41590;
+	// stwu r1,-144(r1)
+	ea = -144 + ctx.r1.u32;
+	PPC_STORE_U32(ea, ctx.r1.u32);
+	ctx.r1.u32 = ea;
+	// li r28,0
+	r28.s64 = 0;
+	// lis r11,-32011
+	r11.s64 = -2097872896;
+	// mr r27,r3
+	r27.u64 = ctx.r3.u64;
+	// mr r26,r28
+	r26.u64 = r28.u64;
+	// addi r29,r11,528
+	r29.s64 = r11.s64 + 528;
+loc_82B415A8:
+	LSW_GUEST_BARRIER();
+	// mr r31,r28
+	r31.u64 = r28.u64;
+loc_82B415AC:
+	LSW_GUEST_BARRIER();
+	// cmplwi cr6,r31,0
+	cr6.compare<uint32_t>(r31.u32, 0, xer);
+	// bne cr6,0x82b4163c
+	if (!cr6.eq) goto loc_82B4163C;
+	// addi r30,r27,160
+	r30.s64 = r27.s64 + 160;
+	// mr r3,r30
+	ctx.r3.u64 = r30.u64;
+	// bl 0x82d76cb0
+	ctx.lr = 0x82B415C0;
+	__imp__RtlEnterCriticalSection(ctx, base);
+	// addi r11,r27,136
+	r11.s64 = r27.s64 + 136;
+	// lwz r31,136(r27)
+	r31.u64 = PPC_LOAD_U32(r27.u32 + 136);
+	// cmplwi cr6,r31,0
+	cr6.compare<uint32_t>(r31.u32, 0, xer);
+	// beq cr6,0x82b416a8
+	if (cr6.eq) goto loc_82B416A8;
+	// lwz r9,4(r31)
+	ctx.r9.u64 = PPC_LOAD_U32(r31.u32 + 4);
+	// lwz r10,0(r31)
+	ctx.r10.u64 = PPC_LOAD_U32(r31.u32 + 0);
+	// cmplwi cr6,r9,0
+	cr6.compare<uint32_t>(ctx.r9.u32, 0, xer);
+	// bne cr6,0x82b41614
+	if (!cr6.eq) goto loc_82B41614;
+	// cmplwi cr6,r10,0
+	cr6.compare<uint32_t>(ctx.r10.u32, 0, xer);
+	// bne cr6,0x82b41600
+	if (!cr6.eq) goto loc_82B41600;
+	// lwz r8,4(r11)
+	ctx.r8.u64 = PPC_LOAD_U32(r11.u32 + 4);
+	// cmplw cr6,r31,r8
+	cr6.compare<uint32_t>(r31.u32, ctx.r8.u32, xer);
+	// beq cr6,0x82b41600
+	if (cr6.eq) goto loc_82B41600;
+	// lwz r8,0(r11)
+	ctx.r8.u64 = PPC_LOAD_U32(r11.u32 + 0);
+	// cmplw cr6,r31,r8
+	cr6.compare<uint32_t>(r31.u32, ctx.r8.u32, xer);
+	// bne cr6,0x82b41634
+	if (!cr6.eq) goto loc_82B41634;
+loc_82B41600:
+	// stw r10,4(r11)
+	PPC_STORE_U32(r11.u32 + 4, ctx.r10.u32);
+loc_82B41604:
+	LSW_GUEST_BARRIER();
+	// cmplwi cr6,r10,0
+	cr6.compare<uint32_t>(ctx.r10.u32, 0, xer);
+	// beq cr6,0x82b4161c
+	if (cr6.eq) goto loc_82B4161C;
+	// stw r9,4(r10)
+	PPC_STORE_U32(ctx.r10.u32 + 4, ctx.r9.u32);
+	// b 0x82b41620
+	goto loc_82B41620;
+loc_82B41614:
+	// stw r10,0(r9)
+	PPC_STORE_U32(ctx.r9.u32 + 0, ctx.r10.u32);
+	// b 0x82b41604
+	goto loc_82B41604;
+loc_82B4161C:
+	// stw r9,0(r11)
+	PPC_STORE_U32(r11.u32 + 0, ctx.r9.u32);
+loc_82B41620:
+	// stw r28,4(r31)
+	PPC_STORE_U32(r31.u32 + 4, r28.u32);
+	// stw r28,0(r31)
+	PPC_STORE_U32(r31.u32 + 0, r28.u32);
+	// lwz r10,8(r11)
+	ctx.r10.u64 = PPC_LOAD_U32(r11.u32 + 8);
+	// addi r10,r10,-1
+	ctx.r10.s64 = ctx.r10.s64 + -1;
+	// stw r10,8(r11)
+	PPC_STORE_U32(r11.u32 + 8, ctx.r10.u32);
+loc_82B41634:
+	// mr r3,r30
+	ctx.r3.u64 = r30.u64;
+	// bl 0x82d76cc0
+	ctx.lr = 0x82B4163C;
+	__imp__RtlLeaveCriticalSection(ctx, base);
+loc_82B4163C:
+	// lwz r9,108(r31)
+	ctx.r9.u64 = PPC_LOAD_U32(r31.u32 + 108);
+	// li r11,2
+	r11.s64 = 2;
+	// lwz r8,5028(r29)
+	ctx.r8.u64 = PPC_LOAD_U32(r29.u32 + 5028);
+	// lwz r10,100(r31)
+	ctx.r10.u64 = PPC_LOAD_U32(r31.u32 + 100);
+	// rlwinm r7,r11,1,31,31
+	ctx.r7.u64 = __builtin_rotateleft64(r11.u32 | (r11.u64 << 32), 1) & 0x1;
+	// subf r6,r9,r8
+	ctx.r6.s64 = ctx.r8.s64 - ctx.r9.s64;
+	// addi r5,r10,-2
+	ctx.r5.s64 = ctx.r10.s64 + -2;
+	// srawi r4,r6,31
+	xer.ca = (ctx.r6.s32 < 0) & ((ctx.r6.u32 & 0x7FFFFFFF) != 0);
+	ctx.r4.s64 = ctx.r6.s32 >> 31;
+	// subfc r3,r11,r6
+	xer.ca = ctx.r6.u32 >= r11.u32;
+	ctx.r3.s64 = ctx.r6.s64 - r11.s64;
+	// cntlzw r10,r5
+	ctx.r10.u64 = ctx.r5.u32 == 0 ? 32 : __builtin_clz(ctx.r5.u32);
+	// adde r11,r7,r4
+	temp.u8 = (ctx.r7.u32 + ctx.r4.u32 < ctx.r7.u32) | (ctx.r7.u32 + ctx.r4.u32 + xer.ca < xer.ca);
+	r11.u64 = ctx.r7.u64 + ctx.r4.u64 + xer.ca;
+	xer.ca = temp.u8;
+	// rlwinm r9,r10,27,31,31
+	ctx.r9.u64 = __builtin_rotateleft64(ctx.r10.u32 | (ctx.r10.u64 << 32), 27) & 0x1;
+	// clrlwi r8,r11,24
+	ctx.r8.u64 = r11.u32 & 0xFF;
+	// and r7,r9,r8
+	ctx.r7.u64 = ctx.r9.u64 & ctx.r8.u64;
+	// cmplwi cr6,r7,0
+	cr6.compare<uint32_t>(ctx.r7.u32, 0, xer);
+	// beq cr6,0x82b4169c
+	if (cr6.eq) goto loc_82B4169C;
+	// mr r3,r31
+	ctx.r3.u64 = r31.u64;
+	// bl 0x82aee760
+	ctx.lr = 0x82B41684;
+	sub_82AEE760(ctx, base);
+	// bl 0x82433fd8
+	ctx.lr = 0x82B41688;
+	sub_82433FD8(ctx, base);
+	// mr r4,r31
+	ctx.r4.u64 = r31.u64;
+	// li r5,0
+	ctx.r5.s64 = 0;
+	// bl 0x82431948
+	ctx.lr = 0x82B41694;
+	sub_82431948(ctx, base);
+	// li r26,1
+	r26.s64 = 1;
+	// b 0x82b415a8
+	goto loc_82B415A8;
+loc_82B4169C:
+	{ static std::atomic<int> nq{0}; const int kq = nq++;
+	  if (kq < 6 || (kq % 500) == 0) {
+	    const uint32_t it = r31.u32;
+	    printf("[LOTRQWAIT2] #%d q=%08X item=%08X frame=%u | [100]=%u [108]=%u [96]=%08X [104]=%08X [112]=%08X | words:", kq, r27.u32, it, PPC_LOAD_U32(0x82F50210u + 5028u),
+	           PPC_LOAD_U32(it + 100), PPC_LOAD_U32(it + 108), PPC_LOAD_U32(it + 96), PPC_LOAD_U32(it + 104), PPC_LOAD_U32(it + 112));
+	    for (int i = 0; i < 32; ++i) printf(" %08X", PPC_LOAD_U32(it + i * 4));
+	    printf(" sid=%d\n", g_sched_id); fflush(stdout); } }
+	// li r3,10
+	ctx.r3.s64 = 10;
+	// bl 0x82cfc498
+	ctx.lr = 0x82B416A4;
+	sub_82CFC498(ctx, base);
+	// b 0x82b415ac
+	goto loc_82B415AC;
+loc_82B416A8:
+	// mr r3,r30
+	ctx.r3.u64 = r30.u64;
+	// bl 0x82d76cc0
+	ctx.lr = 0x82B416B0;
+	__imp__RtlLeaveCriticalSection(ctx, base);
+	// mr r3,r26
+	ctx.r3.u64 = r26.u64;
+	// addi r1,r1,144
+	ctx.r1.s64 = ctx.r1.s64 + 144;
+	// b 0x82c85870
+	return;
+}
+
+
+// Run 138 (print only): the level-unload routine sub_8277CA90 (pushes the "StreamingLevel::Unload" job the console never pushes in this phase): who calls it.
+extern "C" PPC_FUNC(__imp__sub_8277CA90);
+PPC_FUNC(sub_8277CA90) {
+    static std::atomic<int> n{0}; const int k = n++;
+    if (k < 8) {
+        uint32_t fr = ctx.r1.u32, rets[6] = {0, 0, 0, 0, 0, 0};
+        for (int i = 0; i < 6 && fr > 0x10000; ++i) { const uint32_t nx = PPC_LOAD_U32(fr); if (nx <= fr || nx - fr > 0x100000) break; rets[i] = PPC_LOAD_U32(nx - 8); fr = nx; }
+        printf("[LOTRUNLOAD] sub_8277CA90 #%d r3=%08X lr=%08X chain %08X %08X %08X %08X %08X %08X frame=%u sid=%d\n", k, ctx.r3.u32, (uint32_t)ctx.lr, rets[0], rets[1], rets[2], rets[3], rets[4], rets[5], PPC_LOAD_U32(0x82F50210u + 5028u), g_sched_id);
+        fflush(stdout);
     }
-    __imp__sub_82CFC498(ctx, base);
+    __imp__sub_8277CA90(ctx, base);
 }
