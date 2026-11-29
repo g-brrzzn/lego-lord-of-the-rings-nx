@@ -88,6 +88,9 @@ void worker_main() {
             dbg_ram("[XMA] stat: kicks=%llu locks=%llu clears=%llu other=%llu works=%llu allocated=%u enabled=%u\n",
                     (unsigned long long)g_kicks.load(), (unsigned long long)g_locks.load(), (unsigned long long)g_clears.load(),
                     (unsigned long long)g_other.load(), (unsigned long long)g_works.load(), al, en);
+            printf("[XMA] stat: kicks=%llu locks=%llu clears=%llu other=%llu works=%llu allocated=%u enabled=%u%c",   // run 159: also on stdout (dbg_ram needs LSWTCS_TRACE)
+                   (unsigned long long)g_kicks.load(), (unsigned long long)g_locks.load(), (unsigned long long)g_clears.load(),
+                   (unsigned long long)g_other.load(), (unsigned long long)g_works.load(), al, en, 10); fflush(stdout);
             lswtcs_sched_snapshot();
             lsw_walkoff_report();
             dbg_ram("[XMA] chain: DAA20=%llu DAB90=%llu F1258=%llu EF820=%llu EF920=%llu F0D30=%llu\n",

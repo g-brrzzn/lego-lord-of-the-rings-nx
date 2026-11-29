@@ -4451,6 +4451,17 @@ PresentSrc replay() {
                 if (g_gpuprof_nopix) glScissor(0, 0, 1, 1);   // DIAG: PIXELS OFF (stays until the next apply_state)
             }
         }
+        {   // Run 159 (LOTR, diagnostic, LSWTCS_CAMPROBE=1): c0-c7 of the first MRT draw of one replay every 150, to see whether the camera moves
+            static const bool probe = env_on("LSWTCS_CAMPROBE", false);
+            static uint64_t next_probe = 0;
+            if (probe && dt.nrt >= 3 && g_replays >= next_probe && r.cb_vsf_size >= 128 && size_t(r.cb_vsf_off) + 128 <= f.arena.size()) {
+                next_probe = g_replays + 150;
+                float cv[32]; memcpy(cv, f.arena.data() + r.cb_vsf_off, 128);
+                printf("[CAMPROBE] replay %llu draws=%zu vs=%016llX |", (unsigned long long)g_replays, f.draws.size(), (unsigned long long)vs->key);
+                for (int c = 0; c < 8; ++c) printf(" c%d=(%g,%g,%g,%g)", c, cv[c * 4], cv[c * 4 + 1], cv[c * 4 + 2], cv[c * 4 + 3]);
+                printf("%c", 10);
+            }
+        }
         if (g_capture_frame) {
             // c03 (log65): hash of the vertex constants c0-c3, the view-projection rows in the world shaders (the studs' vertex shader
             // 8B12FE19F8B3BA1D multiplies by c0-c3 after its world rows c6-c8). Draws of one camera share it; a draw with another

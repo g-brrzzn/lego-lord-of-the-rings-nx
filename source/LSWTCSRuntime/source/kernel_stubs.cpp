@@ -1119,6 +1119,38 @@ static void sched_notify_all() { if (!sched_wake1()) g_sched_cv.notify_all(); } 
 // ── SCHEDPROF (LSWTCS_SCHEDPROF=1, diagnostic): wall time each scheduler id holds the turn, and
 // time with NO runnable thread (turn == -1, everyone blocked on host waits). Dumped every 5 s.
 static uint32_t g_sp_entry[LSW_SCHED_MAX];           // guest entry of each id (0 = main)
+#ifdef LSW_GAME_LOTR
+// Run 159 (LOTR diagnostic, LSWTCS_LOTRWAIT=0 off): what each guest thread is waiting on, dumped every 10 s as [LOTRWAIT]
+// (sid(entry)=kind:object:lr:ms-so-far, "run" = not in a wait). kind 1 NtWaitSingle, 2 NtWaitMulti, 3 KeWaitSingle, 4 KeWaitMulti, 5 KeDelay.
+struct LotrWaitSlot { std::atomic<uint32_t> kind{0}, obj{0}, lr{0}; std::atomic<uint64_t> since_ms{0}; std::atomic<uint64_t> n{0}; };
+static LotrWaitSlot g_lotr_wait[LSW_SCHED_MAX];
+static uint64_t lotr_wait_now_ms() { return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+struct LotrWaitNote {
+    int id;
+    LotrWaitNote(uint32_t kind, uint32_t obj, uint32_t lr) : id(g_sched_id) {
+        if (id < 0 || id >= LSW_SCHED_MAX) { id = -1; return; }
+        LotrWaitSlot& w = g_lotr_wait[id]; w.obj = obj; w.lr = lr; w.since_ms = lotr_wait_now_ms(); w.n++; w.kind = kind;
+    }
+    ~LotrWaitNote() { if (id >= 0) g_lotr_wait[id].kind = 0; }
+};
+static void lotr_wait_thread() {
+    for (;;) {
+        std::this_thread::sleep_for(std::chrono::seconds(10));
+        char b[1500]; int k = snprintf(b, sizeof b, "[LOTRWAIT]"); const uint64_t now = lotr_wait_now_ms();
+        for (int i = 0; i < LSW_SCHED_MAX && k < 1400; ++i) {
+            if (!g_sp_entry[i] && i) continue;
+            LotrWaitSlot& w = g_lotr_wait[i]; const uint32_t kd = w.kind.load();
+            if (kd) k += snprintf(b + k, sizeof b - k, " %d(%08X)=%u:%08X:%08X:%llums/n%llu", i, g_sp_entry[i], kd, w.obj.load(), w.lr.load(), (unsigned long long)(now - w.since_ms.load()), (unsigned long long)w.n.load());
+            else k += snprintf(b + k, sizeof b - k, " %d(%08X)=run/n%llu", i, g_sp_entry[i], (unsigned long long)w.n.load());
+        }
+        printf("%s%c", b, 10); fflush(stdout);
+    }
+}
+static const int g_lotr_wait_started = [] { const char* e = getenv("LSWTCS_LOTRWAIT"); if (!(e && e[0] == '0')) std::thread(lotr_wait_thread).detach(); return 1; }();
+#define LOTR_WAIT_NOTE(kind, obj, lr) LotrWaitNote lotr_wait_note_(kind, obj, lr)
+#else
+#define LOTR_WAIT_NOTE(kind, obj, lr)
+#endif
 static uint64_t g_sp_acc[LSW_SCHED_MAX + 1];         // [LSW_SCHED_MAX] = idle
 static uint64_t g_sp_cnt[LSW_SCHED_MAX + 1];
 static uint64_t g_sp_run[LSW_SCHED_MAX + 1];         // same, never reset (per-frame deltas: [GSPIKE])
@@ -3926,7 +3958,7 @@ PPC_FUNC(sub_8250D550) {
     ctx.r3.u64 = 1;
 }
 PPC_FUNC(__imp__NtWaitForSingleObjectEx) {
-    PPC_FUNC_PROLOGUE();
+    PPC_FUNC_PROLOGUE(); LOTR_WAIT_NOTE(1, ctx.r3.u32, (uint32_t)ctx.lr);
     aw_isr_service(ctx);
     LswLongWait long_wait("NtWaitForSingleObjectEx", ctx, base, ctx.r3.u32, guest_timeout_ms(base, ctx.r6.u32));
 #ifdef LSW_GAME_LOTR
@@ -3989,7 +4021,7 @@ PPC_FUNC(__imp__NtWaitForSingleObjectEx) {
     ctx.r3.u32 = 0;
 }
 PPC_FUNC(__imp__NtWaitForMultipleObjectsEx) {
-    PPC_FUNC_PROLOGUE();
+    PPC_FUNC_PROLOGUE(); LOTR_WAIT_NOTE(2, ctx.r4.u32, (uint32_t)ctx.lr);
     LswLongWait long_wait("NtWaitForMultipleObjectsEx", ctx, base, ctx.r4.u32, guest_timeout_ms(base, ctx.r8.u32));
     // r3=count, r4=*handles_array, r5=wait_type(0=all,1=any), r8=*timeout
     // Switch: replace with svcWaitSynchronizationN
@@ -4148,7 +4180,7 @@ PPC_FUNC(__imp__KePulseEvent) {
     ctx.r3.u32 = 0;
 }
 PPC_FUNC(__imp__KeWaitForSingleObject) {
-    PPC_FUNC_PROLOGUE();
+    PPC_FUNC_PROLOGUE(); LOTR_WAIT_NOTE(3, ctx.r3.u32, (uint32_t)ctx.lr);
     // r3=*KEVENT, r4=reason, r5=wait_mode, r6=alertable, r7=*timeout
     // Poll SignalState (+4) up to 16ms (one 60Hz frame period).
     // Returns 0 (WAIT_OBJECT_0) if signaled, 258 (STATUS_TIMEOUT) if not.
@@ -4248,7 +4280,7 @@ static void kobj_acquire(uint8_t* base, uint32_t o) {
     else if (type == 2 || type == 5) PPC_STORE_U32(o + 4, PPC_LOAD_U32(o + 4) - 1);
 }
 PPC_FUNC(__imp__KeWaitForMultipleObjects) {
-    PPC_FUNC_PROLOGUE();
+    PPC_FUNC_PROLOGUE(); LOTR_WAIT_NOTE(4, ctx.r4.u32, (uint32_t)ctx.lr);
     // r3=Count, r4=Object[] (guest ptrs), r5=WaitType (0=WaitAll, 1=WaitAny), r6=reason,
     // r7=mode, r8=alertable, r9=*timeout (0=infinite), r10=WaitBlockArray.
     // Was a stub returning 0 ("object 0 signaled") instantly. The NuSound stream workers
@@ -10168,7 +10200,7 @@ PPC_FUNC(__imp__DbgBreakPoint) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
 PPC_FUNC(__imp__FscGetCacheElementCount) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
 PPC_FUNC(__imp__FscSetCacheElementCount) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
 PPC_FUNC(__imp__KeDelayExecutionThread) {
-    PPC_FUNC_PROLOGUE();
+    PPC_FUNC_PROLOGUE(); LOTR_WAIT_NOTE(5, 0, (uint32_t)ctx.lr);
     // Cooperative delay: hand the turn to other guest threads (deterministic) instead of a host
     // yield/Sleep (host-timed → build-fragile non-determinism). The guest uses this to let workers
     // make progress; the round-robin already gives them turns. (Switch: real sleep on real cores.)
