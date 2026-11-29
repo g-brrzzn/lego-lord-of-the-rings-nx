@@ -6,7 +6,8 @@ Read these first, in order:
 3. `docs/01-knowledge-from-tcs.md`;
 4. `docs/02-renderer-decision.md`;
 5. `docs/03-plan.md`;
-6. the end of `docs/progress-log.md`.
+6. `docs/04-learnings-and-problems.md` (what fixed things, mistakes not to repeat, open problems);
+7. the end of `docs/progress-log.md`.
 
 ## What this project is
 

@@ -26,10 +26,19 @@ Emulator and console (handheld, build 114/115): boot, legal screen, intro cutsce
 - Writing C strings with `\n` through a Bash heredoc or a Python script run from Bash silently broke four times (a real newline inside the string literal). Use the Edit tool, or `%c` with 10.
 - Monitors that wait for `BUILD_DONE` can match a stale log; check the NRO time against the source time.
 - Another session used the same `runN-buildM` folder name (run137): look at the folder list before creating one.
+- Read only the last `[GLDUMPAT]` round (the PNGs are overwritten each round) and compared draw #N across frames. Draw indices differ per frame, and a dump of a narrow target (`rt_w=160`) shows a noise strip that is not real. First compare whole-frame draw mixes (counts by nrt/cmask/pitch) across rounds.
+- Boot-time data check: the first FNV-1a basis constant was missing a digit. Copy constants from the reference implementation and test them on a known file before staging.
+- `stage_console.py --set name=...` wrote a stray line into `env.txt`. Check the staged `env.txt` and the kept-ELF name before handing a test over.
 - Took the first low-pointer crash for a timing problem; the `[GAMEOOM]` lines before it showed an exhausted heap (look at what is logged before a crash, not only at the crash).
 
 ## Open problems
-1. **Black picture from ~144 s (console and emulator).** On the console the colour RT is black from the start of the 1044-draw frame (`[GLDUMPAT]` console 7: replay 3000 all zero, replay 5000 only embers/sparks in the scene pass, then black); the emulator reads content in the draw FBO but its resolve copies are cropped at x=319. Open: a real dark night scene (embers on black, plausible for the prologue) or a lost lighting/composite pass, or a dropped memexport vertex shader (`gl_bridge get_glsl`, one VS).
+1. **Black picture from ~144 s (console and emulator): the level's geometry is not drawn.** Console 7b had four `[GLDUMPAT]` rounds.
+   - Rounds 1-2 (replays ~840 and ~1560, the intro cutscene) had pictures. Each frame had 1,158 MRT (nrt=3) draws and 1,910 plain draws, and draw #1000 had 200-326 k lit px. The composite chain therefore works.
+   - From replay 2400 to the end (6840) every frame is the same: 1001-1005 draws, 109 plain, 18-22 MRT. Loading had finished: the resource queue was empty from frame ~2760.
+   - So the G-buffer is nearly empty; no pass is lost after drawing.
+   - Lead (unverified): ~776 colour-off point draws per frame look like occlusion-query proxies. The PM4 parser does not handle `EVENT_WRITE_ZPD` (0x5B) or the sample-count address, so the game may read zero counts and cull the level.
+   - Other candidates: camera or visibility state (state word 12), and the dropped memexport VS.
+   - The emulator's resolve copies are also cropped at x=319 (problem 2).
 2. **Emulator resolve/sampling crop** (texture-side reads of render targets see 320 px, runs 105-120); the console does not show it. Emulator cannot judge final pictures until understood.
 3. **Rare `nouveau_bo_del` crash with a NULL device** (console 7, 11 s, not repeated in console 7b): a buffer released twice; suspect the texture-storage pool's last-reference path (`LSWTCS_BOPOOL=0` off).
 4. **Heap headroom:** 176 MB vs ~190-200 MB estimated; the console's `[LOTRHEAP]` minimum decides.
