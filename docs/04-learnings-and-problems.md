@@ -1,0 +1,38 @@
+# Learnings, mistakes and open problems (29 November 2026, runs 128-149, consoles 4-7)
+
+Short, evidence-qualified. Details and numbers are in `progress-log.md`.
+
+## Where the game is
+Emulator and console (handheld, build 114/115): boot, legal screen, intro cutscene ("Skip (Y)"), "Load Successful", level jobs `1_1Prologue_IntroA/B`, 6 load episodes, no crash for 421-562 s, game heap minimum free 32 MB (176 MB heap). The picture is black from ~144 s on with ~1044 draws per replay while the game keeps running (frame counter, dt ~48 ms, state word 12).
+
+## What fixed things (each with its evidence)
+1. **Static TLS block (PCR+0).** The game reads its current-thread descriptor as `[[r13]+4]`; the runtime left PCR+0 = 0, so every thread shared guest word 0x00000004. The one job-executor thread posted jobs for itself and polled for their result forever (Unload job, queue never empty, `ProcessResources` never pushed). Found by (a) comparing the console's job list with the emulator's (`ProcessResources` vs two `StreamingLevel::Unload`), (b) print hooks on AddRef / load / executor, (c) the triage session's static read. Fix: per-thread TLS block from the XEX TLS header (key 0x20104), `LSWTCS_LOTR_PCRTLS=0` off.
+2. **Game heap size.** The game sizes its heaps from `MmQueryStatistics` (its first call said 425 MB; a real 360 gives ~190-200 MB). We gave 144 MB: free 24.7 MB at start, 4.4 MB after the intro, then `[GAMEOOM]`, the allocator returns 0, and the null buffer is used as a pointer (the "guest 0x00100000" crashes of runs 121/131/135 and console 5). Fix: physical blocks start at 0x84000000, `LSWTCS_VEXTRA` on, `LSWTCS_PHYSLO` read lazily: 176 MB, minimum free 32 MB.
+3. **Emulator-only exits:** the slow-kickoff diagnostic called `nvioctlChannel_GetErrorInfo`, which Ryubing does not implement (it exits); now `LSWTCS_KICKERR=1` only.
+4. **Console-only:** `mrs cntvct_el0` is forbidden at EL0 (console 1, `tools/passes/timebase_mftb.py`); a damaged `GAME.DAT` copy (console 3, fingerprint check at boot).
+
+## Techniques that worked
+- Diff the console log against the emulator log at the same point (job pushes, draw counts) before reading code: it points at the divergence.
+- Per-function print hooks (`lotr_game_hooks.inc`), counters, and `addr2line -f -C -i -e <kept ELF>` on the crash offsets of the console's `crash.log`.
+- This GDB has no Python: to see a generated function's locals, copy its generated text into the hooks file with one print added (run 137).
+- Ask the game's own heap queries (`sub_8242CE98/CF40`) instead of guessing sizes (`[LOTRHEAP]`).
+- Per-pass render-target measurements (`LSWTCS_GLDUMPAT`) on a capture frame; the console writes the same files.
+- Stage console tests with `tools/stage_console.py` (hashes, kept ELF, test request) and a Portuguese `LEIA-ME.md`.
+
+## Mistakes (so they are not repeated)
+- Took `shot_*.png` with md5 `4b9f2b10...` for the legal screen; it is the black frame. Compare images by looking at them, not only by hash.
+- Read the polled item of `sub_82B41588` from the queue head: the loop has already dequeued it (head was 0). Locals of generated code are not visible from a hook on the caller.
+- Static initializers read environment variables before `env.txt` is loaded (`g_phys_bump = lsw_phys_lo()`): `LSWTCS_PHYSLO` was ignored until made lazy.
+- Writing C strings with `\n` through a Bash heredoc or a Python script run from Bash silently broke four times (a real newline inside the string literal). Use the Edit tool, or `%c` with 10.
+- Monitors that wait for `BUILD_DONE` can match a stale log; check the NRO time against the source time.
+- Another session used the same `runN-buildM` folder name (run137): look at the folder list before creating one.
+- Took the first low-pointer crash for a timing problem; the `[GAMEOOM]` lines before it showed an exhausted heap (look at what is logged before a crash, not only at the crash).
+
+## Open problems
+1. **Black picture from ~144 s (console and emulator).** On the console the colour RT is black from the start of the 1044-draw frame (`[GLDUMPAT]` console 7: replay 3000 all zero, replay 5000 only embers/sparks in the scene pass, then black); the emulator reads content in the draw FBO but its resolve copies are cropped at x=319. Open: a real dark night scene (embers on black, plausible for the prologue) or a lost lighting/composite pass, or a dropped memexport vertex shader (`gl_bridge get_glsl`, one VS).
+2. **Emulator resolve/sampling crop** (texture-side reads of render targets see 320 px, runs 105-120); the console does not show it. Emulator cannot judge final pictures until understood.
+3. **Rare `nouveau_bo_del` crash with a NULL device** (console 7, 11 s, not repeated in console 7b): a buffer released twice; suspect the texture-storage pool's last-reference path (`LSWTCS_BOPOOL=0` off).
+4. **Heap headroom:** 176 MB vs ~190-200 MB estimated; the console's `[LOTRHEAP]` minimum decides.
+5. **"Skip (Y)":** the emulator does not draw the scene; on the console the pad presses are not logged, so whether Y skips the cutscene is unknown.
+6. **State word 0x83114BE4 stays 12** while the game runs on; meaning unknown.
+7. XGTile low-pointer diagnostics (`[XGTILEBAD]`, skip off by default) and `[LOTRALLOCBAD]` are kept as diagnostics.
