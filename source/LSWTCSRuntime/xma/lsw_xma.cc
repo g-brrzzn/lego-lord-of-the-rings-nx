@@ -72,7 +72,7 @@ void worker_wait() {
 
 // Run 163 (LOTR diagnostic): per allocated context, the valid bits (DWORD 0 bit 20/21, DWORD 1 bit 31) sampled every loop (~4 ms), counted by edge,
 // and every 5 s printed with the offsets. The decoder clears a valid bit when it has used up the buffer; the game's refill sets it again.
-uint64_t g_cw[kContextCount];                       // Work() calls that did something
+uint64_t g_cw[kContextCount], g_ck[kContextCount];                       // Work() calls that did something
 uint32_t g_pv[kContextCount]; uint64_t g_rise[kContextCount][3], g_fall[kContextCount][3];
 uint32_t ctx_dword(uint32_t i, uint32_t d) {
     const uint32_t va = g_first + i * 64 + d * 4;
@@ -89,14 +89,44 @@ void census_sample() {
         g_pv[i] = nv;
     }
 }
+// Run 164: the packet headers of the shared input buffer (XMA2: byte0 bits 7-2 frame count, bits 1-0 + byte1 + byte2 bits 7-3 first-frame offset - 32,
+// byte2 bits 2-0 metadata, byte3 skip count), printed once per distinct buffer address, with the skip-chain each context would follow from its read offset.
+void census_headers(uint32_t i) {
+    static uint32_t shown[4]; static int ns = 0;
+    const uint32_t in0 = ctx_dword(i, 5), pk = ctx_dword(i, 0) & 0xFFF;
+    if (!in0 || !pk) return;
+    for (int k = 0; k < ns; ++k) if (shown[k] == in0) return;
+    if (ns < 4) shown[ns++] = in0;
+    const uint8_t* b = ppc_view_base[in0 >> 29] + in0;
+    char line[1400]; int q = snprintf(line, sizeof line, "[XMAPKT] buffer %08X packets=%u first 24 headers (cnt/off/meta/skip):", in0, pk);
+    for (uint32_t k = 0; k < pk && k < 24; ++k) {
+        const uint8_t* h = b + k * 2048;
+        q += snprintf(line + q, sizeof line - q, " %u:%u/%u/%u/%u", k, h[0] >> 2, (((h[0] & 3) << 13) | (h[1] << 5) | (h[2] >> 3)) + 32, h[2] & 7, h[3]);
+    }
+    printf("%s%c", line, 10);
+    uint32_t hist_skip[256] = {}, hist_meta[8] = {};
+    for (uint32_t k = 0; k < pk; ++k) { const uint8_t* h = b + k * 2048; ++hist_skip[h[3]]; ++hist_meta[h[2] & 7]; }
+    q = snprintf(line, sizeof line, "[XMAPKT] skip-count histogram (value:packets):");
+    for (int v = 0; v < 256; ++v) if (hist_skip[v]) q += snprintf(line + q, sizeof line - q, " %d:%u", v, hist_skip[v]);
+    q += snprintf(line + q, sizeof line - q, " | metadata:");
+    for (int v = 0; v < 8; ++v) if (hist_meta[v]) q += snprintf(line + q, sizeof line - q, " %d:%u", v, hist_meta[v]);
+    printf("%s%c", line, 10);
+    for (uint32_t c = 0; c < kContextCount; ++c) {   // the chain each allocated context would walk from its current packet (this buffer)
+        if (!g_ctx[c] || !g_ctx[c]->is_allocated() || ctx_dword(c, 5) != in0) continue;
+        uint32_t pi = (ctx_dword(c, 2) & 0x3FFFFFF) / 16384; q = snprintf(line, sizeof line, "[XMAPKT] ctx %u chain from packet %u:", c, pi);
+        for (int n = 0; n < 16 && pi < pk; ++n) { q += snprintf(line + q, sizeof line - q, " %u", pi); const uint8_t* h = b + pi * 2048; pi += h[3] == 0xFF ? 1 : h[3] + 1; }
+        printf("%s%c", line, 10);
+    }
+}
 void census_print() {
     for (uint32_t i = 0; i < kContextCount; ++i) {
         if (!g_ctx[i] || !g_ctx[i]->is_allocated()) continue;
+        census_headers(i);
         const uint32_t d0 = ctx_dword(i, 0), d1 = ctx_dword(i, 1), d2 = ctx_dword(i, 2), d4 = ctx_dword(i, 4), d9 = ctx_dword(i, 9);
-        printf("[XMACTX] ctx %u en=%d works=%llu in0v=%u in1v=%u outv=%u | pk0=%u pk1=%u outblk=%u outw=%u outr=%u inoff=%u cur=%u err=%u/%u stereo=%u rate=%u "
+        printf("[XMACTX] ctx %u en=%d kicks=%llu works=%llu in0v=%u in1v=%u outv=%u | pk0=%u pk1=%u outblk=%u outw=%u outr=%u inoff=%u(pkt %u) cur=%u err=%u/%u stereo=%u rate=%u "
                "in0=%08X in1=%08X out=%08X | rise in0/in1/out=%llu/%llu/%llu fall=%llu/%llu/%llu%c",
-               i, (int)g_ctx[i]->is_enabled(), (unsigned long long)g_cw[i], (d0 >> 20) & 1, (d0 >> 21) & 1, (d1 >> 31) & 1,
-               d0 & 0xFFF, d1 & 0xFFF, (d0 >> 22) & 31, (d0 >> 27) & 31, d9 & 31, d2 & 0x3FFFFFF, (d4 >> 31) & 1, (d2 >> 26) & 31, (d2 >> 31) & 1,
+               i, (int)g_ctx[i]->is_enabled(), (unsigned long long)g_ck[i], (unsigned long long)g_cw[i], (d0 >> 20) & 1, (d0 >> 21) & 1, (d1 >> 31) & 1,
+               d0 & 0xFFF, d1 & 0xFFF, (d0 >> 22) & 31, (d0 >> 27) & 31, d9 & 31, d2 & 0x3FFFFFF, (d2 & 0x3FFFFFF) / 16384, (d4 >> 31) & 1, (d2 >> 26) & 31, (d2 >> 31) & 1,
                (d1 >> 29) & 1, (d1 >> 27) & 3, ctx_dword(i, 5), ctx_dword(i, 6), ctx_dword(i, 7),
                (unsigned long long)g_rise[i][0], (unsigned long long)g_rise[i][1], (unsigned long long)g_rise[i][2],
                (unsigned long long)g_fall[i][0], (unsigned long long)g_fall[i][1], (unsigned long long)g_fall[i][2], 10);
@@ -192,7 +222,7 @@ extern "C" void lswtcs_xma_mmio_store(uint8_t* base, uint32_t addr, uint32_t val
             uint32_t id = id0 + std::countr_zero(v); v &= v - 1;
             if (id < kContextCount && g_ctx[id]) {
                 g_ctx[id]->Enable();
-                if (!g_kick_async.load(std::memory_order_relaxed) && g_ctx[id]->Work()) ++g_works;
+                ++g_ck[id]; if (!g_kick_async.load(std::memory_order_relaxed) && g_ctx[id]->Work()) { ++g_works; ++g_cw[id]; }
                 ++g_kicks;
             }
         }
