@@ -1,6 +1,6 @@
 # Console A/B for the legal-screen crop, and shader caches in the package (prepared 28 November 2026, nothing built or staged)
 
-## 1. Multi-state crop A/B (`profiles/lotr-console-cropab.env`, `private/console/stage-cropab.json`)
+## 1. Multi-state crop A/B: CLOSED (console 4 showed the legal screen complete on hardware; the profile was removed; kept as a record)
 
 Question for the console: does the cropped picture (only columns < 320 of the DXT1 texture) appear on hardware, and if so which switch removes it?
 Emulator facts: FBO readback of RT0 is right; shader sampling, `glBlitFramebuffer` and `glGetTexImage` return the crop; Vulkan instead of OpenGL in Ryubing changes nothing (run 137).
