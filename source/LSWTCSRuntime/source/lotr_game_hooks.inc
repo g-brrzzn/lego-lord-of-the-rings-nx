@@ -95,6 +95,8 @@ PPC_FUNC(sub_8244B850) {
 // Run 42: the per-frame update sub_824662C8 (called from sub_8277D1D8). It tests the global at r31+5240 (r31 = 0x82F50210) and
 // sub_8277D1D8 tests the game state word at 0x83114BE4 (values 11/12 seen in its code). Print them over time.
 extern "C" PPC_FUNC(__imp__sub_8277D1D8);
+extern "C" PPC_FUNC(__imp__sub_8242CE98);   // heap largest free fragment (r3 heap), as the OOM report calls it
+extern "C" PPC_FUNC(__imp__sub_8242CF40);   // heap free bytes
 PPC_FUNC(sub_8277D1D8) {
     static std::atomic<int> n{0}; const int k = n++;
     if (k < 6 || (k % 120) == 0) {
@@ -106,6 +108,9 @@ PPC_FUNC(sub_8277D1D8) {
         { const uint32_t q = 0x9898CED4u, ob = PPC_LOAD_U32(0x82F30000u + 3632u);   // run 138: the ProcessResources push (lr 8277D528) needs [q+120]==0 and [[82F30E30]+8] > 0 (sub_8243ECF8, sub_82781BF8)
           printf("[LOTRPROC] frame #%d queue %08X [q+104]=%d [q+120]=%u [q+140]=%u | resobj=%08X [+8]=%d\n", k, q, (int32_t)PPC_LOAD_U32(q + 104), PPC_LOAD_U32(q + 120), PPC_LOAD_U32(q + 140), ob, ob ? (int32_t)PPC_LOAD_U32(ob + 8) : -1);
           if ((k % 600) == 0 && PPC_LOAD_U32(q + 120) > 0x10000000u) { uint32_t nd = PPC_LOAD_U32(q + 120); for (int c = 0; c < 4 && nd > 0x10000000u; ++c) { printf("[LOTRPROC]   node %08X:", nd); for (int w = 0; w < 24; ++w) printf(" %08X", PPC_LOAD_U32(nd + w * 4)); printf("%c", 10); nd = PPC_LOAD_U32(nd); } fflush(stdout); } }
+        { PPCContext c1 = ctx; c1.r3.u32 = 0x82F31740u; __imp__sub_8242CE98(c1, base); const uint32_t largest = c1.r3.u32;
+          PPCContext c2 = ctx; c2.r3.u32 = 0x82F31740u; __imp__sub_8242CF40(c2, base); const uint32_t freeb = c2.r3.u32;
+          printf("[LOTRHEAP] frame #%d game heap 82F31740: largest fragment %u KB, free %u KB%c", k, largest >> 10, freeb >> 10, 10); }
         fflush(stdout);
     }
     __imp__sub_8277D1D8(ctx, base);
