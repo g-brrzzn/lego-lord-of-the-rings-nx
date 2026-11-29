@@ -69,6 +69,40 @@ void worker_wait() {
     g_wake_pending.store(false);
 }
 
+
+// Run 163 (LOTR diagnostic): per allocated context, the valid bits (DWORD 0 bit 20/21, DWORD 1 bit 31) sampled every loop (~4 ms), counted by edge,
+// and every 5 s printed with the offsets. The decoder clears a valid bit when it has used up the buffer; the game's refill sets it again.
+uint64_t g_cw[kContextCount];                       // Work() calls that did something
+uint32_t g_pv[kContextCount]; uint64_t g_rise[kContextCount][3], g_fall[kContextCount][3];
+uint32_t ctx_dword(uint32_t i, uint32_t d) {
+    const uint32_t va = g_first + i * 64 + d * 4;
+    uint32_t v = *reinterpret_cast<const uint32_t*>(ppc_view_base[va >> 29] + va);
+    return __builtin_bswap32(v);
+}
+void census_sample() {
+    for (uint32_t i = 0; i < kContextCount; ++i) {
+        if (!g_ctx[i] || !g_ctx[i]->is_allocated()) continue;
+        const uint32_t d0 = ctx_dword(i, 0), d1 = ctx_dword(i, 1);
+        const uint32_t nv = ((d0 >> 20) & 1) | (((d0 >> 21) & 1) << 1) | (((d1 >> 31) & 1) << 2);
+        const uint32_t ch = nv ^ g_pv[i];
+        for (int b = 0; b < 3; ++b) if (ch >> b & 1) { if (nv >> b & 1) ++g_rise[i][b]; else ++g_fall[i][b]; }
+        g_pv[i] = nv;
+    }
+}
+void census_print() {
+    for (uint32_t i = 0; i < kContextCount; ++i) {
+        if (!g_ctx[i] || !g_ctx[i]->is_allocated()) continue;
+        const uint32_t d0 = ctx_dword(i, 0), d1 = ctx_dword(i, 1), d2 = ctx_dword(i, 2), d4 = ctx_dword(i, 4), d9 = ctx_dword(i, 9);
+        printf("[XMACTX] ctx %u en=%d works=%llu in0v=%u in1v=%u outv=%u | pk0=%u pk1=%u outblk=%u outw=%u outr=%u inoff=%u cur=%u err=%u/%u stereo=%u rate=%u "
+               "in0=%08X in1=%08X out=%08X | rise in0/in1/out=%llu/%llu/%llu fall=%llu/%llu/%llu%c",
+               i, (int)g_ctx[i]->is_enabled(), (unsigned long long)g_cw[i], (d0 >> 20) & 1, (d0 >> 21) & 1, (d1 >> 31) & 1,
+               d0 & 0xFFF, d1 & 0xFFF, (d0 >> 22) & 31, (d0 >> 27) & 31, d9 & 31, d2 & 0x3FFFFFF, (d4 >> 31) & 1, (d2 >> 26) & 31, (d2 >> 31) & 1,
+               (d1 >> 29) & 1, (d1 >> 27) & 3, ctx_dword(i, 5), ctx_dword(i, 6), ctx_dword(i, 7),
+               (unsigned long long)g_rise[i][0], (unsigned long long)g_rise[i][1], (unsigned long long)g_rise[i][2],
+               (unsigned long long)g_fall[i][0], (unsigned long long)g_fall[i][1], (unsigned long long)g_fall[i][2], 10);
+    }
+    fflush(stdout);
+}
 void worker_main() {
     // On core 2 beside the audio output thread: a frame decodes in well under a millisecond, and on core 0 this thread
     // would compete with whichever guest thread holds the turn.
@@ -78,7 +112,8 @@ void worker_main() {
     for (;;) {
         bool did = false;
         for (uint32_t i = 0; i < kContextCount; ++i)
-            if (g_ctx[i] && g_ctx[i]->is_enabled() && g_ctx[i]->Work()) { did = true; ++g_works; }
+            if (g_ctx[i] && g_ctx[i]->is_enabled() && g_ctx[i]->Work()) { did = true; ++g_works; ++g_cw[i]; }
+        census_sample();
         if (!did) worker_wait();
         static DWORD last = GetTickCount();
         if (GetTickCount() - last >= 5000) {   // periodic activity report
@@ -91,6 +126,7 @@ void worker_main() {
             printf("[XMA] stat: kicks=%llu locks=%llu clears=%llu other=%llu works=%llu allocated=%u enabled=%u%c",   // run 159: also on stdout (dbg_ram needs LSWTCS_TRACE)
                    (unsigned long long)g_kicks.load(), (unsigned long long)g_locks.load(), (unsigned long long)g_clears.load(),
                    (unsigned long long)g_other.load(), (unsigned long long)g_works.load(), al, en, 10); fflush(stdout);
+            census_print();
             lswtcs_sched_snapshot();
             lsw_walkoff_report();
             dbg_ram("[XMA] chain: DAA20=%llu DAB90=%llu F1258=%llu EF820=%llu EF920=%llu F0D30=%llu\n",

@@ -11,6 +11,12 @@ Emulator and console (handheld, build 114/115): boot, legal screen, intro cutsce
 3. **Emulator-only exits:** the slow-kickoff diagnostic called `nvioctlChannel_GetErrorInfo`, which Ryubing does not implement (it exits); now `LSWTCS_KICKERR=1` only.
 4. **Console-only:** `mrs cntvct_el0` is forbidden at EL0 (console 1, `tools/passes/timebase_mftb.py`); a damaged `GAME.DAT` copy (console 3, fingerprint check at boot).
 
+5. **XMA registers never reached the decoder (runs 159-162; two causes).** Symptom: total silence (`[AUDIO]` peak 0.0000), `[XMA] kicks=0 enabled=0 allocated=3`, and the cutscene camera frozen for 225 s while the game clock ran (`[CAMPROBE]`, `[LOTRSTATE]`).
+   - (a) The game kicks/locks/clears XMA contexts with `stwbrx` stores to 0x7FEA1800+ (kick 0x650, lock 0x690, clear 0x6A0). XenonRecomp emits plain guest-memory stores (`PPC_MM_STORE_U32`); TCS's generated code calls `lswtcs_xma_mmio_store` at these sites. Pass `tools/passes/xma_mmio.py` (3 sites in `ppc_recomp.186.cpp`).
+   - (b) `sub_82CAB9D0` reads the ContextArrayAddress register once and caches it; the decoder did not exist yet, so the cache was 0 and the game used `ctx_phys >> 6` as the hardware index (stores to 0x7FEA3348 = reg 0xCD2, which no handler matched; found by printing the unhandled stores). Hook: call `lswtcs_xma_boot()` before that read. Switch for both: `LSWTCS_LOTR_XMAMMIO=0`.
+   - Result (run 162): kicks 108,795 in 240 s, first non-zero audio (peak 0.70), the cutscene camera moves (replays 552-852), then holds one frame (1,552 draws) and the audio goes silent again: next stall not yet explained.
+   - Method that found it: compare the TCS generated code at the same function (grep `xma_mmio_store` in the TCS output), then print what the handler receives instead of guessing the layout.
+
 ## Techniques that worked
 - Diff the console log against the emulator log at the same point (job pushes, draw counts) before reading code: it points at the divergence.
 - Per-function print hooks (`lotr_game_hooks.inc`), counters, and `addr2line -f -C -i -e <kept ELF>` on the crash offsets of the console's `crash.log`.

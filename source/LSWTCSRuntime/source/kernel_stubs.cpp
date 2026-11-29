@@ -1124,6 +1124,17 @@ static uint32_t g_sp_entry[LSW_SCHED_MAX];           // guest entry of each id (
 // (sid(entry)=kind:object:lr:ms-so-far, "run" = not in a wait). kind 1 NtWaitSingle, 2 NtWaitMulti, 3 KeWaitSingle, 4 KeWaitMulti, 5 KeDelay.
 struct LotrWaitSlot { std::atomic<uint32_t> kind{0}, obj{0}, lr{0}; std::atomic<uint64_t> since_ms{0}; std::atomic<uint64_t> n{0}; };
 static LotrWaitSlot g_lotr_wait[LSW_SCHED_MAX];
+// NtReadFile census (run 163): calls and bytes per handle in the 10 s window (8 slots), plus calls with an event or APC (async completion).
+struct LotrReadSlot { std::atomic<uint32_t> handle{0}; std::atomic<uint64_t> calls{0}, bytes{0}; };
+static LotrReadSlot g_lotr_read[8]; static std::atomic<uint64_t> g_lotr_read_evt{0}, g_lotr_read_apc{0}, g_lotr_read_other{0};
+static void lotr_read_note(uint32_t h, uint32_t len, uint32_t evt, uint32_t apc) {
+    if (evt) ++g_lotr_read_evt; if (apc) ++g_lotr_read_apc;
+    for (int i = 0; i < 8; ++i) {
+        uint32_t cur = g_lotr_read[i].handle.load();
+        if (cur == h || (cur == 0 && g_lotr_read[i].handle.compare_exchange_strong(cur, h)) || g_lotr_read[i].handle.load() == h) { ++g_lotr_read[i].calls; g_lotr_read[i].bytes += len; return; }
+    }
+    ++g_lotr_read_other;
+}
 static uint64_t lotr_wait_now_ms() { return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 struct LotrWaitNote {
     int id;
@@ -1143,7 +1154,13 @@ static void lotr_wait_thread() {
             if (kd) k += snprintf(b + k, sizeof b - k, " %d(%08X)=%u:%08X:%08X:%llums/n%llu", i, g_sp_entry[i], kd, w.obj.load(), w.lr.load(), (unsigned long long)(now - w.since_ms.load()), (unsigned long long)w.n.load());
             else k += snprintf(b + k, sizeof b - k, " %d(%08X)=run/n%llu", i, g_sp_entry[i], (unsigned long long)w.n.load());
         }
-        printf("%s%c", b, 10); fflush(stdout);
+        printf("%s%c", b, 10);
+        { char r[600]; int q = snprintf(r, sizeof r, "[LOTRREAD]");
+          for (int i = 0; i < 8; ++i) { const uint32_t h = g_lotr_read[i].handle.load(); if (!h) continue;
+              q += snprintf(r + q, sizeof r - q, " %08X:%llu/%lluB", h, (unsigned long long)g_lotr_read[i].calls.exchange(0), (unsigned long long)g_lotr_read[i].bytes.exchange(0)); }
+          q += snprintf(r + q, sizeof r - q, " evt=%llu apc=%llu other=%llu", (unsigned long long)g_lotr_read_evt.exchange(0), (unsigned long long)g_lotr_read_apc.exchange(0), (unsigned long long)g_lotr_read_other.exchange(0));
+          printf("%s%c", r, 10); }
+        fflush(stdout);
     }
 }
 static const int g_lotr_wait_started = [] { const char* e = getenv("LSWTCS_LOTRWAIT"); if (!(e && e[0] == '0')) std::thread(lotr_wait_thread).detach(); return 1; }();
@@ -3236,6 +3253,9 @@ PPC_FUNC(__imp__NtReadFile) {
     uint32_t buf_ptr = ctx.r8.u32;
     uint32_t length  = ctx.r9.u32;
     uint32_t off_ptr = ctx.r10.u32;
+#ifdef LSW_GAME_LOTR
+    lotr_read_note(ctx.r3.u32, ctx.r9.u32, ctx.r4.u32, ctx.r5.u32);
+#endif
     auto fail = [&](uint32_t st) {
         ctx.r3.u32 = st;
         if (iosb) { PPC_STORE_U32(iosb, st); PPC_STORE_U32(iosb + 4, 0); }
