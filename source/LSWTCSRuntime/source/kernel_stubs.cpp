@@ -2319,7 +2319,7 @@ static uint32_t vheap_extra_lo();   // the executable image's end in the 0x80 vi
 static uint32_t lsw_phys_lo() {
     static const uint32_t v = [] {
 #ifdef LSW_GAME_LOTR
-        uint32_t d = 0x86000000u;
+        uint32_t d = 0x84000000u;   // run 147: was 0x86000000; with LSWTCS_VEXTRA on (virtual reservations from 0x83600000) the game heap grows 144 -> 176 MB (min free 4.4 -> 32 MB, the emulator reaches the 1044-draw scene of console 5)
 #else
         uint32_t d = 0x88000000u;
 #endif
@@ -2469,7 +2469,11 @@ PPC_FUNC(__imp__NtAllocateVirtualMemory) {
             if (reused) g_vres[reused] = region_size;
         }
         // log137: off by default (LSWTCS_VEXTRA=1): log134/log135 handed out the main thread's stack from it (run 127).
+#ifdef LSW_GAME_LOTR
+        static const bool vextra = [] { const char* e = getenv("LSWTCS_VEXTRA"); return !(e && e[0] == '0'); }();   // LOTR run 147: on by default (the physical blocks start at 0x84000000, so reservations come from here)
+#else
         static const bool vextra = [] { const char* e = getenv("LSWTCS_VEXTRA"); return e && e[0] == '1'; }();
+#endif
         if (!reused && vreuse_on() && vextra && uint64_t(guest_heap) + region_size > phys_lo) {
             std::lock_guard<std::mutex> lk(g_vheap_mtx);
             static bool seeded = false;
@@ -2605,7 +2609,8 @@ static uint32_t vheap_extra_lo() {
     const uint32_t img_end = 0x82000000u + ((PPC_IMAGE_SIZE_RT + 0xFFFFu) & ~0xFFFFu);
     return img_end > 0x83600000u ? img_end : 0x83600000u;
 }
-static uint32_t   g_phys_bump = lsw_phys_lo();   // LOTR: was 0x88000000
+static uint32_t   g_phys_bump = 0;   // set lazily from lsw_phys_lo() at the first use (LOTR run 146: a static initializer ran before env.txt was loaded, so LSWTCS_PHYSLO was ignored)
+static inline void phys_bump_init() { if (!g_phys_bump) g_phys_bump = lsw_phys_lo(); }   // under g_phys_mutex
 static std::mutex g_phys_mutex;
 // Freed blocks are recycled by exact size (MmFreePhysicalMemory used to be a no-op: the game's
 // per-frame 8 KB allocate/free churn leaked ~4 blocks a frame until the bump pointer, after wrapping
@@ -2637,6 +2642,7 @@ static uint32_t g_phys_alloc(uint32_t raw_size) {
     // the D3D runtime computes negative segment lengths (end_phys < start_phys) -> every frame's
     // main command segment got a ~2^20 length and was dropped. Skip to the boundary instead.
     // Cap at 0xA8000000: beyond that, phys >= 0x08000000 aliases our own 0x88000000 start.
+    phys_bump_init();
     uint32_t addr = g_phys_bump;
     if (addr < 0xA0000000u && addr + size > 0xA0000000u) addr = 0xA0000000u;
     // The executable image (VA 0x82000000, phys 0x02000000) is the same physical memory as
@@ -2669,6 +2675,7 @@ extern "C" uint32_t lsw_phys_available() {
     const uint32_t phys_top = vreuse_on() ? img_lo : 0xA8000000u;
     uint32_t best = 0;
     auto span = [&](uint32_t lo, uint32_t hi) { if (hi > lo && hi - lo > best) best = hi - lo; };
+    phys_bump_init();
     const uint32_t b = g_phys_bump;
     if (b < 0xA0000000u) { span(b, 0xA0000000u); span(0xA0000000u, std::min(img_lo, phys_top)); span(img_hi, phys_top); }
     else if (b < img_lo) { span(b, std::min(img_lo, phys_top)); span(img_hi, phys_top); }
