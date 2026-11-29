@@ -504,3 +504,10 @@ Every run and decision, in order. Append; never shorten (the full history is par
 - **Runs 132-134 (builds 103, 105; 150 s, 110 s, 110 s):** no crash (so 2 crashes in 8 emulator runs of builds 94-105: 121 and 131). Build 103 prints every XGTILE call. Build 105 (diagnostic only; **no skip by default**, `LSWTCS_LOTR_XGGUARD=1` makes it skip):
   `[XGTILEBAD]` when r8/r9/r10 is below 0x10000000 (arguments, lr, five return addresses from the guest stack) and `[LOTRALLOCBAD]` when the allocator `sub_824334A0` returns a value below 0x10000000. Neither line appeared in runs 133-134. **Origin of the low pointer: unknown.**
 - Where the game stops: legal screen (cropped), state 12, idle. Main menu NOT reached. Not worth a console test yet for the menu; the crop question still needs one.
+
+## 29 November 2026 (early): run 135-136, render-target height test (crop; inconclusive)
+
+- Test switch `LSWTCS_RTH=<rows>` (`gl_rt.inc`, default 2048 = as before; read on first use, because env.txt is applied after static initialisation: run 135 with the first form still created 1280x2048 targets) sets the height of every render target. Idea: the texture-side and framebuffer-side views of the 1280x2048 colour target disagree
+  (end 7); a different block-linear height might change that.
+- **Run 136 (build 107, `profiles/lotr-rth1024.env`, 1024 rows):** targets are 1280x1024 now, but draw #122 writes 0 px (`[GLDIVERGE]`: read directly 0 px, sampled 0 px), shots at replays 400/600/800 are black, and the emulator died at 72 s with `Invalid memory access at 0xE01370000` (the guest-0x00100000 class of runs 121/131, owned by the state-12 session).
+  So the backend depends on the 2048-row height elsewhere (viewport/scissor row mapping); the test says nothing about the crop. Not pursued; the console run (build 100 or newer, after the SD copy is fixed) still decides whether the crop is emulator-only.

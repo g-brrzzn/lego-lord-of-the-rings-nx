@@ -110,7 +110,10 @@ void forget_fbos_of(GLuint tex);   // drops cached draw framebuffers using tex (
 // ---- EDRAM render targets ---------------------------------------------------------------------
 // Host RT per (EDRAM base, effective pitch in sample space, format), kRtH rows tall so any colour /
 // depth pair of the same pitch can be bound together (gpu_xedraw.inc "EDRAM render targets").
-constexpr uint32_t kRtH = 2048;
+// Run 135 (test): LSWTCS_RTH=<rows> sets the height of every render target (default 2048, as in TCS); the emulator showed the texture-side view of the 1280x2048 colour target differing from its framebuffer view.
+static uint32_t rt_h_from_env() { const char* e = getenv("LSWTCS_RTH"); const int v = e ? atoi(e) : 0; return v >= 720 && v <= 4096 ? uint32_t(v) : 2048u; }
+static uint32_t rt_h() { static const uint32_t v = rt_h_from_env(); return v; }   // read on first use: env.txt is applied after static initialisation
+#define kRtH (rt_h())
 struct Rt { HostTex t; bool depth = false; };
 std::unordered_map<uint64_t, Rt> g_rts;
 // LSWTCS_MSAA1X (default 1): 2x MSAA surfaces render at one sample per pixel (msaa_scale). 0 = 2x in
