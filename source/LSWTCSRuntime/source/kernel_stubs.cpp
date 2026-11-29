@@ -9539,7 +9539,16 @@ PPC_FUNC(__imp__KeReleaseSpinLockFromRaisedIrql) { PPC_FUNC_PROLOGUE_TURNFREE();
 PPC_FUNC(__imp__KeTryToAcquireSpinLockAtRaisedIrql) { PPC_FUNC_PROLOGUE_TURNFREE(); ++g_spin_dbg[5]; ctx.r3.u32 = spin_try(base, ctx.r3.u32, uint32_t(ctx.lr)) ? 1 : 0; }  // without L: always "acquires" under the GIL
 PPC_FUNC(__imp__KfLowerIrql) { PPC_FUNC_PROLOGUE_TURNFREE(); ++g_spin_dbg[6]; ctx.r3.u32 = 0; }  // not counted (see KeRaiseIrqlToDpcLevel)
 PPC_FUNC(__imp__MmGetPhysicalAddress) { PPC_FUNC_PROLOGUE_TURNFREE(); /* virt == phys in our port */ }
-PPC_FUNC(__imp__XAudioGetVoiceCategoryVolume) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
+PPC_FUNC(__imp__XAudioGetVoiceCategoryVolume) {
+    PPC_FUNC_PROLOGUE();
+#ifdef LSW_GAME_LOTR
+    // Run 158: LOTR's sub_82C9F2E0 passes r4 = a stack slot and reads a float from it afterwards; the stub left it unset (peak 0.0000 in
+    // every run). Xenia writes 1.0f (xeXAudioGetVoiceCategoryVolume). LSWTCS_LOTR_CATVOL=0 restores the old behaviour.
+    static const bool on = [] { const char* e = getenv("LSWTCS_LOTR_CATVOL"); return !(e && e[0] == '0'); }();
+    if (on && ctx.r4.u32) { const float one = 1.0f; uint32_t b; __builtin_memcpy(&b, &one, 4); PPC_STORE_U32(ctx.r4.u32, b); }
+#endif
+    ctx.r3.u32 = 0;
+}
 PPC_FUNC(__imp__XAudioGetVoiceCategoryVolumeChangeMask) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
 PPC_FUNC(__imp__XAudioQueryDriverPerformance) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
 // ── XAudio render-driver clients (modeled on Xenia apu/audio_system.cc) ────────
