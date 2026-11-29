@@ -863,9 +863,40 @@ constexpr uint64_t kXexBytes = 6631424;
 constexpr const char* kXexSha256 = "a998e3ae8f59d1f48d64274ca86ed5db9faa050ca587a1b42fc5f4fbdf72a54f";
 // The built image's hash, logged as a cross-check and never refused. Not recorded for LOTR yet: the log shows it.
 constexpr const char* kImageSha256 = "";
-struct DataFile { const char* name; uint64_t bytes; };
-constexpr DataFile kDataFiles[] = {{"GAME.DAT", 1714858271ull}, {"GAME0.DAT", 158022866ull}, {"GAME1.DAT", 1390883446ull},
-                                   {"GAME2.DAT", 1403796905ull}, {"GAME3.DAT", 1408289018ull}, {"GAME4.DAT", 192108526ull}};
+// head/tail: FNV-1a 64 of the first and last 64 KB (console 2, 28 November 2026: the card's GAME.DAT had the right size and
+// start but foreign bytes in its last MB, and the game crashed 4 s in on a garbage count; LSWTCS_DATCHECK=0 skips this).
+struct DataFile { const char* name; uint64_t bytes, head, tail; };
+constexpr DataFile kDataFiles[] = {
+    {"GAME.DAT", 1714858271ull, 0xA9F6592ADD5EB6FFULL, 0xABDACE4FE033CD79ULL},
+    {"GAME0.DAT", 158022866ull, 0xEA8F3318C04C5FB0ULL, 0xEE5E0D256862DCB6ULL},
+    {"GAME1.DAT", 1390883446ull, 0x2BB87811728E23CEULL, 0xE333CB73531BC84DULL},
+    {"GAME2.DAT", 1403796905ull, 0x1EE52AA788C32B8CULL, 0xFEEB8A3A0026DC14ULL},
+    {"GAME3.DAT", 1408289018ull, 0x3A49CE633EB5239DULL, 0x26000F75C8192CDBULL},
+    {"GAME4.DAT", 192108526ull, 0x0708FE8313B1E559ULL, 0xDFFFAA1B4936D329ULL}};
+constexpr uint32_t kCheckBytes = 65536;
+uint64_t fnv1a(const uint8_t* d, size_t n) {
+    uint64_t h = 14695981039346656037ull;   // FNV-1a 64 offset basis (the [LOTRIO] FILECHECK diagnostic uses a truncated one)
+    for (size_t i = 0; i < n; ++i) h = (h ^ d[i]) * 1099511628211ull;
+    return h;
+}
+// 0 = the first and last 64 KB match, 1 = they differ (head/tail printed), -1 = could not read.
+int dat_fingerprint(const char* path, const DataFile& f, std::string& detail) {
+    FILE* fp = fopen(path, "rb");
+    if (!fp) return -1;
+    static std::vector<uint8_t> buf(kCheckBytes);
+    uint64_t h = 0, t = 0;
+    bool ok = fread(buf.data(), 1, kCheckBytes, fp) == kCheckBytes;
+    if (ok) h = fnv1a(buf.data(), kCheckBytes);
+    ok = ok && fseeko(fp, off_t(f.bytes - kCheckBytes), SEEK_SET) == 0 && fread(buf.data(), 1, kCheckBytes, fp) == kCheckBytes;
+    if (ok) t = fnv1a(buf.data(), kCheckBytes);
+    fclose(fp);
+    if (!ok) return -1;
+    printf("[NX] %s fingerprint: head %016llX tail %016llX (%s)\n", f.name, (unsigned long long)h, (unsigned long long)t,
+           h == f.head && t == f.tail ? "ok" : "DIFFERS");
+    if (h == f.head && t == f.tail) return 0;
+    detail = h != f.head ? "start" : "end";
+    return 1;
+}
 constexpr const char* kDataDirs[] = {};   // LOTR: movies and audio are inside the DAT files
 std::vector<uint8_t> g_xex_header;   // the first header_size bytes of default.xex (kernel_stubs.cpp: was xex_header.bin)
 
@@ -949,6 +980,23 @@ extern "C" bool lsw_switch_check_game_files() {
         lsw_switch_fatal_screen("Incomplete game files",
             (wrong + "\nCopy them again from your disc. The port supports the World release.").c_str());
         return false;
+    }
+    const char* dc = getenv("LSWTCS_DATCHECK");
+    if (!(dc && dc[0] == '0')) {
+        std::string damaged;
+        for (const DataFile& f : kDataFiles) {
+            snprintf(path, sizeof path, "%s/%s", LSW_DATA_DIR, f.name);
+            std::string where;
+            const int r = dat_fingerprint(path, f, where);
+            if (r != 0) damaged += std::string(f.name) + (r < 0 ? ": could not be read\n" : ": its " + where + " differs from the disc\n");
+        }
+        if (!damaged.empty()) {
+            lsw_switch_fatal_screen("Damaged game files",
+                (damaged + "\nThese files have the right size but different content: the copy to the SD card went\n"
+                 "wrong. Delete them from sdmc:/lotr/ and copy them again from your disc (eject the card\n"
+                 "safely afterwards). If it happens again, check the card for errors.").c_str());
+            return false;
+        }
     }
     printf("[NX] game files present: %s, GAME.DAT, GAME0-4.DAT\n",
            stat(LSW_DATA_DIR "/default.xex", &st) == 0 ? "default.xex" : "image.bin (no default.xex)");

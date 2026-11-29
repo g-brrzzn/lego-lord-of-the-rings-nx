@@ -468,3 +468,23 @@ Every run and decision, in order. Append; never shorten (the full history is par
 - **The 69 s emulator crash (run 121, memcpy of guest 0x3F690000)** did not reproduce in run 122 (120 s, build 95, `[LOTRMEMCPY]` print hook: no hit) nor later runs; it looks timing-dependent. Parked.
 - **Correction (from the lead session):** the offset in the first dword of GAME.DAT, 0x662F2A67, is 1,714,367,079 (491,192 bytes before the end of the 1,714,858,271-byte file), not 1,714,858,599 as written above; the bytes there on the PC are `FB FF FF FF 10 20 00 00`.
 - **Build 98 staged for the console (local only):** NRO 56,903,877 bytes, sha256 `ae4d47eb00dc8e2f6a4a5372bd1a3d6b9c89e232581b0e5919ab596e26c109b4`, ELF kept `lotr-build98-m0.elf` (`1590721f...`), guard: 0 `cntvct_el0` reads; `LEIA-ME.md` updated (check the card first, replace only `lotr.nro`, FILECHECK lines).
+
+## 28 November 2026 (late night): console 3, GAME.DAT on the card damaged at its end; fingerprint check at boot
+
+- **Console 3** (build 98, handheld, `private/logs/2026-11-28_20-57-29/`): same crash at ~4 s as console 2. `[LOTRIO] FILECHECK`
+  reads the card file directly (runtime Win32 layer = plain libnx `open`/`lseek`/`read`): first 1 MB FNV equal to the
+  emulator's (460B5F37AE164296, truncated-basis FNV of that diagnostic), size equal (1,714,858,271), last 1 MB different
+  (console 92F69629F9491D94, emulator 23CA12DCABE28CCB), 8 bytes at 0x662F2A67 = CF 13 3D D6 05 94 A0 3C on the console vs
+  FB FF FF FF 10 20 00 00 in the PC file. Those console bytes occur in none of the six DATs (full scan).
+- **Cause (evidenced, not yet confirmed by a recopy):** the card's copy of GAME.DAT is damaged near its end. Our read path
+  is the same one TCS uses on the console for its game.DAT past 2 GB. Gabriel to delete and recopy GAME.DAT (and compare
+  the other DATs: PowerShell hash compare given in chat).
+- **Fingerprint check at boot** (`platform_switch.cpp`, `lsw_switch_check_game_files`): FNV-1a 64 of the first and last
+  64 KB of each GAME*.DAT against the World release's values; a mismatch shows the "Damaged game files" screen naming the
+  file to recopy, instead of a crash later. 768 KB read. `LSWTCS_DATCHECK=0` skips it. Run 126 (build 99) used the
+  diagnostic's truncated FNV basis by mistake and showed the screen for all six files (the screen path works); run 127
+  (build 100) with the correct basis: all six "ok", first guest frame at 6.7 s.
+- Console package restaged with build 100 (`private/console/`, NRO sha256 b6a4885c..., ELF kept as
+  `keep/lotr-build100-m0.elf`; build 98's ELF restored to `keep/lotr-build98-m0.elf`), LEIA-ME updated. The 69 s emulator
+  crash stays parked; the legal-screen crop still waits for a console run.
+
