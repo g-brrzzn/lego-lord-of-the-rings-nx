@@ -3008,6 +3008,11 @@ bool untile_on() {
     return on && !g_ut_off_ab && !g_ut_off_check;
 }
 bool is_clear_quad(const LswGpuDrawRec& r) { return r.viewport[2] >= 4096.0f || r.viewport[3] >= 4096.0f; }
+bool g_ut_align_ab = false;   // state u (ab_cycle_tick)
+bool untile_align_on() {
+    static const bool env = env_on("LSWTCS_GLUNTILEALIGN", false);
+    return env || g_ut_align_ab;
+}
 void plan_untile(LswGpuFrame& f, UntilePlan& p) {
     const size_t n = f.draws.size();
     p.act.assign(n, UT_NONE);
@@ -3034,11 +3039,18 @@ void plan_untile(LswGpuFrame& f, UntilePlan& p) {
     // Only a segment next to one of its own length can merge; the rest of the frame (post-processing) is not hashed.
     std::vector<uint64_t>& key = p.key;
     std::vector<uint64_t>& base = p.base;
+    // Console 4 (29 November 2026, LOTR intro scene): the two tiles have the same 907 world draws but different numbers of EDRAM clear
+    // quads (173 / 51), so the segments differ in length and never became candidates. LSWTCS_GLUNTILEALIGN (or state u): a segment
+    // also counts as a neighbour when its number of non-clear draws is equal, and aligned_tile() below matches such tiles by those draws.
+    const bool align = untile_align_on();
+    std::vector<size_t> ncl(segs.size(), 0);
+    for (size_t j = 0; j < segs.size(); ++j)
+        for (size_t i = segs[j].d0; i < segs[j].d1; ++i) ncl[j] += !is_clear_quad(f.draws[i]);
     for (size_t j = 0; j < segs.size(); ++j) {
         const size_t len = segs[j].d1 - segs[j].d0;
         if (len < 8) continue;
-        const bool next = j + 1 < segs.size() && segs[j + 1].d1 - segs[j + 1].d0 == len;
-        const bool prev = j > 0 && segs[j - 1].d1 - segs[j - 1].d0 == len;
+        const bool next = j + 1 < segs.size() && (segs[j + 1].d1 - segs[j + 1].d0 == len || (align && ncl[j + 1] == ncl[j] && ncl[j] >= 8));
+        const bool prev = j > 0 && (segs[j - 1].d1 - segs[j - 1].d0 == len || (align && ncl[j - 1] == ncl[j] && ncl[j] >= 8));
         if (!next && !prev) continue;
         for (size_t i = segs[j].d0; i < segs[j].d1; ++i) {
             const LswGpuDrawRec& r = f.draws[i];
@@ -3083,6 +3095,32 @@ void plan_untile(LswGpuFrame& f, UntilePlan& p) {
             printf("[GLUNTILE]   segments %zu/%zu: %zu draws, first key difference at %zu\n", j, j + 1, l0, first_diff);
         }
     }
+    // LSWTCS_GLUNTILEALIGN: a later tile whose non-clear draws equal tile 0's one by one, whatever the number of EDRAM clear quads around
+    // them. map[q] (q = index in tile 0's segment) = the tile's record index of the draw that repeats tile 0's draw q, or -1. Tile 0's
+    // clear quads with no counterpart stay as they are (tile 0 draws them in its own rows); every clear quad of the later tile must find
+    // a tile-0 clear quad with the same number of world draws before it and the same base key, or the group is refused.
+    auto aligned_tile = [&](const Seg& t0, const Seg& tk, std::vector<int64_t>& map) -> int {
+        std::vector<size_t> n0, nk;
+        for (size_t i = t0.d0; i < t0.d1; ++i) if (!is_clear_quad(f.draws[i])) n0.push_back(i);
+        for (size_t i = tk.d0; i < tk.d1; ++i) if (!is_clear_quad(f.draws[i])) nk.push_back(i);
+        if (n0.size() != nk.size() || n0.size() < 8) return UTR_LENGTH;
+        for (size_t i = 0; i < n0.size(); ++i)
+            if (!key[n0[i]] || key[n0[i]] != key[nk[i]])
+                return !key[n0[i]] || !key[nk[i]] ? UTR_UNCHECKABLE : base[n0[i]] != base[nk[i]] ? UTR_CONTENT : UTR_TILE;
+        map.assign(t0.d1 - t0.d0, -1);
+        for (size_t i = 0; i < n0.size(); ++i) map[n0[i] - t0.d0] = int64_t(nk[i]);
+        std::vector<std::pair<size_t, size_t>> c0;   // (world draws before it, index) of tile 0's clear quads
+        for (size_t i = t0.d0, w = 0; i < t0.d1; ++i) { if (is_clear_quad(f.draws[i])) c0.emplace_back(w, i); else ++w; }
+        std::vector<uint8_t> used(c0.size(), 0);
+        for (size_t i = tk.d0, w = 0; i < tk.d1; ++i) {
+            if (!is_clear_quad(f.draws[i])) { ++w; continue; }
+            bool found = false;
+            for (size_t a = 0; a < c0.size() && !found; ++a)
+                if (!used[a] && c0[a].first == w && base[c0[a].second] == base[i]) { used[a] = 1; map[c0[a].second - t0.d0] = int64_t(i); found = true; }
+            if (!found) return UTR_CONTENT;
+        }
+        return -1;
+    };
     std::vector<std::pair<uint32_t, uint32_t>> moved;   // (tile-0 clear quad, a later tile's clear quad) in tile order
     for (size_t j = 0; j + 1 < segs.size();) {
         const Seg& t0 = segs[j];
@@ -3091,18 +3129,28 @@ void plan_untile(LswGpuFrame& f, UntilePlan& p) {
         if (len < 8 || !bottom_of(t0, b0)) { ++j; continue; }
         size_t m = j + 1;
         std::vector<int32_t> offs;
+        std::vector<std::vector<int64_t>> maps;   // per later tile: empty = same index as in tile 0, else aligned_tile's map
         int why = -1;   // why this group's next tile was refused
         while (m < segs.size()) {
             const Seg& tk = segs[m];
-            if (tk.d1 - tk.d0 != len) { why = UTR_LENGTH; break; }
-            bool same = true;
-            // The per-tile EDRAM clear quads (8192-wide viewport) differ per tile; untiled, the later tiles' ones are
-            // skipped anyway (they would wipe the full render target), so they only have to line up.
-            for (size_t q = 0; q < len && same; ++q) {
-                const bool c0 = is_clear_quad(f.draws[t0.d0 + q]), ck = is_clear_quad(f.draws[tk.d0 + q]);
-                same = (c0 && ck) || (!c0 && !ck && key[t0.d0 + q] && key[t0.d0 + q] == key[tk.d0 + q]);
-                if (!same) why = c0 != ck ? UTR_CONTENT : !key[t0.d0 + q] || !key[tk.d0 + q] ? UTR_UNCHECKABLE :
-                                 base[t0.d0 + q] != base[tk.d0 + q] ? UTR_CONTENT : UTR_TILE;
+            bool same = false;
+            std::vector<int64_t> map;
+            if (tk.d1 - tk.d0 != len) why = UTR_LENGTH;
+            else {
+                same = true;
+                // The per-tile EDRAM clear quads (8192-wide viewport) differ per tile; untiled, the later tiles' ones are
+                // skipped anyway (they would wipe the full render target), so they only have to line up.
+                for (size_t q = 0; q < len && same; ++q) {
+                    const bool c0 = is_clear_quad(f.draws[t0.d0 + q]), ck = is_clear_quad(f.draws[tk.d0 + q]);
+                    same = (c0 && ck) || (!c0 && !ck && key[t0.d0 + q] && key[t0.d0 + q] == key[tk.d0 + q]);
+                    if (!same) why = c0 != ck ? UTR_CONTENT : !key[t0.d0 + q] || !key[tk.d0 + q] ? UTR_UNCHECKABLE :
+                                     base[t0.d0 + q] != base[tk.d0 + q] ? UTR_CONTENT : UTR_TILE;
+                }
+            }
+            if (!same && align) {
+                const int w = aligned_tile(t0, tk, map);
+                if (w < 0) { same = true; why = -1; }
+                else if (why < 0 || why == UTR_LENGTH) why = w;
             }
             float bk;
             if (!same) break;
@@ -3110,8 +3158,10 @@ void plan_untile(LswGpuFrame& f, UntilePlan& p) {
             const int32_t off = int32_t(b0 - bk);
             if (!offs.empty() && off <= offs.back()) { why = UTR_ORDER; break; }
             offs.push_back(off);
+            maps.push_back(std::move(map));
             ++m;
         }
+        auto at = [&](size_t k, size_t q) -> int64_t { const auto& mp = maps[k - j - 1]; return mp.empty() ? int64_t(segs[k].d0 + q) : mp[q]; };
         if (offs.empty()) {
             // A short segment after a long one is the usual end of a chain, not a refused merge.
             if (why >= 0 && why != UTR_LENGTH) ++g_ut_rejects[why];
@@ -3120,7 +3170,8 @@ void plan_untile(LswGpuFrame& f, UntilePlan& p) {
         }
         // Only an accepted merge is a reuse decision; rejected candidates are not faults.
         if(!f.input_signatures.empty())for(size_t k=j+1;k<m;++k)for(size_t q=0;q<len;++q) {
-            const size_t reference=t0.d0+q,record=segs[k].d0+q;
+            if(at(k,q)<0)continue;
+            const size_t reference=t0.d0+q,record=size_t(at(k,q));
             if(!is_clear_quad(f.draws[reference]) && reference<f.input_signatures.size() && record<f.input_signatures.size()) {
                 if(f.input_signatures[reference].status==1 && f.input_signatures[record].status==1)++f.input_check_merges;
                 lsw_gpu_input_note(f.input_mismatch,uint32_t(record),uint32_t(reference),2,
@@ -3137,7 +3188,9 @@ void plan_untile(LswGpuFrame& f, UntilePlan& p) {
             if (is_clear_quad(f.draws[i])) continue;
             int32_t top = INT32_MAX, bot = INT32_MIN, left = INT32_MAX, right = INT32_MIN;
             for (size_t k = j; k < m; ++k) {
-                const LswGpuDrawRec& rk = f.draws[segs[k].d0 + q];
+                const int64_t ri = k == j ? int64_t(t0.d0 + q) : at(k, q);
+                if (ri < 0) continue;
+                const LswGpuDrawRec& rk = f.draws[size_t(ri)];
                 if (rk.scissor[2] == 0 || rk.scissor[3] == 0) continue;
                 const int32_t off = k == j ? 0 : offs[k - j - 1];
                 top = std::min(top, int32_t(rk.scissor[1]) + off);
@@ -3162,7 +3215,8 @@ void plan_untile(LswGpuFrame& f, UntilePlan& p) {
         for (size_t q = 0; q < len; ++q)
             if (is_clear_quad(f.draws[t0.d0 + q]))
                 for (size_t k = j + 1; k < m; ++k) {
-                    const size_t i = segs[k].d0 + q;
+                    if (at(k, q) < 0) continue;
+                    const size_t i = size_t(at(k, q));
                     p.act[i] = UT_SHIFT_CLEAR;
                     p.arg[i] = offs[k - j - 1] * int32_t(wsy);
                     --p.skipped;
@@ -3456,6 +3510,7 @@ void ab_cycle_tick() {
     }
     const auto has =[](char c) { return g_ab_state.find(c) != std::string::npos; };
     g_ut_off_ab = !has('M');
+    g_ut_align_ab = has('u');   // u (29 November 2026): later tiles matched by their world draws when the clear quad counts differ (plan_untile aligned_tile)
     lsw_sched_ab_set(has('A'), has('W'));
     lsw_walk_ab_set(has('Y'), has('D'));
     lsw_walk_core_set(has('K') ? 2 : has('t') ? 3 : 0);   // t (log125): the ring walker on core 3 at 0x2D while the core-3 meter allows (kernel_stubs.cpp)
