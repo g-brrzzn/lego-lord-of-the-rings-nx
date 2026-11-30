@@ -2861,6 +2861,25 @@ static void lotr_pcr_static_tls(uint32_t pcr) {
     static std::atomic<int> n{0};
     if (n++ < 6) { printf("[PCRTLS] pcr=%08X block=%08X raw=%08X data_size=%u raw_size=%u [block+0]=%08X [block+4]=%08X\n", pcr, blk, raw_addr, data_size, raw_size, PPC_LOAD_U32(blk), PPC_LOAD_U32(blk + 4)); fflush(stdout); }
 }
+// LOTR run 224 (evidence: run 223's census and FNCOUNT, plus a static read). XAudio's DestroyVoice (sub_82CC5DF8) returns without destroying anything
+// when sub_82C9D810 finds the current thread id in the engine's list of its own processing threads (engine+172, count +176): XAudio2 refuses
+// DestroyVoice from inside its callbacks. GetCurrentThreadId (sub_82CFE900) reads [[r13+256]+0x14C], the KTHREAD's thread id.
+// Every PCR here was zero-filled, so every guest thread had id 0, the list held 0, and every DestroyVoice looked like a call from XAudio's own thread.
+// Run 223: NuSound destroyed 135 sound objects, 0 XMA contexts were released, the sound heap 0x97BEA684 filled (GAMEOOM), and console gameplay 5 crashed.
+// Each guest thread now gets its own non-zero id, which is also written to ExCreateThread's thread-id output.
+// The D3D device's owner test reads the same id (device+11016, set by sub_82D1EB00, compared in sub_82D0A540/sub_82D125C8/sub_82D18878).
+// LSWTCS_LOTR_THREADIDS=0: every id stays 0, as before.
+static uint32_t lotr_assign_thread_id(uint32_t pcr) {
+    static const bool on = [] { const char* e = getenv("LSWTCS_LOTR_THREADIDS"); return !(e && e[0] == '0'); }();
+    static std::atomic<uint32_t> next{0};
+    if (!on || !pcr) return 0;
+    uint8_t* base = g_base;  // PPC_STORE_* macros require a local named 'base'
+    const uint32_t id = ++next;   // 1, 2, 3, ... (Xenia numbers its XThreads the same way)
+    PPC_STORE_U32(pcr + 0x200 + 0x14C, id);
+    static std::atomic<int> shown{0};
+    if (shown++ < 24) { printf("[THREADID] pcr=%08X id=%u%c", pcr, id, 10); fflush(stdout); }
+    return id;
+}
 #endif
 extern "C" uint32_t ppc_alloc_main_thread_pcr() {
     uint8_t* base = g_base;  // PPC_STORE_* macros require a local named 'base'
@@ -2869,6 +2888,7 @@ extern "C" uint32_t ppc_alloc_main_thread_pcr() {
         lsw_guest::fill(lsw_host(pcr), 0, 0x1000);
 #ifdef LSW_GAME_LOTR
         lotr_pcr_static_tls(pcr);
+        lotr_assign_thread_id(pcr);
 #endif
         PPC_STORE_U8(pcr + 268, 0);              // cpu_id = 0
         PPC_STORE_U32(pcr + 256, pcr + 0x200);  // PCR+256 → KPRCB at PCR+0x200
@@ -4461,6 +4481,8 @@ PPC_FUNC(__imp__ExCreateThread) {
             lsw_guest::fill(lsw_host(pcr), 0, 0x1000);
 #ifdef LSW_GAME_LOTR
             lotr_pcr_static_tls(pcr);
+            {   const uint32_t tid = lotr_assign_thread_id(pcr), tid_out = ctx.r5.u32;
+                if (tid && tid_out && kout_ok(tid_out)) PPC_STORE_U32(tid_out, tid); }
 #endif
             uint8_t cpu_id;
             { std::lock_guard<std::mutex> lk(g_thread_mutex); cpu_id = g_next_cpu_id++; if (g_next_cpu_id > 5) g_next_cpu_id = 1; }
@@ -9981,6 +10003,9 @@ PPC_FUNC(__imp__XAudioRegisterRenderDriverClient) {
     uint32_t pcr = g_phys_alloc(0x1000);
     if (pcr) {
         lsw_guest::fill(lsw_host(pcr), 0, 0x1000);
+#ifdef LSW_GAME_LOTR
+        lotr_assign_thread_id(pcr);   // XAudio's render-driver client thread: its own id (see lotr_assign_thread_id)
+#endif
         PPC_STORE_U8(pcr + 268, 0);
         PPC_STORE_U32(pcr + 256, pcr + 0x200);
         PPC_STORE_U32(pcr + 0x200 + 88, (uint32_t)(lswtcs_now_ms() * 10000ULL));

@@ -764,3 +764,42 @@ Every run and decision, in order. Append; never shorten (the full history is par
 - `[FNCOUNT]` over the XMA playback library (`tools/gen_fn_counts.py` now takes several ranges: 82480000-82640000 and 82CA8000-82CAE000): its release path `sub_82CAC4D0` is never called; the playback destroy `sub_82CA9C90` runs only late.
 - `[LOTRXMAPB]` hooks (guest `ctx.lr`, which the generated code sets before every call, also indirect ones; the native frame chain is not usable, the generated code keeps no frame pointer): playback create from 82C9EDB0, inside `sub_82C9EC60` (XAudio's source-voice creation); every destroy is from 82C9EE24 in the same function, on the same object with no playback (+512 = 0): the cleanup of a creation that failed for lack of memory. **In normal play the game never destroys an XMA voice.**
 - Reading: the voices never look finished to XAudio, so NuSound keeps creating new ones until the heap is full. The XMA contexts themselves mostly look finished (`[XMACTX]`: disabled, both input buffers invalid; 55 with output read = write, 28 with output valid and read = write + 1). Next: what XAudio's voice code reads to decide a voice has ended (XMA context fields), against Xenia's XMA semantics.
+
+## Runs 217-223 (30 November 2026, emulator, builds 173-179, `lotr-audio.env` + AUTOSTART=2): XMA-end hypotheses ruled out; what fills the sound heap
+- Every run that reached the level (217, 218, 219, 221, 223) still had `[GAMEOOM]` on the sound heap, with XMA contexts created 136-137, released **0**. Runs 220 and 222 hit their 200 s timeout before the level (no OOM yet, 18 contexts).
+- **Build 173 / run 217, the starved-input branch (`LSWTCS_LOTR_XMASTARVE`):** Xenia's NFS stall-detector branch (write offset = read offset, valid cleared when the decoder starves) skipped, on the guess that the library read "valid = 0" as a full ring forever. No change: 136 created, 0 released.
+- **Run 218, `[XMATRACE]` (`LSWTCS_XMATRACE=<id>`, context 100):** after its last packet the context sits at input invalid, output valid 0, write = read = 4, kicked every frame and never read again.
+- **Builds 175-179, `[XMAEND]` (in the same switch):** once the game stops reading a context with no input for 2 `Work()` calls, the ring is declared empty (write = read, valid = 1). It fired (100+ contexts per run) and changed nothing: still 0 released. Both XMA changes were guesses with no measured effect; default **off** from build 180 (`LSWTCS_LOTR_XMASTARVE=1` on).
+- **Runs 220-223, `[LOTRVOICE]` (XAudio source-voice creation `sub_82C9EC60`, guest caller 8254F558 in NuSound's `sub_8254F3B0`; callback interface vtable 8207726C: OnStreamEnd `sub_82559300`, OnBufferEnd `sub_8255A810`) and `[VOICETRACE]` (run 221, `sub_8254F988` = SamplesPlayed of one sound object, rising steadily).**
+- **Run 223 (build 179), `[XMEMCENSUS]` (`LSWTCS_XMEMCENSUS=0` off):** live blocks of `XMemAlloc` (`sub_82572680`) / `XMemFree` (`sub_82572AB0`) by allocator id and guest caller, every 15 s.
+  - The sound heap is not a slow leak. It sits at ~960 KB live (500 blocks) for ~80 s, then jumps to 2,093 KB live (1,023 blocks) in ~30 s while the level starts, and runs out (first `[GAMEOOM]` there).
+  - Growth: id 151 from 82C9C8D4 (XAudio's pooled small-object allocator `sub_82C9D058`, chunk arrays from `sub_82C9C8B0`) 125 -> 316 blocks (665 -> 1,375 KB); id 151 from 82CA9700 (XMA playback output buffers, `sub_82CAA060` makes a new 264-byte holder plus a page-rounded buffer when no free one is big enough) 4 -> 17 blocks (128 -> 544 KB).
+  - In the same ~30 s NuSound created voices #11 to #128 (`[LOTRVOICE]`), each with its XMA playback (82C9EDB0).
+- **Correction of runs 209-216's reading, from run 223's `[FNCOUNT]`:**
+  - NuSound **does** destroy its sound objects: 164 voice creations (`sub_8254F3B0`), 135 destructor calls (`sub_8255D448`, which calls the voice's `DestroyVoice`, vtable +72), 116 OnStreamEnd, 162 OnBufferEnd.
+  - XAudio never released any of them: 0 XMA contexts released, and the XMA playback teardown (`sub_82CA9C90`, internal vtable +80) ran only from the failed-creation cleanup.
+- **Static read of `DestroyVoice` (XMA2 voice vtable 821F81A0 +72 = `sub_82CAB7D0` -> `sub_82CC5DF8`):** it returns without destroying anything when `sub_82C9D810` answers 1, or when the voice's +156 word is set.
+  - `sub_82C9D810` looks for `GetCurrentThreadId()` (`sub_82CFE900`: `[[r13+256]+0x14C]`, the KTHREAD's thread id) in the engine's list of its own processing threads (engine+172, count +176). This is XAudio2's "not from a callback" rule.
+  - The runtime zero-fills every PCR (main thread, `ExCreateThread`, the XAudio render-driver client thread) and never writes a thread id. So every guest thread has id 0, the list holds 0, and every `DestroyVoice` looks like a call from XAudio's own thread: the voice, its XMA context and its buffers are never freed.
+  - The same id is read by D3D's device-owner test (device+11016, set in `sub_82D1EB00`, compared in `sub_82D0A540` / `sub_82D125C8` / `sub_82D18878`) and by the C runtime's per-thread data (`sub_82C8B990`).
+- Runs 217-223 archived under `private/runs/run217` ... `run223` with their ELF (builds 173-179).
+
+## Build 180, run 224 (30 November 2026, emulator, `lotr-audio.env` + AUTOSTART=2): a thread id per guest thread; the sound heap no longer fills
+- **Build 180 (`kernel_stubs.cpp` `lotr_assign_thread_id`, `LSWTCS_LOTR_THREADIDS=0` off):** each new PCR gets a non-zero thread id at KTHREAD+0x14C (`[[r13+256]+0x14C]`): 1, 2, 3, ... in creation order, as Xenia numbers its XThreads. This covers the main thread, `ExCreateThread` threads (the id is also written to its thread-id output, r5) and the XAudio render-driver client thread. `[THREADID]` prints the first 24.
+- `[XATHREAD]` (hook on `sub_82C9D810`): first call `lr=82CC5E48 tid=1 engine=9FA77FD0 list(1): 11 -> 0`. The main thread (1) calls `DestroyVoice`, XAudio's list holds only its own thread (11), and the voice is destroyed. All 12 printed calls look the same.
+- **Run 224 (build 180; run 223 = build 179 for comparison, one run each):**
+  - `[GAMEOOM]` 0 (run 223: 20, the first at the level's start).
+  - XMA contexts 208 created, **192 released** (run 223: 137 / 0); the playback teardown (`sub_82CA9C90`) now runs from `DestroyVoice` (lr 82CC5F18).
+  - NuSound: 217 voice creations, 203 sound-object destructors, 192 OnStreamEnd.
+  - `[XMEMCENSUS]`: the sound heap's live total peaks at 1,039 KB / 629 blocks (run 223: 2,093 KB, full). Pool chunks from 82C9C8D4 peak at 178 (316); XMA output buffers from 82CA9700 at 3 (17).
+  - The level was reached (3,400-3,500 draws per frame for the last ~60 s) and ran to the 280 s timeout. No crash. Level 1900+ band 14.2 frames/s (run 223: 14.4).
+  - Audio: 24,378 buffers, peak 0.76 (run 223: 31,880, peak 0.12); A/V holds 10 (8,232 ms; run 223: 8, 2,417 ms).
+  - The level came ~60 s later than in run 223: the 1300+ draw band lasted 39 s (27 s), and a shader hold of 8 s fell in the 30-60 s window. One run each: not attributable yet.
+- Not yet checked: a run longer than ~60 s in the level (gameplay 5 crashed at 233 s, about 50 s into the level), and the console. The D3D device-owner test now sees different ids on different threads; no hang or missing frames so far.
+- **Run 225 (control: build 180 with `LSWTCS_LOTR_THREADIDS=0`):**
+  - `[XATHREAD]` `tid=0 ... list(1): 0 -> 1`: every `DestroyVoice` returns early.
+  - XMA contexts 64 created, **0 released**.
+  - The sound heap was already at 1,398 KB live and growing (212 pool chunks from 82C9C8D4, 9 output buffers) when the 280 s timeout came.
+  - This run reached the level later still: 2,415-2,515 draws in the last 60 s, so no `[GAMEOOM]` yet. The time to reach the level varies by ±60 s between emulator runs (runs 223 / 224 / 225), so run 224's late level was not the fix.
+- Runs 224-225 archived under `private/runs/run224`, `run225` with the ELF (build 180), NTFS LZX.
+- **Console test "gameplay 6" staged** (build 180, handheld, same profile and script, no A/B; the tester plays at least 6 minutes in the level). Question: no `[GAMEOOM]` and no crash over a long level session; also frame time against gameplay 4. Package: NRO `01a6116b`, env `6aef63b1`, ELF `private/console/keep/lotr-build180-m0.elf`.

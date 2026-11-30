@@ -13,6 +13,8 @@
 
 #include "xenia/apu/xma_context_new.h"
 #include <cstdlib>
+#include <atomic>
+#include <cstdio>
 #include "xenia/apu/xma_helpers.h"
 
 #include "xenia/base/logging.h"
@@ -115,6 +117,15 @@ RingBuffer XmaContextNew::PrepareOutputRingBuffer(XMA_CONTEXT_DATA* data) {
   return output_rb;
 }
 
+// LOTR (this repository's copy): see the starved-input branch and the [XMAEND] block in Work(). A hypothesis from runs 217-222 that
+// changed nothing measurable (XMA contexts still never released, the sound heap still filled); the leak's cause turned out to be
+// elsewhere (all guest threads had thread id 0, so XAudio's DestroyVoice always returned early: run 224). OFF by default;
+// LSWTCS_LOTR_XMASTARVE=1 turns both on.
+static bool lotr_keep_output_when_starved() {
+  static const bool on = [] { const char* e = std::getenv("LSWTCS_LOTR_XMASTARVE"); return e && e[0] == '1'; }();
+  return on;
+}
+
 bool XmaContextNew::Work() {
   if (!is_enabled() || !is_allocated()) {
     return false;
@@ -127,6 +138,45 @@ bool XmaContextNew::Work() {
   auto context_ptr = memory()->TranslateVirtual(guest_ptr());
   XMA_CONTEXT_DATA data(context_ptr);
   const XMA_CONTEXT_DATA initial_data = data;
+  {   // DIAG (LOTR, 30 Nov 2026, LSWTCS_XMATRACE=<context id>): the context's fields at each Work(), to follow one voice to its end.
+    static const int trace_id = [] { const char* e = std::getenv("LSWTCS_XMATRACE"); return e ? std::atoi(e) : -1; }();
+    static int shown = 0;
+    if (int(id()) == trace_id && shown < 400) {
+      ++shown;
+      std::printf("[XMATRACE] ctx %u work: in0v=%u in1v=%u pk0=%u pk1=%u inoff=%u outv=%u outblk=%u outw=%u outr=%u loop=%u err=%u remsub=%u%c", id(),
+                  data.input_buffer_0_valid, data.input_buffer_1_valid, data.input_buffer_0_packet_count, data.input_buffer_1_packet_count,
+                  data.input_buffer_read_offset, data.output_buffer_valid, data.output_buffer_block_count, data.output_buffer_write_offset,
+                  data.output_buffer_read_offset, data.loop_count, data.error_status, current_frame_remaining_subframes_, 10);
+      std::fflush(stdout);
+    }
+  }
+  if (lotr_keep_output_when_starved() && !data.IsAnyInputBufferValid()) {
+    // [XMAEND] Run 218 ([XMATRACE] ctx 100): after the last packet the decoder fills the ring (write reaches read, valid = 0 = "full"),
+    // and the game, its input done, kicks the context every frame but never reads again, so the voice never ends (the library counts
+    // valid = 0 as a full ring and valid = 1 with write != read as data left). Once the game has stopped reading (read offset unchanged
+    // over two Work() calls with no input), the ring is declared empty (write = read, valid = 1); the game takes what it wanted first.
+    static uint8_t last_read[512], idle_works[512];
+    static std::atomic<uint64_t> ended{0};
+    const uint32_t i = id() & 511;
+    const bool data_left = !data.output_buffer_valid || data.output_buffer_write_offset != data.output_buffer_read_offset;
+    if (data_left && data.output_buffer_read_offset == last_read[i]) {
+      if (++idle_works[i] >= 2) {
+        idle_works[i] = 0;
+        XMA_CONTEXT_DATA fresh(context_ptr);
+        fresh.output_buffer_write_offset = fresh.output_buffer_read_offset;
+        fresh.output_buffer_valid = 1;
+        fresh.Store(context_ptr);
+        const uint64_t n = ++ended;
+        if (n <= 8 || (n % 100) == 0) { std::printf("[XMAEND] ctx %u: input done, game stopped reading at %u: ring declared empty (%llu so far)%c", id(),
+                                                    fresh.output_buffer_read_offset, (unsigned long long)n, 10); std::fflush(stdout); }
+        last_read[i] = uint8_t(fresh.output_buffer_read_offset);
+        return true;
+      }
+    } else {
+      idle_works[i] = 0;
+    }
+    last_read[i] = uint8_t(data.output_buffer_read_offset);
+  }
   // Both packets can be consumed/swapped during Work(), including raw header
   // reads which are not memcpy. Context data is a host copy at this point.
   lsw_guest::ReadScope input0_access(memory()->TranslatePhysical(data.input_buffer_0_ptr),
@@ -221,6 +271,13 @@ bool XmaContextNew::Work() {
     data.output_buffer_write_offset =
         output_rb.write_offset() / kOutputBytesPerBlock;
 
+  } else if (lotr_keep_output_when_starved()) {
+    // (the end of a drained voice: see the [XMAEND] block at the start of Work())
+    // LOTR (30 Nov 2026, runs 209-216, console gameplay 5's crash): the XDK XMA playback library counts output_buffer_valid = 0 as a
+    // FULL ring (sub_82CABC00: available = block count, the hardware's "decoder filled it" state). The NFS stall-detector branch below
+    // made every finished voice look like a full buffer forever (cleared again after each read), so XAudio never saw a voice end,
+    // NuSound kept creating voices (136 XMA contexts, 0 released) and the sound heap ran out. Starved on input, the decoder now leaves
+    // the output alone: the game drains it to read == write and the voice ends. LSWTCS_LOTR_XMASTARVE=0: the NFS branch (as before).
   } else {
     // NFS: Carbon and NFS: MW use write_offset as a stall detector
     // make sure that they are equal if we're starved on input.

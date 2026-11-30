@@ -782,3 +782,98 @@ PPC_FUNC(sub_82CA9C90) {
     }
     __imp__sub_82CA9C90(ctx, base);
 }
+// 30 Nov 2026: XAudio's source-voice creation (sub_82C9EC60, reached through a pointer): its guest caller (NuSound) and arguments.
+extern "C" PPC_FUNC(__imp__sub_82C9EC60);
+PPC_FUNC(sub_82C9EC60) {
+    static std::atomic<uint32_t> n{0}; const uint32_t k = ++n;
+    if (k <= 16 || (k % 32) == 0) { printf("[LOTRVOICE] create #%u r3=%08X r4=%08X r5=%08X r6=%08X r7=%08X guest lr=%08X%c", k, ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, (uint32_t)ctx.lr, 10); fflush(stdout); }
+    if (k <= 4) {   // the callback interface NuSound passes (r8 = sound object + 352): its vtable's first 10 methods
+        const uint32_t cb = ctx.r8.u32, vt = cb ? PPC_LOAD_U32(cb) : 0;
+        printf("[LOTRVOICE]   callback %08X vtable %08X:", cb, vt);
+        for (int m = 0; m < 10 && vt; ++m) printf(" %08X", PPC_LOAD_U32(vt + m * 4));
+        printf("%c", 10); fflush(stdout);
+    }
+    __imp__sub_82C9EC60(ctx, base);
+}
+// 30 Nov 2026: NuSound's per-sound query of the voice's SamplesPlayed (sub_8254F988: voice->GetState, returns the 64-bit SamplesPlayed).
+// One sound object (the first seen after LSWTCS_VOICETRACE calls) is followed: its value each call, and the caller (to read the comparison).
+extern "C" PPC_FUNC(__imp__sub_8254F988);
+PPC_FUNC(sub_8254F988) {
+    static const uint32_t skip = [] { const char* e = getenv("LSWTCS_VOICETRACE"); return e ? uint32_t(atoi(e)) : 0u; }();
+    static std::atomic<uint32_t> n{0}; static uint32_t obj = 0; static int shown = 0;
+    const uint32_t k = ++n, me = ctx.r3.u32, lr = (uint32_t)ctx.lr;
+    __imp__sub_8254F988(ctx, base);
+    if (skip && k >= skip && !obj) obj = me;
+    if (obj && me == obj && shown < 300) { ++shown; printf("[VOICETRACE] obj %08X samples played %llu (call %u, lr %08X)%c", me, (unsigned long long)ctx.r3.u64, k, lr, 10); fflush(stdout); }
+}
+
+// 30 Nov 2026 [XMEMCENSUS] (LSWTCS_XMEMCENSUS=0 off): the sound heap 0x97BEA684 fills in every run. XMemAlloc (sub_82572680: r3 size,
+// r4 attributes, allocator id in bits 16-23) and XMemFree (sub_82572AB0: r3 pointer, r4 attributes): the blocks still allocated, by
+// allocator id and guest caller, every 15 s (the 12 largest by live bytes).
+#include <map>
+#include <mutex>
+#include <unordered_map>
+struct LotrXmemRec { uint32_t size, key; };
+static std::mutex g_xmem_mx;
+static std::unordered_map<uint32_t, LotrXmemRec> g_xmem_live;
+static std::map<uint32_t, std::pair<uint64_t, uint64_t>> g_xmem_bykey;   // key = id << 24 ^ caller: live blocks, live bytes
+static uint64_t g_xmem_allocs = 0, g_xmem_frees = 0, g_xmem_unknown_frees = 0;
+static bool xmem_census_on() { static const bool on = [] { const char* e = getenv("LSWTCS_XMEMCENSUS"); return !(e && e[0] == '0'); }(); return on; }
+static void xmem_census_report() {
+    static auto last = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    if (now - last < std::chrono::seconds(15)) return;
+    last = now;
+    std::vector<std::pair<uint64_t, uint32_t>> v;
+    uint64_t tot = 0;
+    for (auto& kv : g_xmem_bykey) { v.push_back({kv.second.second, kv.first}); tot += kv.second.second; }
+    std::sort(v.rbegin(), v.rend());
+    printf("[XMEMCENSUS] live %zu blocks, %llu KB (allocs %llu, frees %llu, frees of unseen blocks %llu); largest by id/caller:",
+           g_xmem_live.size(), (unsigned long long)(tot >> 10), (unsigned long long)g_xmem_allocs, (unsigned long long)g_xmem_frees, (unsigned long long)g_xmem_unknown_frees);
+    for (size_t i = 0; i < v.size() && i < 12; ++i) {
+        const auto& e = g_xmem_bykey[v[i].second];
+        printf(" id%u@%08X:%llux/%lluKB", v[i].second >> 24, 0x82000000u | (v[i].second & 0xFFFFFFu), (unsigned long long)e.first, (unsigned long long)(e.second >> 10));
+    }
+    printf("%c", 10); fflush(stdout);
+}
+extern "C" PPC_FUNC(__imp__sub_82572680);
+PPC_FUNC(sub_82572680) {
+    const uint32_t size = ctx.r3.u32, attr = ctx.r4.u32, lr = (uint32_t)ctx.lr;
+    __imp__sub_82572680(ctx, base);
+    if (!xmem_census_on() || !ctx.r3.u32) return;
+    const uint32_t key = (((attr >> 16) & 0xFF) << 24) | (lr & 0xFFFFFFu);
+    std::lock_guard<std::mutex> lk(g_xmem_mx);
+    ++g_xmem_allocs;
+    g_xmem_live[ctx.r3.u32] = {size, key};
+    auto& e = g_xmem_bykey[key]; ++e.first; e.second += size;
+    xmem_census_report();
+}
+extern "C" PPC_FUNC(__imp__sub_82572AB0);
+PPC_FUNC(sub_82572AB0) {
+    const uint32_t ptr = ctx.r3.u32;
+    __imp__sub_82572AB0(ctx, base);
+    if (!xmem_census_on() || !ptr) return;
+    std::lock_guard<std::mutex> lk(g_xmem_mx);
+    ++g_xmem_frees;
+    auto it = g_xmem_live.find(ptr);
+    if (it == g_xmem_live.end()) { ++g_xmem_unknown_frees; return; }
+    auto& e = g_xmem_bykey[it->second.key]; --e.first; e.second -= it->second.size;
+    g_xmem_live.erase(it);
+}
+
+// 30 Nov 2026 [XATHREAD] (run 224): XAudio's "is this one of my processing threads?" test (sub_82C9D810: GetCurrentThreadId in the engine's id list
+// at engine+172, count +176). DestroyVoice (sub_82CC5DF8) does nothing when it answers 1. The first 12 calls and a count every 500, by answer.
+extern "C" PPC_FUNC(__imp__sub_82C9D810);
+PPC_FUNC(sub_82C9D810) {
+    const uint32_t eng = ctx.r3.u32, lr = (uint32_t)ctx.lr;
+    const uint32_t kt = PPC_LOAD_U32(ctx.r13.u32 + 256), tid = kt ? PPC_LOAD_U32(kt + 0x14C) : 0xFFFFFFFFu;
+    __imp__sub_82C9D810(ctx, base);
+    static std::atomic<uint32_t> n{0}, yes{0};
+    const uint32_t k = ++n; if (ctx.r3.u32) ++yes;
+    if (k <= 12) {
+        const uint32_t cnt = PPC_LOAD_U32(eng + 176), lst = PPC_LOAD_U32(eng + 172);
+        printf("[XATHREAD] #%u lr=%08X tid=%u engine=%08X list(%u):", k, lr, tid, eng, cnt);
+        for (uint32_t i = 0; i < cnt && i < 8 && lst; ++i) printf(" %u", PPC_LOAD_U32(lst + i * 4));
+        printf(" -> %u%c", ctx.r3.u32, 10); fflush(stdout);
+    } else if (k % 500 == 0) { printf("[XATHREAD] %u calls, %u answered 'XAudio thread'%c", k, yes.load(), 10); fflush(stdout); }
+}
