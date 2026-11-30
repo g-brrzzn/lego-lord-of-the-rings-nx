@@ -37,6 +37,7 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 - Census before cause: `[VFBOUNDS]` (indices x stride vs fetch size, one frame in 300) turned "garbled scene" into a number (99 % of draws over) and then into a test for each fix (0-2 %).
 - For an emulated GPU side effect, keep a ring of what it wrote (address range, frame) and ask the census whether a bad buffer came from it.
 - When a picture is wrong in a chain of passes, print the numbers each pass hands on (formats, biases, a few pixel values) instead of reading pictures: two console rounds went to guessing from pictures, one emulator run with `[POSTDBG]` settled it.
+- For callers through function pointers in generated code, print the hook's `ctx.lr`: the generated code sets it before every call (indirect ones too); the native frame chain is useless (no frame pointer).
 - Before porting a TCS mechanism, check how TCS turns it on (profiles), not only the code: LOTR ran without TCS's measured settings for its whole life.
 - Stage console tests with `tools/stage_console.py` (hashes, kept ELF, test request) and a Portuguese `LEIA-ME.md`.
 
@@ -59,7 +60,8 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 
 ## Open problems
 0. **Level performance (console, handheld):** gameplay 4: 131 ms per frame (7.6 frames/s) with the default state, CPU-bound (GPU ~57 ms); the walk's page hashing is the largest single item (57 % of the walk thread). Earlier: GPU 396 ms per frame (gameplay 1), 242-283 ms (gameplay 2, build 148, aligned merge on but rarely formed; build 149 adds gaps, not yet on the console). Stretched triangles from the dropped copies probably cost fill too (build 161, not measured); shadow passes 2.2 M vertices (122 ms); ~100 ns per vertex in the G-buffer pass.
-0b. **Level picture (console):** geometry fixed by the GPU copies on the CPU (item 9, gameplay 3). Colour: k_16_16_16_16 targets -32...32 (build 162) and the resolve copy's exponent bias (build 165, item 10): the HDR scene was 2,048 times too dark. Seen right in the emulator's 320 columns (run 208); not yet on the console.
+0c. **Sound heap exhausted: XAudio voices never end (runs 209-216, gameplay 5 crash).** 136 XMA contexts created, 0 released; the sound heap 0x97BEA684 reaches 0 free in every run; allocations then return 0 and the game crashes at times in sound code (gameplay 5, 233 s). The game destroys a voice only on a failed creation. Next: what XAudio reads to decide a voice ended.
+0b. **Level picture (console):** visible since build 165 (gameplay 5); a grey band between sky and ground and blur at times remain. geometry fixed by the GPU copies on the CPU (item 9, gameplay 3). Colour: k_16_16_16_16 targets -32...32 (build 162) and the resolve copy's exponent bias (build 165, item 10): the HDR scene was 2,048 times too dark. Seen right in the emulator's 320 columns (run 208); not yet on the console.
 1. **Black picture from ~144 s (console and emulator): the level's geometry is not drawn.** Console 7b had four `[GLDUMPAT]` rounds.
    - Rounds 1-2 (replays ~840 and ~1560, the intro cutscene) had pictures. Each frame had 1,158 MRT (nrt=3) draws and 1,910 plain draws, and draw #1000 had 200-326 k lit px. The composite chain therefore works.
    - From replay 2400 to the end (6840) every frame is the same: 1001-1005 draws, 109 plain, 18-22 MRT. Loading had finished: the resource queue was empty from frame ~2760.

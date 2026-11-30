@@ -4,6 +4,9 @@
 
 extern "C" PPC_FUNC(__imp__sub_82432C90);
 extern "C" PPC_FUNC(__imp__sub_82CFB8B0);
+extern "C" PPC_FUNC(__imp__sub_8242CE98);   // heap largest free fragment (r3 heap), as the OOM report calls it
+extern "C" PPC_FUNC(__imp__sub_8242CF40);   // heap free bytes
+static bool g_lotr_oom_heap = false;   // the sound heap has run out once: [LOTRHEAP] queries it from then on
 
 // sub_82432C90: the game allocator's out-of-memory report (r3 heap, r4 requested bytes, r5 "From" name). It formats
 // "** Out of memory **\nRequested = %s\nLargest Fragment = %s\nFree Bytes = %s\nFrom: %s" (0x82043068) into a local
@@ -15,6 +18,16 @@ PPC_FUNC(sub_82432C90) {
         char nm[64] = "?";
         if (lotr_gp(name)) { int i = 0; for (; i < 63; ++i) { const char c = (char)PPC_LOAD_U8(name + i); if (!c) break; nm[i] = c; } nm[i] = 0; }
         printf("[GAMEOOM] heap 0x%08X requested %u bytes from \"%s\" lr 0x%08X\n", ctx.r3.u32, ctx.r4.u32, nm, (uint32_t)ctx.lr);
+        {   // 30 Nov 2026: the heap's state as the game's own report computes it (largest fragment, free bytes), and the XMA contexts held.
+            PPCContext c1 = ctx; __imp__sub_8242CE98(c1, base); PPCContext c2 = ctx; __imp__sub_8242CF40(c2, base);
+            printf("[GAMEOOM]   largest fragment %u bytes, free %u bytes; XMA contexts created %llu released %llu%c", c1.r3.u32, c2.r3.u32,
+                   (unsigned long long)lotr_xma_creates(), (unsigned long long)lotr_xma_releases(), 10);
+            if (ctx.r3.u32 == 0x97BEA684u) g_lotr_oom_heap = true;
+            uint32_t fr = ctx.r1.u32;   // guest return chain (saved LR at [back chain - 8], as [XGTILEBAD])
+            printf("[GAMEOOM]   chain:");
+            for (int i = 0; i < 8 && fr > 0x10000; ++i) { const uint32_t nx = PPC_LOAD_U32(fr); if (nx <= fr || nx - fr > 0x100000) break; printf(" %08X", PPC_LOAD_U32(nx - 8)); fr = nx; }
+            printf("%c", 10);
+        }
         fflush(stdout);
     }
     __imp__sub_82432C90(ctx, base);
@@ -126,6 +139,11 @@ PPC_FUNC(sub_8277D1D8) {
         { PPCContext c1 = ctx; c1.r3.u32 = 0x82F31740u; __imp__sub_8242CE98(c1, base); const uint32_t largest = c1.r3.u32;
           PPCContext c2 = ctx; c2.r3.u32 = 0x82F31740u; __imp__sub_8242CF40(c2, base); const uint32_t freeb = c2.r3.u32;
           printf("[LOTRHEAP] frame #%d game heap 82F31740: largest fragment %u KB, free %u KB%c", k, largest >> 10, freeb >> 10, 10); }
+        // 30 Nov 2026: the sound heap 0x97BEA684 that runs out in every run ([GAMEOOM] before console gameplay 5's crash), asked the same way.
+        if (g_lotr_oom_heap) { PPCContext c1 = ctx; c1.r3.u32 = 0x97BEA684u; __imp__sub_8242CE98(c1, base); const uint32_t largest = c1.r3.u32;
+          PPCContext c2 = ctx; c2.r3.u32 = 0x97BEA684u; __imp__sub_8242CF40(c2, base); const uint32_t freeb = c2.r3.u32;
+          printf("[LOTRHEAP] frame #%d sound heap 97BEA684: largest fragment %u KB, free %u KB | XMA contexts created %llu released %llu%c", k, largest >> 10, freeb >> 10,
+                 (unsigned long long)lotr_xma_creates(), (unsigned long long)lotr_xma_releases(), 10); }
         fflush(stdout);
     }
     __imp__sub_8277D1D8(ctx, base);
@@ -731,4 +749,36 @@ PPC_FUNC(sub_82D089E8) {
             printf("%s%c", b, 10); fflush(stdout);
         }
     }
+}
+
+// 30 Nov 2026 (console gameplay 5 crash after the sound heap 0x97BEA684 filled: 136 XMA contexts created, 0 released). The XDK XMA
+// playback library's create (sub_82CAA378) and destroy (sub_82CA9C90) are reached through pointers, and the generated code keeps no LR
+// on the guest stack, so who calls them is read from the native frame chain (offsets from __start__, for addr2line on the kept ELF).
+extern "C" char __start__;
+static void lotr_native_chain(const char* tag, uint32_t n, uint32_t r3) {
+    const uint64_t b = (uint64_t)&__start__;
+    uint64_t fp = (uint64_t)__builtin_frame_address(0);
+    char line[400]; int k = snprintf(line, sizeof line, "[LOTRXMAPB] %s #%u r3=%08X native chain:", tag, n, r3);
+    for (int d = 0; d < 14 && fp && !(fp & 7) && k < 360; ++d) {
+        const uint64_t next = ((uint64_t*)fp)[0], ret = ((uint64_t*)fp)[1];
+        k += snprintf(line + k, sizeof line - k, " +0x%llX", (unsigned long long)(ret - b));
+        if (next <= fp || next - fp > 0x100000) break;
+        fp = next;
+    }
+    puts(line); fflush(stdout);
+}
+extern "C" PPC_FUNC(__imp__sub_82CAA378);
+PPC_FUNC(sub_82CAA378) {
+    static std::atomic<uint32_t> n{0}; const uint32_t k = ++n;
+    if (k <= 12 || (k % 32) == 0) printf("[LOTRXMAPB] playback create #%u r3=%08X guest lr=%08X%c", k, ctx.r3.u32, (uint32_t)ctx.lr, 10);
+    __imp__sub_82CAA378(ctx, base);
+}
+extern "C" PPC_FUNC(__imp__sub_82CA9C90);
+PPC_FUNC(sub_82CA9C90) {
+    static std::atomic<uint32_t> n{0}; const uint32_t k = ++n;
+    if (k <= 12 || (k % 32) == 0) {
+        printf("[LOTRXMAPB] destroy #%u obj=%08X playback[+512]=%08X%c", k, ctx.r3.u32, PPC_LOAD_U32(ctx.r3.u32 + 512), 10);
+        printf("[LOTRXMAPB] destroy #%u guest lr=%08X%c", k, (uint32_t)ctx.lr, 10);
+    }
+    __imp__sub_82CA9C90(ctx, base);
 }

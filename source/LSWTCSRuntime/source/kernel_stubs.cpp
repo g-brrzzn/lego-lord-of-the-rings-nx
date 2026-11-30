@@ -10045,11 +10045,19 @@ static int xma_on() {
 // Called from the game's XMA init (sub_827DBCD8, ppc_recomp.492.cpp) right before it reads the
 // ContextArrayAddress register and caches it (used to compute every context's hardware index).
 extern "C" void lswtcs_xma_boot() { xma_on(); }
+static std::atomic<uint64_t> g_xma_creates{0}, g_xma_releases{0};
+static uint64_t lotr_xma_creates() { return g_xma_creates.load(std::memory_order_relaxed); }
+static uint64_t lotr_xma_releases() { return g_xma_releases.load(std::memory_order_relaxed); }
 PPC_FUNC(__imp__XMACreateContext) {
     PPC_FUNC_PROLOGUE();
     static int n = 0;
     uint32_t out = ctx.r3.u32, c = xma_on() ? lswtcs_xma_alloc() : 0;
     if (++n <= 16) dbg_ram("[XMA] XMACreateContext #%d out=0x%08X -> ctx 0x%08X lr=0x%08X\n", n, out, c, (uint32_t)ctx.lr);
+    // 30 Nov 2026 [XMAALLOC] (console gameplay 5 crashed after the sound heap 0x97BEA684 ran out; allocated XMA contexts grow 18 -> 136 in
+    // the level): creates and releases with their callers, the first 48 of each and then every 64th.
+    g_xma_creates.fetch_add(1, std::memory_order_relaxed);
+    if (n <= 48 || (n % 64) == 0) { printf("[XMAALLOC] create #%d -> %08X lr=%08X | creates %llu releases %llu%c", n, c, (uint32_t)ctx.lr,
+                                           (unsigned long long)g_xma_creates.load(), (unsigned long long)g_xma_releases.load(), 10); fflush(stdout); }
     if (!xma_on()) { ctx.r3.u32 = 0; return; }
     if (out) PPC_STORE_U32(out, c);
     ctx.r3.u32 = c ? 0 : 0xC0000017u;   // X_STATUS_NO_MEMORY
@@ -10058,6 +10066,9 @@ PPC_FUNC(__imp__XMAReleaseContext) {
     PPC_FUNC_PROLOGUE();
     static int n = 0;
     if (++n <= 16) dbg_ram("[XMA] XMAReleaseContext #%d ctx=0x%08X lr=0x%08X\n", n, ctx.r3.u32, (uint32_t)ctx.lr);
+    g_xma_releases.fetch_add(1, std::memory_order_relaxed);
+    if (n <= 48 || (n % 64) == 0) { printf("[XMAALLOC] release #%d %08X lr=%08X | creates %llu releases %llu%c", n, ctx.r3.u32, (uint32_t)ctx.lr,
+                                           (unsigned long long)g_xma_creates.load(), (unsigned long long)g_xma_releases.load(), 10); fflush(stdout); }
     if (xma_on()) lswtcs_xma_release(ctx.r3.u32);
     ctx.r3.u32 = 0;
 }
