@@ -27,6 +27,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -2224,6 +2225,53 @@ GLuint get_sampler(const uint32_t* fetch6, const LswGpuSamplerBinding& b) {
 bool g_capture_frame = false;
 #include "gl_rt.inc"
 
+// DIAG [POSTDBG] (LOTR, 30 Nov 2026; LSWTCS_POSTDBG=0 off): console gameplay 4's level picture went from saturated blobs (build 161) to
+// nearly black (build 162, k_16_16_16_16 render targets divided by 32), and the emulator cannot show the level. On capture frames, every
+// resolve prints the source render target's format and exponent bias (RB_COLOR_INFO bits 20-25), the copy's destination format and
+// exponent bias (RB_COPY_DEST_INFO bits 16-21), and the float values of 5 pixels of the source before the copy and of the destination
+// after it, so the scale each step of the game's post-processing chain works in can be read off the numbers.
+bool postdbg_on() { static const bool on = [] { const char* e = getenv("LSWTCS_POSTDBG"); return !(e && e[0] == '0'); }(); return on; }
+void postdbg_read(const HostTex& t, int x, int y, float out[4]) {
+    out[0] = out[1] = out[2] = out[3] = -999.0f;
+    if (!t.tex || t.fmt == kDxgiD32S8 || x < 0 || y < 0 || uint32_t(x) >= t.w || uint32_t(y) >= t.h) return;
+    GLint prev_read = 0, prev_draw = 0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prev_read);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prev_draw);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, single_fbo(t));
+    // Run 206: single reads came back one call late (each returned the previous read's pixel; Mesa's glthread). Finish, read twice,
+    // keep the second.
+    glFinish();
+    glReadPixels(x, y, 1, 1, GL_RGBA, GL_FLOAT, out);
+    glFinish();
+    glReadPixels(x, y, 1, 1, GL_RGBA, GL_FLOAT, out);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(prev_read));
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, GLuint(prev_draw));
+    ++g_gl_epoch;   // single_fbo may have bound a new framebuffer: the draw loop's state cache starts over
+}
+void postdbg_resolve(const LswGpuFrame& f, const LswGpuDrawRec& r, uint32_t rec_i, bool after) {
+    if (!postdbg_on() || r.rs_src >= 4) return;
+    uint32_t info = 0;
+    for (const LswGpuResolveRegisters& rr : f.resolve_registers) if (rr.record == rec_i) { info = rr.info; break; }
+    const int32_t x0 = r.rs_rect[0], y0 = r.rs_rect[1], x1 = r.rs_rect[2], y1 = r.rs_rect[3];
+    const int px[5] = {(x0 + x1) / 2, x0 + (x1 - x0) / 4, x0 + 3 * (x1 - x0) / 4, (x0 + x1) / 2, (x0 + x1) / 2};
+    const int py[5] = {(y0 + y1) / 2, (y0 + y1) / 2, (y0 + y1) / 2, y0 + (y1 - y0) / 4, y0 + 3 * (y1 - y0) / 4};
+    char b[700]; int k;
+    if (!after) {
+        Rt* src = rt_color(r.surf_info, r.color_info);
+        const int32_t cbias = int32_t(r.color_info << 6) >> 26, dbias = int32_t(info << 10) >> 26;
+        k = snprintf(b, sizeof b, "[POSTDBG] resolve to %08X: src RT fmt %u (host %u) bias %d -> dest tfmt %u bias %d swap %u | src px:", r.rs_dest,
+                     (r.color_info >> 16) & 0xF, src ? src->t.fmt : 0u, cbias, (info >> 7) & 0x3F, dbias, (info >> 24) & 1);
+        for (int i = 0; i < 5 && src; ++i) { float v[4]; postdbg_read(src->t, px[i], py[i], v); k += snprintf(b + k, sizeof b - k, " (%.4g %.4g %.4g %.4g)", v[0], v[1], v[2], v[3]); }
+    } else {
+        auto it = g_resolved.find(r.rs_dest);
+        if (it == g_resolved.end()) return;
+        const HostTex& t = it->second.t;
+        k = snprintf(b, sizeof b, "[POSTDBG]   dest %08X host fmt %u %ux%u px:", r.rs_dest, t.fmt, t.w, t.h);
+        for (int i = 0; i < 5; ++i) { float v[4]; postdbg_read(t, r.rs_dest_x + px[i] - x0, r.rs_dest_y + py[i] - y0, v); k += snprintf(b + k, sizeof b - k, " (%.4g %.4g %.4g %.4g)", v[0], v[1], v[2], v[3]); }
+    }
+    puts(b);
+}
+
 bool g_resdump_requested = false;   // full capture combo: maybe_resdump dumps at this replay's present
 bool g_hist_dump_requested = false;   // capture combo: the frames before this one go out too (hist_dump)
 bool g_replay_same = false;   // LSWTCS_GLUNTILECHECK: replay the frame just drawn again, without taking a newer one
@@ -3507,7 +3555,13 @@ uint32_t g_ab_changes = 0;
 // fault that shows in one place: the tester stands there and steps through the suspects.
 extern "C" void lsw_gpu_boost_set(bool on);   // hw_monitor.cpp (log92, state v)
 void ab_cycle_tick() {
+    // LOTR (30 Nov 2026, console gameplay 4): without LSWTCS_ABCYCLE the measured state below is applied, as TCS's player profile
+    // does with ABCYCLE=6 and one state (one state = the same settings re-applied every period). LSWTCS_ABCYCLE=0: none of them (as before).
+#ifdef LSW_GAME_LOTR
+    static const uint64_t period_ns = [] { const char* e = getenv("LSWTCS_ABCYCLE"); return uint64_t(e ? atoi(e) : 6) * 1000000000ull; }();
+#else
     static const uint64_t period_ns = [] { const char* e = getenv("LSWTCS_ABCYCLE"); return uint64_t(e ? atoi(e) : 0) * 1000000000ull; }();
+#endif
     static const bool toggles_set = [] { const char* e = getenv("LSWTCS_ABTOGGLE"); return e && *e; }();
     if (!period_ns && !toggles_set) return;
     auto parse = [](const char* e, const char* dflt) {
@@ -3522,7 +3576,14 @@ void ab_cycle_tick() {
     };
     // Two phases in one session: LSWTCS_ABSTATES until the player first comes back to the hub from a level, then LSWTCS_ABSTATES2
     // (if set). Run 21's request: one session instead of two, with a clean first pass before anything that may leave a trace.
+#ifdef LSW_GAME_LOTR
+    // Console gameplay 4 (build 162, handheld, level, 9 visit pairs of 15 s): MPSHBIkwregdqn against M, frame 185 -> 131 ms, frames per
+    // second x1.418 (90 % interval 1.408-1.428). TCS's player state without A X U N (they broke LOTR's audio, emulator run 202) and L
+    // (needs LSWTCS_SPINREAL=1 from boot).
+    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqn");
+#else
     static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MA,M,A");
+#endif
     static const std::vector<std::string> states2 = parse(getenv("LSWTCS_ABSTATES2"), "");
     static int phase_seen = 1;
     static uint64_t next_ns = 0;
@@ -4371,6 +4432,8 @@ PresentSrc replay() {
                        r.rs_rect[0], r.rs_rect[1], r.rs_rect[2], r.rs_rect[3], r.surf_info & 0x3FFF, r.rs_dest, r.rs_dest_pitch,
                        r.rs_dest_height, r.rs_dest_x, r.rs_dest_y, r.rs_dest_fmt, r.rs_clear_color, r.rs_clear_depth);
             ++draw_i;
+            if (g_capture_frame) postdbg_resolve(f, r, uint32_t(rec_i), false);
+            struct PostdbgAfter { const LswGpuFrame& f; const LswGpuDrawRec& r; uint32_t i; ~PostdbgAfter() { if (g_capture_frame) postdbg_resolve(f, r, i, true); } } postdbg_after{f, r, uint32_t(rec_i)};
             if (gpurt && !g_bench_noresolve) {
                 RpScope rp(RP_RESOLVE);
                 const bool copy = dead[rec_i] != 2 && !bench_skips_copy(r);   // bench: "resolve copies off" keeps the clears

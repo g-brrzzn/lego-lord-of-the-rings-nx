@@ -249,6 +249,8 @@ void clear_depth_tex(const HostTex& t, float z, int stencil, const int* rect) {
 // (texture-source blits 1.8 -> 6.5 ms, resolves 2.6 -> 6.3 ms, frame p50 34.2 -> 41.7 ms); removed.
 uint64_t g_blit_count = 0, g_blit_px = 0;
 // swap_rb: exchange red and blue on the way (a resolve with RB_COPY_DEST_INFO.copy_dest_swap).
+// Multiplier of the next blits (do_resolve: the copy's exponent bias); 1 = the plain programs.
+float g_blit_mul = 1.0f;
 void blit(const HostTex& src, const HostTex& dst, int x, int y, int w, int h, int offx, int offy, int mode, int sx, int sy,
           bool swap_rb = false) {
     if (w <= 0 || h <= 0 || !src.tex || !dst.tex) return;
@@ -259,16 +261,17 @@ void blit(const HostTex& src, const HostTex& dst, int x, int y, int w, int h, in
     g_blit_px += uint64_t(w) * uint64_t(h);
     // One program per mode and swap, chosen here rather than per pixel: these copies are 11.8 Mpx per heavy frame (run 8), about a
     // quarter of the GPU's time in run 2, and branching on a uniform in each pixel adds to the cost of the one texel fetch.
-    struct BlitProgram { GLuint prog = 0; GLint u_off = -1, u_scale = -1; };
-    static BlitProgram programs[4][2];
+    struct BlitProgram { GLuint prog = 0; GLint u_off = -1, u_scale = -1, u_mul = -1; };
+    static BlitProgram programs[4][2][2];
     const int program_mode = std::clamp(mode, 0, 3);
-    BlitProgram& bp = programs[program_mode][swap_rb ? 1 : 0];
+    const bool scaled = g_blit_mul != 1.0f;
+    BlitProgram& bp = programs[program_mode][swap_rb ? 1 : 0][scaled ? 1 : 0];
     if (!bp.prog) {
         static const char* const kVs =
             "#version 430\nvoid main() { vec2 t = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);\n"
             "  gl_Position = vec4(t * 2.0 - 1.0, 0.0, 1.0); }\n";
         static const char* const kHead =
-            "#version 430\nlayout(binding = 0) uniform sampler2DArray src;\nuniform ivec2 off;\nuniform ivec2 scale;\n"
+            "#version 430\nlayout(binding = 0) uniform sampler2DArray src;\nuniform ivec2 off;\nuniform ivec2 scale;\nuniform float mul;\n"
             "layout(location = 0) out vec4 o;\n"
             "vec4 ld(ivec2 p) { return texelFetch(src, ivec3(p, 0), 0); }\n"
             "void main() { ivec2 s = ivec2(gl_FragCoord.xy) + off;\n";
@@ -278,7 +281,7 @@ void blit(const HostTex& src, const HostTex& dst, int x, int y, int w, int h, in
             "  ivec2 b = ivec2(s.x, s.y * 2); o = 0.5 * (ld(b) + ld(b + ivec2(0, 1)));\n",
             "  o = ld(s * scale);\n",
         };
-        const std::string fs = std::string(kHead) + kBody[program_mode] + (swap_rb ? "  o = o.bgra;\n" : "") + "}\n";
+        const std::string fs = std::string(kHead) + kBody[program_mode] + (swap_rb ? "  o = o.bgra;\n" : "") + (scaled ? "  o *= mul;\n" : "") + "}\n";
         const char* const fs_text = fs.c_str();
         GLuint v = glCreateShader(GL_VERTEX_SHADER), f = glCreateShader(GL_FRAGMENT_SHADER);
         glShaderSource(v, 1, &kVs, nullptr); glCompileShader(v);
@@ -289,12 +292,13 @@ void blit(const HostTex& src, const HostTex& dst, int x, int y, int w, int h, in
         if (!ok) { char log[512] = {}; glGetProgramInfoLog(bp.prog, sizeof log, nullptr, log); printf("[GLRT] blit link failed: %s\n", log); fflush(stdout); }
         bp.u_off = glGetUniformLocation(bp.prog, "off");
         bp.u_scale = glGetUniformLocation(bp.prog, "scale");
+        bp.u_mul = glGetUniformLocation(bp.prog, "mul");
     }
     ++g_blit_count;
     ++g_gl_epoch;
     {   // Run 107 (A/B, LSWTCS_BLITFB=1): plain framebuffer blit for the 1:1 copy, to tell a bad blit shader/binding from a bad source
         static const bool fbblit = env_on("LSWTCS_BLITFB", false);
-        if (fbblit && program_mode == 0 && !swap_rb) {
+        if (fbblit && program_mode == 0 && !swap_rb && !scaled) {
             glDisable(GL_SCISSOR_TEST);
             glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
             glBindFramebuffer(GL_READ_FRAMEBUFFER, single_fbo(src));
@@ -308,6 +312,7 @@ void blit(const HostTex& src, const HostTex& dst, int x, int y, int w, int h, in
     glUseProgram(bp.prog);
     glUniform2i(bp.u_off, offx, offy);
     if (bp.u_scale >= 0) glUniform2i(bp.u_scale, sx, sy);
+    if (bp.u_mul >= 0) glUniform1f(bp.u_mul, g_blit_mul);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D_ARRAY, src.tex);
     glBindSampler(0, 0);
@@ -587,9 +592,32 @@ void do_resolve(const LswGpuDrawRec& r, bool copy = true, bool clears = true) {
                         fflush(stdout);
                     }
                 }
+                // 30 Nov 2026 (LOTR console gameplay 4, emulator run 207 [POSTDBG]): a colour resolve scales by 2^RB_COPY_DEST_INFO exponent
+                // bias (bits 16-21; Xenia resolve.xesli dest_exp_bias_factor). The level's HDR scene (7e3 target, its own bias +2) is copied
+                // with +11 into k_16_16_16_16 and read back as integers times 2^-13 (2 + 11 - 13 = 0); without the copy's bias the scene
+                // reached the composite 2048 times too dark (black picture). An RGBA16/RG16 SNORM host target holds the Xenos value / 32
+                // (gl_bridge.cc, LSWTCS_GLRGBA16RANGE), so its copies take the 32 back first (the bloom chain's -5 then cancels it).
+                // LSWTCS_GLCOPYBIAS=0: plain copies (as before).
+                static const bool copy_bias_on = [] { const char* e = getenv("LSWTCS_GLCOPYBIAS"); return !(e && e[0] == '0'); }();
+                static const bool rgba16_range_on = [] { const char* e = getenv("LSWTCS_GLRGBA16RANGE"); return !(e && e[0] == '0'); }();
+                float copy_mul = 1.0f;
+                if (copy_bias_on && !depth_src) {
+                    copy_mul = std::ldexp(1.0f, int32_t(r.rs_dest_info << 10) >> 26);
+                    if (rgba16_range_on && (src->t.fmt == kDxgiRGBA16Snorm || src->t.fmt == kDxgiRG16Snorm)) copy_mul *= 32.0f;
+                }
+                g_blit_mul = copy_mul;
                 if (composite) blit(src->t, *composite, r.rs_dest_x, r.rs_dest_y + int(row), w, h, x0 - r.rs_dest_x, y0 - (r.rs_dest_y + int(row)), mode, int32_t(sx), int32_t(sy));
-                else if (hand) resolve_hand_over(*src, *dst, r.rs_dest, dh);
+                else if (hand && copy_mul == 1.0f) resolve_hand_over(*src, *dst, r.rs_dest, dh);
                 else blit(src->t, dst->t, r.rs_dest_x, r.rs_dest_y, w, h, x0 - r.rs_dest_x, y0 - r.rs_dest_y, mode, int32_t(sx), int32_t(sy));
+                g_blit_mul = 1.0f;
+                {   // DIAG: the scaled copies, once per (bias, source format) pair
+                    static std::set<uint64_t> seen;
+                    if (copy_mul != 1.0f && seen.size() < 32 && seen.insert((uint64_t(r.rs_dest_info >> 16 & 0x3F) << 32) | src->t.fmt).second) {
+                        printf("[GLCOPYBIAS] resolve to %08X: copy bias %d, source host format %u, multiplier %g (tfmt %u, number format %u)%c", r.rs_dest,
+                               int32_t(r.rs_dest_info << 10) >> 26, src->t.fmt, copy_mul, r.rs_dest_fmt, (r.rs_dest_info >> 13) & 7, 10);
+                        fflush(stdout);
+                    }
+                }
                 if (g_capture_frame && r.rs_dest_pitch == 1280 && w == 1280 && h == 720) {   // Run 105: the copy just made, read back
                     std::vector<uint8_t> px(size_t(1280) * 720 * 4);
                     glFinish(); glBindFramebuffer(GL_READ_FRAMEBUFFER, single_fbo(dst->t)); glPixelStorei(GL_PACK_ALIGNMENT, 1);

@@ -5968,6 +5968,7 @@ static void gpu_record_resolve() {
     r.rs_dest = g_xe_regs[0x2319] & 0x1FFFFFFFu;
     r.rs_dest_pitch = dpitch & 0x3FFF; r.rs_dest_height = (dpitch >> 16) & 0x3FFF;
     r.rs_dest_fmt = (dinfo >> 7) & 0x3F;
+    r.rs_dest_info = dinfo;
     // copy_dest_swap (bit 24): red/blue exchanged on colour resolves (depth: one component, never swapped; Xenia
     // draw_util GetResolveInfo). Ignored until 2026-10-10, when the repaired texture-format switch sub_8231B770 made the
     // game ask for real A8R8G8B8 resolve targets (with swap) instead of a garbage format: everything resolved turned blue.

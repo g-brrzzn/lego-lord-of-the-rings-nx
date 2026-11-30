@@ -31,6 +31,7 @@ struct LswGpuDrawRec {
   uint32_t rs_src, rs_sample, rs_copy_cmd;
   int32_t rs_rect[4];
   uint32_t rs_dest, rs_dest_pitch, rs_dest_height, rs_dest_fmt;
+  uint32_t rs_dest_info;   // 30 Nov 2026: RB_COPY_DEST_INFO as written (exponent bias bits 16-21, number format 13-15) for the GL resolve
   int32_t rs_dest_x, rs_dest_y;
   uint32_t rs_clear_color, rs_clear_depth, rs_color_clear, rs_color_clear_lo, rs_depth_clear;
   // Shaders (bridge-owned DXBC) and cache keys.
