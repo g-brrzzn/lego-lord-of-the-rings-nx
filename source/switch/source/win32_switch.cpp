@@ -27,6 +27,7 @@
 std::atomic<uint32_t> g_frame_marks{0};   // tester marks, written to frames.log by gl_backend.cpp
 std::atomic<uint32_t> g_capture_request{0};   // capture combos: 1 light, 2 full; taken by gl_backend.cpp
 std::atomic<uint32_t> g_ab_toggle_request{0};   // A/B toggle combo (L + R + left stick), taken by gl_backend.cpp (LSWTCS_ABTOGGLE)
+extern std::atomic<uint32_t> g_last_frame_draws;   // gl_backend.cpp (30 Nov 2026): the input script's waitdraws
 std::atomic<bool> g_frame_light{false};   // set by gl_backend.cpp: the frames are light (title, menus, loading); pad layout "auto"
 
 namespace {
@@ -782,7 +783,11 @@ void script_init() {
     const char* e = getenv("LSWTCS_INPUTSCRIPT");
     if (!e || !*e || !strcmp(e, "0")) return;
     std::string path = e;
+#ifdef LSW_GAME_LOTR
+    if (path.find(':') == std::string::npos && path[0] != '/') path = "sdmc:/lotr/tests/" + path;   // LOTR: the card folder (tools/emu_run.py copies scripts there)
+#else
     if (path.find(':') == std::string::npos && path[0] != '/') path = "sdmc:/lswtcs/tests/" + path;
+#endif
     std::string text;
     if (FILE* f = fopen(path.c_str(), "rb")) {
         char buf[4096];
@@ -841,6 +846,7 @@ void script_poll(XiState& st) {
     w.level = level;
     w.loads = lsw_load_episodes_done();
     w.frame = lsw_guest_frames();
+    w.draws = g_last_frame_draws.load(std::memory_order_relaxed);
     LswPadOut pad{};
     pad.buttons = st.buttons; pad.lt = st.lt; pad.rt = st.rt; pad.lx = st.lx; pad.ly = st.ly; pad.rx = st.rx; pad.ry = st.ry;
     LswScriptActions act;

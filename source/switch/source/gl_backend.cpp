@@ -51,6 +51,7 @@ extern std::atomic<uint32_t> g_frame_marks;   // win32_switch.cpp: tester marks 
 extern std::atomic<uint32_t> g_capture_request;   // win32_switch.cpp: capture combos, 1 light, 2 full
 extern std::atomic<uint32_t> g_ab_toggle_request;   // win32_switch.cpp: A/B toggle combo (L + R + left stick)
 extern std::atomic<bool> g_frame_light;   // win32_switch.cpp: pad layout "auto" reads it (light or frozen frames: a menu)
+std::atomic<uint32_t> g_last_frame_draws{0};   // 30 Nov 2026 (LOTR): draws of the frame being replayed, for the input script's waitdraws
 extern "C" void lsw_load_light_edge(uint32_t replay);   // kernel_stubs.cpp: a light stretch began, the load mode moves on
 extern "C" void lsw_boot_mark(const char* what);   // main.cpp: [BOOT] milliseconds since the process started (log67)
 extern "C" void lsw_replay_textures_read(uint64_t serial);   // kernel_stubs.cpp (log85): queued GPU interrupts wait for this
@@ -3887,6 +3888,7 @@ PresentSrc replay() {
     g_snap_keep.clear();          // log88: the previous replay's texture copies
     g_replay_serial = f.serial;
     ++g_replays;
+    g_last_frame_draws.store(uint32_t(f.draws.size()), std::memory_order_relaxed);   // 30 Nov 2026: the input script's waitdraws
     level_watch();
     // log119: the kept nvc0 translations reach the card every 300 replays (Mesa writes them through a 256 KB buffer, and a
     // session closed from the HOME menu never flushes it), on the background file thread.
@@ -4452,10 +4454,11 @@ PresentSrc replay() {
             }
         }
         {   // Run 159 (LOTR, diagnostic, LSWTCS_CAMPROBE=1): c0-c7 of the first MRT draw of one replay every 150, to see whether the camera moves
-            static const bool probe = env_on("LSWTCS_CAMPROBE", false);
+            static const bool probe = [] { const char* e = getenv("LSWTCS_CAMPROBE"); return e && atol(e) >= 1; }();
+            static const uint64_t probe_every = [] { const char* e = getenv("LSWTCS_CAMPROBE"); const long v = e ? atol(e) : 0; return v >= 2 ? uint64_t(v) : uint64_t(150); }();   // 30 Nov: =N probes every N replays
             static uint64_t next_probe = 0;
             if (probe && dt.nrt >= 3 && g_replays >= next_probe && r.cb_vsf_size >= 128 && size_t(r.cb_vsf_off) + 128 <= f.arena.size()) {
-                next_probe = g_replays + 150;
+                next_probe = g_replays + probe_every;
                 float cv[32]; memcpy(cv, f.arena.data() + r.cb_vsf_off, 128);
                 printf("[CAMPROBE] replay %llu draws=%zu vs=%016llX |", (unsigned long long)g_replays, f.draws.size(), (unsigned long long)vs->key);
                 for (int c = 0; c < 8; ++c) printf(" c%d=(%g,%g,%g,%g)", c, cv[c * 4], cv[c * 4 + 1], cv[c * 4 + 2], cv[c * 4 + 3]);

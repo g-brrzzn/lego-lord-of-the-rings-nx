@@ -8,6 +8,8 @@
 //   waitlevel TEXT [TIMEOUT_S]       until the level path contains TEXT (case-insensitive), e.g. "Map", "Gungan_B"
 //   waitplay MS [TIMEOUT_S]          until the frames have been play frames (not light) for MS in a row
 //   waitlight MS [TIMEOUT_S]         until the frames have been light (title, menus, loading) for MS in a row
+//   waitdraws N MS TIMEOUT_S [BUTTONS ...]  (LOTR, 30 Nov 2026) until the frames have had N draws or more for MS in a row (level play draws
+//                                    3,000+, menus ~800); meanwhile presses the BUTTONS in turn, one every 2 s (none: just waits)
 //   waitloads N [TIMEOUT_S]          until N load episodes ([LOADEP], counted from boot) have ended; an episode ends 2 s
 //                                    after its last file call. Runs 112-117 always had 2 by the title screen
 //   press BUTTONS [MS]               hold for MS (default 150), then let go for as long; each at least 2 polls
@@ -45,6 +47,7 @@ struct LswScriptWorld {
     const char* level = "";    // native_crt.cpp's level path, "" before the first level
     uint64_t loads = 0;        // load episodes ended since boot (kernel_stubs.cpp's [LOADEP])
     uint64_t frame = 0;        // guest frames (VdSwap calls) since boot
+    uint32_t draws = 0;        // LOTR: draws of the last presented frame (gl_backend.cpp)
 };
 
 // What a poll asks of the runtime besides the pad.
@@ -68,7 +71,7 @@ public:
     size_t steps() const { return steps_.size(); }
 
     enum class Op { Wait, WaitLevel, WaitPlay, WaitLight, WaitLoads, Press, Hold, Stick, Repeat, End, Mark, Capture, CaptureFull, Log, Done,
-                    FrameSet, WaitFrame, Pad, Speed };
+                    FrameSet, WaitFrame, Pad, Speed, WaitDraws };
     struct Step {
         Op op;
         int line = 0;
@@ -78,6 +81,7 @@ public:
         int16_t x = 0, y = 0;
         int count = 0, match = -1;   // repeat: count, index of its end; end: index of its repeat
         std::string text;
+        std::vector<uint16_t> cycle;   // waitdraws: buttons pressed in turn while waiting
     };
 
 private:
@@ -98,4 +102,5 @@ private:
     std::vector<int> repeat_left_;   // per open repeat, innermost last
     uint64_t frame_base_ = 0;        // frameset
     LswPadOut held_;                 // sticks persist; buttons only during press/hold
+    size_t cycle_i_ = 0; uint64_t t_cycle_ = 0;   // waitdraws
 };

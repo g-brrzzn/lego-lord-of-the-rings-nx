@@ -1,0 +1,65 @@
+# LOTR gameplay probe 1 (30 November 2026): skip the two cutscenes, then drive player 1 in the Prologue level.
+# Run 178: fixed frame numbers left the game on an 834-draw screen (it wanted Start); now waitdraws presses Start/A/Y in turn
+# (as AUTOSTART=2 did in run 177) until the frames draw like the level.
+log start
+waitframe 400 300
+log to the level: Start, A, Y in turn until the frames draw 3000+ for 8 s (level play; menus ~800, cutscenes vary)
+waitdraws 3000 8000 600 START A Y
+log in the level (draws 3000+ for 8 s)
+waitdraws 3000 3000 30
+log play: idle 5 s
+mark
+capturefull
+wait 5000
+log play: stick forward 6 s
+stick L 0 1
+wait 3000
+capturefull
+wait 3000
+stick L 0 0
+mark
+wait 2000
+log play: stick right 6 s
+stick L 1 0
+wait 6000
+stick L 0 0
+mark
+wait 2000
+log play: jump x3
+repeat 3
+press A 300
+wait 1200
+end
+log play: attack x5
+capturefull
+repeat 5
+press X 200
+wait 600
+end
+mark
+log play: stick back 6 s
+stick L 0 -1
+wait 6000
+stick L 0 0
+log play: stick left 6 s
+stick L -1 0
+wait 6000
+stick L 0 0
+mark
+log play: camera stick right 4 s
+stick R 1 0
+wait 4000
+stick R 0 0
+log play: walk forward while attacking 10 s
+stick L 0 1
+repeat 10
+press X 200
+wait 800
+end
+stick L 0 0
+mark
+log play: idle 5 s
+capturefull
+wait 5000
+log script done: the pad is the player's again
+done

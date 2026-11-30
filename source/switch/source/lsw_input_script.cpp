@@ -65,7 +65,7 @@ const char* op_name(LswInputScript::Op op) {
     using O = LswInputScript::Op;
     switch (op) {
     case O::Wait: return "wait"; case O::WaitLevel: return "waitlevel"; case O::WaitPlay: return "waitplay";
-    case O::WaitLight: return "waitlight"; case O::WaitLoads: return "waitloads"; case O::Press: return "press"; case O::Hold: return "hold"; case O::Stick: return "stick";
+    case O::WaitLight: return "waitlight"; case O::WaitDraws: return "waitdraws"; case O::WaitLoads: return "waitloads"; case O::Press: return "press"; case O::Hold: return "hold"; case O::Stick: return "stick";
     case O::Repeat: return "repeat"; case O::End: return "end"; case O::Mark: return "mark"; case O::Capture: return "capture";
     case O::CaptureFull: return "capturefull"; case O::Log: return "log"; case O::Done: return "done";
     case O::FrameSet: return "frameset"; case O::WaitFrame: return "waitframe"; case O::Pad: return "pad";
@@ -116,6 +116,13 @@ bool LswInputScript::load(const std::string& text) {
         } else if (cmd == "WAITPLAY" || cmd == "WAITLIGHT") {
             st.op = cmd == "WAITPLAY" ? Op::WaitPlay : Op::WaitLight;
             if (w.size() < 2 || !parse_u64(w[1], &st.ms) || !arg_timeout(2)) return err(upper(w[0]) + " MS [TIMEOUT_S]");
+        } else if (cmd == "WAITDRAWS") {
+            st.op = Op::WaitDraws;
+            uint64_t n = 0, s = 0;
+            if (w.size() < 4 || !parse_u64(w[1], &n) || !parse_u64(w[2], &st.ms) || !parse_u64(w[3], &s) || s == 0)
+                return err("waitdraws N MS TIMEOUT_S [BUTTONS ...]");
+            st.count = int(n); st.timeout_ms = s * 1000;
+            for (size_t i = 4; i < w.size(); ++i) { Step b; if (!parse_buttons(w[i], &b)) return err("waitdraws: bad buttons " + w[i]); st.cycle.push_back(b.buttons); }
         } else if (cmd == "WAITLOADS") {
             st.op = Op::WaitLoads;
             if (w.size() < 2 || !parse_u64(w[1], &st.ms) || !arg_timeout(2)) return err("waitloads N [TIMEOUT_S]");
@@ -250,6 +257,28 @@ void LswInputScript::poll(const LswScriptWorld& w, LswPadOut* pad, LswScriptActi
             }
             wait = true;
             break;
+        case Op::WaitDraws: {
+            if (w.draws >= uint32_t(st.count)) {
+                if (!cond_seen_) { cond_seen_ = true; t_cond_ = w.now_ms; }
+                if (w.now_ms - t_cond_ >= st.ms) { held_.buttons = 0; break; }
+            } else {
+                cond_seen_ = false;
+            }
+            if (w.now_ms - t_step_ >= st.timeout_ms) {
+                held_.buttons = 0;
+                fail(w, "line " + std::to_string(st.line) + ": frames under " + std::to_string(st.count) + " draws (last " + std::to_string(w.draws) + ")", log);
+                return;
+            }
+            if (!st.cycle.empty()) {   // press the next button for 200 ms every 2 s
+                if (t_cycle_ < t_step_) { t_cycle_ = w.now_ms; cycle_i_ = 0; }
+                const uint64_t ph = w.now_ms - t_cycle_;
+                if (ph >= 2000) { t_cycle_ = w.now_ms; cycle_i_ = (cycle_i_ + 1) % st.cycle.size();
+                    if (log) log->push_back("[SCRIPT] waitdraws: draws " + std::to_string(w.draws) + ", pressing the next button"); }
+                held_.buttons = (w.now_ms - t_cycle_) < 200 ? st.cycle[cycle_i_] : 0;
+            }
+            wait = true;
+            break;
+        }
         case Op::WaitPlay:
         case Op::WaitLight: {
             const bool want_light = st.op == Op::WaitLight;
