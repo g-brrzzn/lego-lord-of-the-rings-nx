@@ -1402,12 +1402,19 @@ struct EpiKeyHash {
     }
 };
 uint64_t mix64(uint64_t x) { x ^= x >> 30; x *= 0xBF58476D1CE4E5B9ull; x ^= x >> 27; x *= 0x94D049BB133111EBull; return x ^ (x >> 31); }
-const LswGlShader* epilogue_ps(const LswGlShader* ps, uint32_t flags, uint32_t a2m, uint32_t bias_one = 0, uint64_t dbits = 0) {
+// A/B state a (console gameplay 6, the grey band between sky and ground): with e, a draw whose colour target 0 is k_2_10_10_10_FLOAT
+// (7e3, RB_COLOR_INFO format 3) gets its output clamped as the 360 stores it: RGB to 0...31.875 (7e3 has no sign, its largest value is
+// 31.875) and alpha to 0...1 rounded to 2 bits. Our host target is RGBA16F, which keeps negative, larger and in-between values. The level's
+// HDR scene is such a target (exponent bias +2: x4 before the store), and the composite (pixel shader 1B9B267C) blends the sharp scene
+// with a blurred copy by that alpha.
+bool g_clamp7e3_ab = false;
+uint64_t g_clamp7e3_draws = 0;
+const LswGlShader* epilogue_ps(const LswGlShader* ps, uint32_t flags, uint32_t a2m, uint32_t bias_one = 0, uint64_t dbits = 0, uint32_t rt7e3 = 0) {
     static const char* const kFunc = "bitfieldExtract(xe_uniform_system_constants.flags, int(11u), int(3u))";
     static const char* const kA2m = "if (xe_uniform_system_constants.alpha_to_mask != 0u)";
     static const char* const kMask = "gl_SampleMask[0] = -1;";
     static const char* const kGamma[2] = {"if ((xe_uniform_system_constants.flags & 16384u) != 0u)", "if ((xe_uniform_system_constants.flags & 32768u) != 0u)"};
-    const uint32_t combo = ((flags >> 11) & 7) | (a2m ? 8u : 0u) | (((flags >> 14) & 3) << 4) | ((bias_one & 15) << 6);
+    const uint32_t combo = ((flags >> 11) & 7) | (a2m ? 8u : 0u) | (((flags >> 14) & 3) << 4) | ((bias_one & 15) << 6) | ((rt7e3 & 1) << 10);
     static std::unordered_map<EpiKey, std::unique_ptr<LswGlShader>, EpiKeyHash> variants;
     const EpiKey key{ps, combo, dbits};
     auto it = variants.find(key);
@@ -1430,6 +1437,10 @@ const LswGlShader* epilogue_ps(const LswGlShader* ps, uint32_t flags, uint32_t a
         if ((dbits >> k) & 1) changed += replace_all(slot + "w", "1.0");
         if ((dbits >> (32 + k)) & 1) changed += replace_all(slot + "z", "0.0");
     }
+    if (rt7e3 & 1)   // state a
+        changed += replace_all("xe_out_fragment_data_0 = xe_var_fragment_data_0;",
+                               "xe_out_fragment_data_0 = vec4(clamp(xe_var_fragment_data_0.xyz, vec3(0.0), vec3(31.875)), "
+                               "round(clamp(xe_var_fragment_data_0.w, 0.0, 1.0) * 3.0) / 3.0);");
     if (changed) {
         v = std::make_unique<LswGlShader>(*ps);
         v->gl = 0;
@@ -1439,8 +1450,8 @@ const LswGlShader* epilogue_ps(const LswGlShader* ps, uint32_t flags, uint32_t a
     return (variants[key] = std::move(v)).get();
 }
 GLuint program_epilogue(const LswGlShader* vs, const LswGlShader* ps, const LswGlShader* gs, GLuint prog, uint32_t flags, uint32_t a2m,
-                        uint32_t bias_one, uint64_t dbits) {
-    const LswGlShader* e = epilogue_ps(ps, flags, a2m, bias_one, dbits);
+                        uint32_t bias_one, uint64_t dbits, uint32_t rt7e3 = 0) {
+    const LswGlShader* e = epilogue_ps(ps, flags, a2m, bias_one, dbits, rt7e3);
     if (!e) return prog;
     const size_t waits = g_frame_wait.size();
     const uint32_t pending = g_prog_pending_draws;
@@ -2262,6 +2273,38 @@ void postdbg_resolve(const LswGpuFrame& f, const LswGpuDrawRec& r, uint32_t rec_
         k = snprintf(b, sizeof b, "[POSTDBG] resolve to %08X: src RT fmt %u (host %u) bias %d -> dest tfmt %u bias %d swap %u | src px:", r.rs_dest,
                      (r.color_info >> 16) & 0xF, src ? src->t.fmt : 0u, cbias, (info >> 7) & 0x3F, dbias, (info >> 24) & 1);
         for (int i = 0; i < 5 && src; ++i) { float v[4]; postdbg_read(src->t, px[i], py[i], v); k += snprintf(b + k, sizeof b - k, " (%.4g %.4g %.4g %.4g)", v[0], v[1], v[2], v[3]); }
+        // [POSTALPHA] (console gameplay 6: the grey band between sky and ground). The level's composite (pixel shader 1B9B267C) blends the
+        // sharp scene with a blurred copy by the HDR scene's ALPHA. On the 360 that target is k_2_10_10_10_FLOAT (format 3): 2-bit UNORM alpha,
+        // clamped to 0...1 after the target's exponent bias (+2, x4). Our host target is RGBA16F, which neither clamps nor quantizes.
+        // For a float source: alpha histogram and the mean alpha in 9 horizontal bands, read every 8th row (one row of floats at a time).
+        const uint32_t sfmt = (r.color_info >> 16) & 0xF;
+        if (src && src->t.tex && (sfmt == 3 || sfmt == 6 || sfmt == 7) && x1 > x0 && y1 > y0) {
+            const int w = x1 - x0;
+            std::vector<float> row(size_t(w) * 4);
+            uint32_t hist[9] = {}; double band_sum[9] = {}; uint32_t band_n[9] = {};
+            GLint prev_read = 0; glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prev_read);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, single_fbo(src->t));
+            glPixelStorei(GL_PACK_ALIGNMENT, 4);
+            glFinish();
+            for (int y = y0; y < y1; y += 8) {
+                // As postdbg_read: under Mesa's glthread a read can return the previous read's data (run 206); read each row twice.
+                glReadPixels(x0, y, w, 1, GL_RGBA, GL_FLOAT, row.data());
+                glFinish();
+                glReadPixels(x0, y, w, 1, GL_RGBA, GL_FLOAT, row.data());
+                const int bnd = std::min(8, (y - y0) * 9 / (y1 - y0));
+                for (int x = 0; x < w; ++x) {
+                    const float a = row[size_t(x) * 4 + 3];
+                    const int h = !(a >= 0.0f) ? 0 : a < 0.01f ? 1 : a < 1.0f / 3 ? 2 : a < 2.0f / 3 ? 3 : a < 0.999f ? 4 : a <= 1.001f ? 5 : a <= 2.0f ? 6 : a <= 4.0f ? 7 : 8;
+                    ++hist[h]; band_sum[bnd] += a; ++band_n[bnd];
+                }
+            }
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(prev_read));
+            ++g_gl_epoch;
+            char ab[600]; int ak = snprintf(ab, sizeof ab, "[POSTALPHA] resolve to %08X src fmt %u %dx%d: alpha <0 %u, <0.01 %u, <1/3 %u, <2/3 %u, <1 %u, =1 %u, <=2 %u, <=4 %u, >4 %u | mean by band (top to bottom):",
+                                            r.rs_dest, sfmt, w, y1 - y0, hist[0], hist[1], hist[2], hist[3], hist[4], hist[5], hist[6], hist[7], hist[8]);
+            for (int i = 0; i < 9; ++i) ak += snprintf(ab + ak, sizeof ab - ak, " %.3f", band_n[i] ? band_sum[i] / band_n[i] : -1.0);
+            puts(ab);
+        }
     } else {
         auto it = g_resolved.find(r.rs_dest);
         if (it == g_resolved.end()) return;
@@ -3666,6 +3709,11 @@ void ab_cycle_tick() {
                    (unsigned long long)(g_quad_as_tris - l_qt), (unsigned long long)(g_quad_kept_shm - l_qs), (unsigned long long)(g_quad_kept_compiling - l_qc));
             l_qd = g_quad_draws; l_qt = g_quad_as_tris; l_qs = g_quad_kept_shm; l_qc = g_quad_kept_compiling;
         }
+        {
+            static uint64_t l_c7;
+            if (g_clamp7e3_draws != l_c7) printf("[CLAMP7E3] state %s: draws to 7e3 targets clamped %llu%c", g_ab_state.c_str(), (unsigned long long)(g_clamp7e3_draws - l_c7), 10);
+            l_c7 = g_clamp7e3_draws;
+        }
         static uint64_t l_slot[8];
         char ub[160]; int uk = snprintf(ub, sizeof ub, "[GLUBO] state %s, binding changes by block:", g_ab_state.c_str());
         for (int i = 0; i < 8; ++i) { uk += snprintf(ub + uk, sizeof ub - uk, " %llu", (unsigned long long)(g_ubo_slot[i] - l_slot[i])); l_slot[i] = g_ubo_slot[i]; }
@@ -3707,6 +3755,7 @@ void ab_cycle_tick() {
     g_early_z = has('F');   // F: early depth tests where the alpha test cannot discard, or depth and stencil are not written (program_early)
     g_early_force_ab = false;   // z is out after run 55: the tester saw transparency broken nearly everywhere (alpha references are about 0.5)
     g_epi_ab = has('e');   // e: pixel shader epilogues specialised for the draw (epilogue_ps); exact
+    g_clamp7e3_ab = has('a');   // a (console gameplay 6): with e, 7e3 colour targets clamped and their alpha rounded to 2 bits as on the 360
     g_epi_ext = has('g');   // g: with e, also depth-writing shaders and an exponent bias of 1 (g_epi_ext)
     g_prepass_ab = has('p');   // p: depth pre-pass (prepass_ps); out after run 59 (-5.6 %), kept for the bench
     g_epi_derived = has('d');   // d: with e, fetch exponent scales of 1 and LOD biases of 0 as constants (epi_derived_bits)
@@ -4505,7 +4554,9 @@ PresentSrc replay() {
                 if (g_epi_ext) for (int i = 0; i < 4; ++i) bias_one |= uint32_t(sys[48 + i] == 0x3F800000u) << i;
                 const uint64_t dbits = g_epi_derived && r.cb_derived_off
                     ? epi_derived_bits(ps, reinterpret_cast<const float*>(f.arena.data() + r.cb_derived_off)) : 0;
-                const GLuint p = program_epilogue(vs, ps, gs_eff, prog, sys[0], sys[44], bias_one, dbits);
+                const uint32_t rt7e3 = g_clamp7e3_ab && r.edram_mode == 4 && ((r.color_info >> 16) & 0xF) == 3 ? 1u : 0u;   // state a
+                if (rt7e3) ++g_clamp7e3_draws;
+                const GLuint p = program_epilogue(vs, ps, gs_eff, prog, sys[0], sys[44], bias_one, dbits, rt7e3);
                 ++g_epi_drawn;
                 if (p != prog) ++g_epi_used;
                 prog = p;
@@ -4744,7 +4795,11 @@ PresentSrc replay() {
                 issue();
             }
             draw_pixels = gpu_pixels_end();
-            if (g_capture_frame) {   // Run 114: sample-copy colour RT 0 after chosen draws, and read it directly, to find where the two views diverge
+            // Run 114: sample-copy colour RT 0 after chosen draws, and read it directly, to find where the two views diverge.
+            // LOTR console gameplay 6 crashed here: a capture with the host heap nearly full (2.83 of 3.09 GB) could not get this
+            // block's 10.5 MB vector (std::bad_alloc, abort). The question it answered is closed; LSWTCS_GLDIVERGE=1 turns it back on.
+            static const bool gldiverge = [] { const char* e = getenv("LSWTCS_GLDIVERGE"); return e && e[0] == '1'; }();
+            if (g_capture_frame && gldiverge) {
                 const uint32_t di = draw_i - 1;
                 if (di == 121 || di == 122 || di == 123 || di == 124 || di == 125 || di == 130 || di == 160 || di == 200 || di == 230 || di == 289 || di == 290) {
                     auto ct = g_rts.find((uint64_t(g_rt_pool) << 56) | (uint64_t(0) << 40) | (uint64_t(1280) << 16) | uint64_t(kDxgiRGBA8));
@@ -4779,9 +4834,24 @@ PresentSrc replay() {
                     if (e && !strcmp(e, "auto")) { for (uint32_t v : {71u, 98u, 107u, 155u, 164u, 188u, 215u, 248u, 257u, 329u, 331u, 333u, 334u, 359u, 392u, 396u, 397u, 445u, 480u, 576u, 600u, 631u, 635u, 659u, 660u, 756u, 758u, 806u, 808u, 1000u}) s.insert(v); }
                     else if (e) { for (const char* c = e; *c;) { s.insert(uint32_t(strtoul(c, nullptr, 10))); while (*c && *c != ',') ++c; if (*c == ',') ++c; } }
                     return s; }();
+                // LOTR console gameplay 6 (the grey band between sky and ground): LSWTCS_GLDUMPPS=auto|hash,hash,... also dumps colour 0 after
+                // the first 2 draws per capture frame of each listed pixel shader. auto = the level's composite chain on frame 2881:
+                // 1B9B267C (#3599, to 1256B000), 5E91DF66 and 4236C21C (#3602-3603), D61A30A1 (#3653+, geometry after the composite),
+                // 651C7D6C (#3791). The dump shows which step adds the band.
+                static const std::unordered_set<uint64_t> dumpps = [] {
+                    std::unordered_set<uint64_t> s; const char* e = getenv("LSWTCS_GLDUMPPS");
+                    if (e && !strcmp(e, "auto")) { for (uint64_t v : {0x1B9B267CB2F41E13ull, 0x5E91DF66D899256Cull, 0x4236C21C7F4543FBull, 0xD61A30A11657A11Aull, 0x651C7D6CBC7E9BEAull}) s.insert(v); }
+                    else if (e) { for (const char* c = e; *c;) { s.insert(strtoull(c, nullptr, 16)); while (*c && *c != ',') ++c; if (*c == ',') ++c; } }
+                    return s; }();
+                static std::unordered_map<uint64_t, uint32_t> ps_dumped;   // per pixel shader, this capture frame
+                static uint64_t ps_dumped_frame = ~0ull;
+                if (ps_dumped_frame != g_replay_serial) { ps_dumped.clear(); ps_dumped_frame = g_replay_serial; }
+                const uint64_t pskey = ps ? ps->key : 0;
+                const bool by_ps = pskey && dumpps.count(pskey) && ps_dumped[pskey] < 2;
                 static std::atomic<int> ndump{0};
-                if (!dumpat.empty() && dumpat.count(draw_i - 1) && ndump < 400) {
+                if (((!dumpat.empty() && dumpat.count(draw_i - 1)) || by_ps) && ndump < 400) {
                     ++ndump;
+                    if (by_ps) ++ps_dumped[pskey];
                     std::vector<uint8_t> px(size_t(1280) * 720 * 4);
                     glFinish();
                     glBindFramebuffer(GL_READ_FRAMEBUFFER, g_sc.fbo);
@@ -4789,8 +4859,12 @@ PresentSrc replay() {
                     glReadPixels(0, 0, 1280, 720, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
                     uint64_t sum = 0; uint32_t nz = 0, mx = 0;
                     for (size_t i = 0; i < px.size(); i += 4) { const uint32_t m = std::max({px[i], px[i + 1], px[i + 2]}); nz += m != 0; mx = std::max(mx, m); sum += px[i] + px[i + 1] + px[i + 2]; px[i + 3] = 255; }
-                    char nm[48], path[128]; snprintf(nm, sizeof nm, "dump_%u.png", draw_i - 1); lsw_log_path(path, sizeof path, nm);
-                    printf("[GLDUMPAT] draw #%u: rt_w=%u msx=%u: %u of %u pixels not black, max channel %u, mean %.3f%c", draw_i - 1, dt.rt_w, dt.msx, nz, 1280u * 720u, mx, double(sum) / (1280.0 * 720.0 * 3.0), 10); fflush(stdout);
+                    char nm[64], path[160];
+                    if (by_ps) snprintf(nm, sizeof nm, "dumpps_r%llu_%u_%08X.png", (unsigned long long)g_replay_serial, draw_i - 1, uint32_t(pskey >> 32));   // kept per capture
+                    else snprintf(nm, sizeof nm, "dump_%u.png", draw_i - 1);
+                    lsw_log_path(path, sizeof path, nm);
+                    printf("[GLDUMPAT] draw #%u ps %016llX replay %llu: rt_w=%u msx=%u: %u of %u pixels not black, max channel %u, mean %.3f%c", draw_i - 1, (unsigned long long)pskey,
+                           (unsigned long long)g_replay_serial, dt.rt_w, dt.msx, nz, 1280u * 720u, mx, double(sum) / (1280.0 * 720.0 * 3.0), 10); fflush(stdout);
                     save_png(path, std::move(px), 1280, 720);
                 }
             }

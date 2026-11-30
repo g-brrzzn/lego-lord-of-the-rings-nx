@@ -803,3 +803,58 @@ Every run and decision, in order. Append; never shorten (the full history is par
   - This run reached the level later still: 2,415-2,515 draws in the last 60 s, so no `[GAMEOOM]` yet. The time to reach the level varies by ±60 s between emulator runs (runs 223 / 224 / 225), so run 224's late level was not the fix.
 - Runs 224-225 archived under `private/runs/run224`, `run225` with the ELF (build 180), NTFS LZX.
 - **Console test "gameplay 6" staged** (build 180, handheld, same profile and script, no A/B; the tester plays at least 6 minutes in the level). Question: no `[GAMEOOM]` and no crash over a long level session; also frame time against gameplay 4. Package: NRO `01a6116b`, env `6aef63b1`, ELF `private/console/keep/lotr-build180-m0.elf`.
+
+## Console "gameplay 6" (30 November 2026, build 180, handheld, no A/B): the sound heap holds; the sound stops at 272 s; a capture crashes
+- 687 s session, level from ~150 s, free play to the crash; 6 manual full captures (L2+R2+R3) at replays 2881, 2897, 3428, 5096, 5905, 5937.
+- **Sound heap: fixed on the console.** `[GAMEOOM]` 0 (gameplay 5: OOM then a crash at 233 s). XMA contexts 3,211 created / 3,200 released. `[XMEMCENSUS]` stable at ~1,489 KB live through the level.
+- **The sound stopped for good at 272 s** (frames.log: 41,254 buffers played, then none for 415 s; the device's empty time grew from 23 s to 384 s). `[LOTRWAIT]`: XAudio's thread (sched 10) still ran.
+  - Cause, from a static read: XAudio's render-driver callback (`sub_82CD8658`, registered by `sub_82CD8AA0`) signals XAudio's thread, waits on {stop, frame ready} with **no timeout** (`KeWaitForMultipleObjects`, r9 = NULL, lr 82CD86D4), and submits a frame only when the answer is 1.
+  - Our `KeWaitForMultipleObjects` bounds every wait at 16 ms and answers STATUS_TIMEOUT. The callback then returns without a frame, and the worker's credit for it is gone (`audio_worker_body`: 8 credits, one back per played frame).
+  - Each time XAudio's thread is late by more than 16 ms (slow level, A/V holds, captures that hold the game 6-13 s), one credit is lost; after 8, the worker never calls back. The last `[AUDIOQ]` window before the stop shows a 2.0 s A/V hold.
+  - Emulator run 224 (build 180) also lost its sound, at 229 s.
+- **Crash at 687 s** (`[NX] C++ throw of St9bad_alloc`, then abort). `addr2line` on the kept ELF: `operator new` <- `std::vector<unsigned char>` <- `replay` (`gl_backend.cpp:4760`) <- `render_thread_main`.
+  - It is the run-114 `[GLDIVERGE]` diagnostic, which builds 10.5 MB vectors on every capture frame. It ran on the 7th capture (5937), right after the 6th.
+  - The host heap was at 2.83 of 3.09 GB in use (261 MB free, 104 MB at the top). Each capture took ~140 MB more for a moment (`[HEAP]` replay 3450: 108 MB free).
+  - In play the host heap holds at 2.83-2.86 GB from replay 3150 on: a plateau, not a leak.
+- **Performance in the level** (1900+ draws, 272 s): 7.9 frames/s, dt p50 123-148 ms. Gameplay 4's state B: 7.6-7.8, a different session; no A/B, so the thread-id change is not measured.
+  - `[THREADCPU]` per replay: main 48 ms, worker sched 7 36 ms, ring walk (sched 1) 28 ms, worker sched 8 21 ms, XAudio (sched 10) 13 ms: about 150 ms of guest turn per frame.
+  - `[PARALLEL]`: the turn is held 98-100 % of the time, and 3+ other guest threads wait for it 59-66 % of the time. **The level is bound by the guest turn (one guest thread at a time), not by the GPU.**
+  - `hwprof` (heavy band): the walk's turn is 40.5 % `XXH3_hashLong` and 14.8 % `gpu_shm_track` (shared-memory page hashes), as in gameplay 3.
+- **Pictures:**
+  - `shot_2881`, cutscene: a flat grey band over the horizon (rows ~90-220).
+  - `shot_3428`, play: the same band at rows ~140-180, the scene dark, the far field blurred.
+  - `shot_5096`, cutscene close-up: the background strongly blurred and grey.
+  - `end_present_5905.png` is broken (written during the crash).
+  - The `res_*` dumps are raw guest memory, not decoded (noise); `[GLDUMPAT]` dumps early G-buffer draws only.
+- **The level's composite chain** (capture 2881, `[GLDRAWCAP]` + `capglsl/`):
+  - #3599, pixel shader `1B9B267C`, full screen, 3 textures. It blends the sharp HDR scene with a blurred copy, by a factor computed from the scene's **alpha** (`sat(2 (A c0.x + c0.y) - c2.z)`), then tone maps; resolved to 1256B000.
+  - #3602-3603: `5E91DF66`, `4236C21C`, full screen.
+  - #3653-3712: `D61A30A1`, geometry drawn opaque (ONE/ZERO) over the result.
+  - #3791: `651C7D6C`, full screen. Then the HUD.
+- `[POSTDBG]` on the console: the 5 sampled pixels of the HDR scene (format 3 = k_2_10_10_10_FLOAT, host RGBA16F, bias +2) are in range (RGB 0.87-2.1, alpha 0.9995-1). The small RGBA8 chain 320x184 ... 32x16 carries only alpha (RGB 0, alpha 0.24-0.39).
+- Logs: `private/runs/console-gameplay6-build180/` (ELF hardlink; `hwprof_heavy.txt` = `tools/hwprof_report.py --band 2`).
+
+## Builds 181-183, runs 226-228 (30 November 2026, emulator, `lotr-audio.env` + AUTOSTART=2): the sound callback's wait; the capture crash; the 7e3 target's range
+- **Build 181:**
+  - `KeWaitForMultipleObjects`: at XAudio's driver-callback site (lr 82CD86D4) a NULL timeout now waits until an object is signalled, off the turn (`kw_block`), as the 360 kernel does. `LSWTCS_LOTR_XAWAITINF=0` off. `[XAWAIT]` counts these waits and the longest.
+  - The audio worker gives a callback's credit back when it submitted no frame, with a 2 ms wait off the turn (`LSWTCS_XACREDIT=0` off); `[XACREDIT]` counts those.
+  - The run-114 `[GLDIVERGE]` block is off by default (`LSWTCS_GLDIVERGE=1` on): it caused gameplay 6's crash.
+  - `LSWTCS_GLDUMPPS=auto|hash,...`: on capture frames, colour 0 after the first 2 draws of each listed pixel shader (auto = the composite chain above), saved as `dumpps_r<replay>_<draw>_<ps>.png`.
+- **Run 226 (build 181):** sound to the end of the run: 48,026 buffers, the last at the last frame (286 s). Run 224 (build 180, same script) stopped at 229 s.
+  - `[XAWAIT]`: 16+ waits past 16 ms, the longest 153 ms; each of these was a lost credit before. `[XACREDIT]` 0.
+  - `[GAMEOOM]` 0; XMA 973 / 960. Level band ~16.5 frames/s in the emulator.
+- **Build 182, `[POSTALPHA]`:** on capture frames, for a float colour source of a resolve (formats 3, 6, 7): alpha histogram and the mean per 9 horizontal bands, every 8th row.
+- **Run 227 (build 182, captures at 4300 / 4800):** the HDR scene's host target holds values a 7e3 target cannot.
+  - Capture 1: alpha < 0 in 84,915 of 115,200 samples, > 4 in 12,735, NaNs (the band means are NaN).
+  - Capture 2: alpha = 1 in 73,395, 1 < alpha <= 2 in 41,805.
+  - Centre pixel RGB 1066 / 709 / 322 and alpha 2052; the 360 stores at most 31.875 and 1.
+  - The emulator draws only 320 columns (open problem 2), so the rest of the target may be junk there. The console decides.
+- **Build 183, A/B state `a`:** with `e` (specialised epilogues), a draw whose colour target 0 is 7e3 gets its output clamped as the 360 stores it: RGB to 0...31.875, alpha to 0...1 rounded to 2 bits. Our RGBA16F host target keeps negative, larger and in-between values. Off by default; `[CLAMP7E3]` counts the draws.
+- **Run 228 (build 183, `LSWTCS_ABCYCLE=15`, states default / default + `a`):** no crash; `[CLAMP7E3]` 4,590-18,537 draws per state window; sound to the end. Capture 1's `[POSTALPHA]` came out identical to run 227's (no `a` there), so the row reads were suspect.
+- **Build 184:** `[POSTALPHA]` reads each row twice after a `glFinish`, as `postdbg_read` does (Mesa's glthread can return the previous read). Note: a `[POSTALPHA]` line comes just before its `[POSTDBG]` line.
+- **Run 229 (build 184, same A/B, `LSWTCS_GLDUMPPS=auto`):** no crash, sound to the end, `[XAWAIT]` 8 waits (longest 17 ms), `[XACREDIT]` 0, `[GAMEOOM]` 0.
+  - Both captures fell in state `a`: alpha = 1 in 113,920 and 115,200 of 115,200 samples (a few hundred out of range in the first, likely draws whose clamped program was still building).
+  - `dumpps_*` written for `4236C21C` and `651C7D6C` (the emulator's frame had no `1B9B267C`).
+  - The emulator cannot judge the picture; the console A/B decides.
+- Runs 226-229 archived under `private/runs/run226` ... `run229` with their ELF (builds 181-184), NTFS LZX.
+- **Console test "gameplay 7" staged** (build 184, handheld, same script; no cycle). `LSWTCS_ABTOGGLE=MPSHBIkwregdqna`: the tester captures a view with the grey band, toggles state `a` (hold L + R, click the left stick), waits ~10 s, captures again, and toggles back. At least 8 minutes of free play (the sound must last). `LSWTCS_GLDUMPPS=auto`; `GLDUMPAT` off. Package: NRO `24991004`, env `652857b7`, ELF `private/console/keep/lotr-build184-m0.elf`.

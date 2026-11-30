@@ -4406,6 +4406,33 @@ PPC_FUNC(__imp__KeWaitForMultipleObjects) {
             if (ms) kw_block(peek, ms);
             r = try_take();
         }
+#ifdef LSW_GAME_LOTR
+        // LOTR console gameplay 6 (build 180): the sound stopped for good at 272 s and never came back.
+        // XAudio's render-driver callback (sub_82CD8658, called by our audio worker, audio_worker_body) waits here with no timeout
+        // (r9 = NULL) on {stop, frame ready}. It submits a frame only when the answer is 1. Any other answer returns without
+        // submitting, and the worker's credit for that frame is gone. The bounded poll above answered STATUS_TIMEOUT after 16 ms
+        // whenever XAudio's thread was later than that, which the slow level, A/V holds and captures (6-13 s) all cause.
+        // After 8 lost credits the worker never called back again.
+        // For this one call site the wait is now what the 360 kernel does with a NULL timeout: until an object is signalled,
+        // still off the turn (kw_block yields it). LSWTCS_LOTR_XAWAITINF=0: the bounded poll, as before.
+        if (r < 0 && tptr == 0 && (uint32_t)ctx.lr == 0x82CD86D4u) {
+            static const bool inf = [] { const char* e = getenv("LSWTCS_LOTR_XAWAITINF"); return !(e && e[0] == '0'); }();
+            static std::atomic<uint64_t> late{0};
+            static std::atomic<uint32_t> longest_ms{0};
+            const uint64_t k = ++late;
+            if (inf) {
+                const auto t0 = std::chrono::steady_clock::now();
+                while (r < 0) { kw_block(peek, 16u); r = try_take(); }
+                const uint32_t ms = uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()) + 16u;
+                if (ms > longest_ms.load()) longest_ms.store(ms);
+            }
+            if (k <= 4 || (k & (k - 1)) == 0) {
+                printf("[XAWAIT] XAudio's driver callback waited past 16 ms %llu times (longest %u ms)%s%c", (unsigned long long)k,
+                       longest_ms.load(), inf ? "" : "; returned STATUS_TIMEOUT: one audio credit lost each time", 10);
+                fflush(stdout);
+            }
+        }
+#endif
         if (objs[0] >= 0x83212790u && objs[0] < 0x832127E0u) { static int n = 0; static uint32_t tos = 0;
             if (r < 0) ++tos; else if (n++ < 60)
                 dbg_ram("[XAEV] waitN [0]=0x%08X(t=%u s=%d) -> %d after %u timeouts lr=0x%08X\n", objs[0], PPC_LOAD_U8(objs[0]), (int32_t)PPC_LOAD_U32(objs[0] + 4), r, tos, (uint32_t)ctx.lr);
@@ -9914,6 +9941,8 @@ struct AudioClient {
     bool                  host_out = false;  // frames go to a host XAudio2 voice (host_audio.cpp)
     std::thread           host_thread;
     uint64_t              calls = 0;
+    std::atomic<uint64_t> submits{0};        // XAudioSubmitRenderDriverFrame calls (gameplay 6: credit accounting)
+    uint64_t              no_frame = 0;      // callbacks that returned without submitting a frame
 };
 constexpr int kAudioMaxClients = 8;
 AudioClient g_audio_clients[kAudioMaxClients];
@@ -9952,7 +9981,26 @@ static void audio_worker_body(int idx, uint32_t sp, uint32_t pcr, uint32_t toc) 
             (void)toc;
 #endif
             t.r3.u32 = c.wrapped;
+            const uint64_t submits_before = c.submits.load();
             fn(t, g_base);
+            if (c.submits.load() == submits_before) {
+                // LOTR console gameplay 6: a callback that submits no frame used to keep its credit, so each one left one credit fewer
+                // (8 in all); with none left the worker never called back and the sound stopped for good. The callback had used no
+                // device slot, so the credit goes back; a short wait off the turn keeps a callback that returns at once from spinning.
+                // LSWTCS_XACREDIT=0: the credit stays spent, as before. [XACREDIT] counts these callbacks.
+                static const bool give_back = [] { const char* e = getenv("LSWTCS_XACREDIT"); return !(e && e[0] == '0'); }();
+                const uint64_t k = ++c.no_frame;
+                if (k <= 4 || (k & (k - 1)) == 0) {
+                    printf("[XACREDIT] client %d: %llu callbacks without a frame (of %llu), credits %d, pending %d%s%c", idx, (unsigned long long)k,
+                           (unsigned long long)(c.calls + 1), c.credits.load(), c.pending.load(), give_back ? ", credit returned" : "", 10);
+                    fflush(stdout);
+                }
+                if (give_back) {
+                    c.credits++;
+                    GilYield y;
+                    WaitForSingleObject(c.wake, 2);
+                }
+            }
             if ((++c.calls % 2000) == 1)
                 dbg_ram("[XAUDIO] client %d callback #%llu (pending=%d)\n", idx,
                         (unsigned long long)c.calls, c.pending.load());
@@ -10034,6 +10082,7 @@ PPC_FUNC(__imp__XAudioSubmitRenderDriverFrame) {
         AudioClient& c = g_audio_clients[h & 0xFFFFu];
         if (c.in_use) {
             c.pending++;
+            c.submits++;
             uint32_t s = ctx.r4.u32;
             if (c.host_out && s >= 0x10000u && s < 0xFFFF0000u) host_audio_submit(h & 0xFFFFu, lsw_host(s));
             else if (c.host_out) audio_frame_played(h & 0xFFFFu);   // bad pointer: keep the credit chain alive
