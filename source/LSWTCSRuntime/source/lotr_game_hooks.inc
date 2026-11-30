@@ -645,3 +645,75 @@ LOTR_TRACE_HOOK(82CD6B28, 0)
 LOTR_TRACE_HOOK(82CC33D8, 1)
 LOTR_TRACE_HOOK(82CA8450, 2)
 LOTR_TRACE_HOOK(82CABC80, 3)
+
+// Run 172 (LOTR diagnostic, LSWTCS_LOTRLOADER=0 off): run 170 ended with the main thread calling the loader update sub_825BDBA0 ~270,000 times
+// per second without a kernel wait (no frames after t=117 s). Every 200,000 calls: the caller, the loader state (+68), the job object at +80 and
+// its status word (+16, the state waits for 3..6), 16 words of each, and the guest stack's return addresses (back chain: saved LR at [prev sp - 8]).
+extern "C" PPC_FUNC(__imp__sub_825BDBA0);
+PPC_FUNC(sub_825BDBA0) {
+    static const bool on = [] { const char* e = getenv("LSWTCS_LOTRLOADER"); return !(e && e[0] == '0'); }();
+    if (on) {
+        static std::atomic<uint64_t> n{0}; static std::atomic<int> shown{0};
+        const uint64_t k = ++n;
+        if (k % 200000 == 0 && shown.load() < 40) {
+            ++shown;
+            const uint32_t o = ctx.r3.u32;
+            auto ok = [](uint32_t a) { return a >= 0x10000u && a < 0xA0000000u; };
+            char b[1400]; int q = snprintf(b, sizeof b, "[LOTRLOADER] call #%llu t=%llus sid=%d lr=%08X obj=%08X state=%u",
+                                           (unsigned long long)k, (unsigned long long)((lotr_wait_now_ms() - g_lotr_t0) / 1000), g_sched_id, (uint32_t)ctx.lr, o, ok(o) ? PPC_LOAD_U32(o + 68) : 0);
+            if (ok(o)) {
+                q += snprintf(b + q, sizeof b - q, " w:"); for (int i = 0; i < 28; ++i) q += snprintf(b + q, sizeof b - q, " %08X", PPC_LOAD_U32(o + i * 4));
+                const uint32_t j = PPC_LOAD_U32(o + 80);
+                if (ok(j)) { q += snprintf(b + q, sizeof b - q, " | job %08X:", j); for (int i = 0; i < 18; ++i) q += snprintf(b + q, sizeof b - q, " %08X", PPC_LOAD_U32(j + i * 4)); }
+            }
+            q += snprintf(b + q, sizeof b - q, " | stack:");
+            uint32_t sp = ctx.r1.u32;
+            for (int d = 0; d < 14 && ok(sp); ++d) { const uint32_t prev = PPC_LOAD_U32(sp); if (!ok(prev) || prev <= sp) break; q += snprintf(b + q, sizeof b - q, " %08X", PPC_LOAD_U32(prev - 8)); sp = prev; }
+            printf("%s%c", b, 10); fflush(stdout);
+        }
+    }
+    __imp__sub_825BDBA0(ctx, base);
+}
+
+// Run 174 (LOTR diagnostic, LSWTCS_LOTRQUERY=0 off): run 173 ended with sid 7 (the thread that kicks the ring) looping in sub_8254DA88 on
+// sub_82D089E8 = the query GetData (r5 = 4 bytes, type word +4 = 9) returning 1 (not ready). Ready needs the device's completed fence
+// (*[dev+11024]) to reach the query's fence (+24); when the query fence is the current one ([dev+11036]) it flushes (sub_82D0FDC0), which is
+// skipped while [dev+13600] != 0 or byte [dev+11068] bit 0x80. Every 20,000 calls (and the first 3): these words and the result.
+extern "C" PPC_FUNC(__imp__sub_82D089E8);
+PPC_FUNC(sub_82D089E8) {
+    static const bool on = [] { const char* e = getenv("LSWTCS_LOTRQUERY"); return !(e && e[0] == '0'); }();
+    const uint32_t q = ctx.r3.u32, lr = (uint32_t)ctx.lr, r5 = ctx.r5.u32, r6 = ctx.r6.u32, r4 = ctx.r4.u32;
+    __imp__sub_82D089E8(ctx, base);
+    // Run 176 fix (LSWTCS_LOTR_QUERYWALK=0 off): the ring is only walked when the CPU enters a hooked D3D wait (fence, ring space, phase, swap).
+    // GetData polls the fence memory itself, so with kicked but unwalked dwords (run 176: rptr 15815, CP_RB_WPTR 15818) the query never became
+    // ready and sid 7 spun forever. On the console the GPU runs on its own; here: when the answer is "not ready" and the ring has unwalked
+    // work, walk it (as a fence wait does) and ask again.
+    static const bool qwalk = [] { const char* e = getenv("LSWTCS_LOTR_QUERYWALK"); return !(e && e[0] == '0'); }();
+    if (qwalk && ctx.r3.u32 == 1 && g_rb_base && g_rb_size && g_rb_rptr_dwords % (g_rb_size >> 2) != PPC_LOAD_U32(0x7FC80714u) % (g_rb_size >> 2)) {
+        static std::atomic<uint64_t> nw{0}; if (++nw <= 4 || (nw % 10000) == 0) { printf("[LOTRQUERY] walk #%llu: rptr=%u CP_RB_WPTR=%u%c", (unsigned long long)nw.load(), g_rb_rptr_dwords, PPC_LOAD_U32(0x7FC80714u), 10); fflush(stdout); }
+        pm4_walk_site(&ctx, 0);
+        ctx.r3.u32 = q; ctx.r4.u32 = r4; ctx.r5.u32 = r5; ctx.r6.u32 = r6; ctx.lr = lr;
+        __imp__sub_82D089E8(ctx, base);
+    }
+    if (on) {
+        static std::atomic<uint64_t> n{0}; static std::atomic<int> shown{0};
+        const uint64_t k = ++n;
+        if ((k <= 3 || k % 20000 == 0) && shown.load() < 60) {
+            ++shown;
+            auto ok = [](uint32_t a) { return a >= 0x10000u && a < 0xA0000000u; };
+            char b[900]; int p = snprintf(b, sizeof b, "[LOTRQUERY] GetData #%llu t=%llus sid=%d lr=%08X q=%08X size=%u flags=%u -> r3=%08X",
+                                          (unsigned long long)k, (unsigned long long)((lotr_wait_now_ms() - g_lotr_t0) / 1000), g_sched_id, lr, q, r5, r6, ctx.r3.u32);
+            if (ok(q)) {
+                p += snprintf(b + p, sizeof b - p, " q:"); for (int i = 0; i < 12; ++i) p += snprintf(b + p, sizeof b - p, " %08X", PPC_LOAD_U32(q + i * 4));
+                const uint32_t dev = PPC_LOAD_U32(q);
+                if (ok(dev)) {
+                    const uint32_t fp = PPC_LOAD_U32(dev + 11024);
+                    p += snprintf(b + p, sizeof b - p, " | dev=%08X fenceptr=%08X completed=%08X current=%08X [13600]=%08X [11068]=%02X", dev, fp, ok(fp) ? PPC_LOAD_U32(fp) : 0,
+                                  PPC_LOAD_U32(dev + 11036), PPC_LOAD_U32(dev + 13600), PPC_LOAD_U8(dev + 11068));
+                    p += snprintf(b + p, sizeof b - p, " | ring rptr=%u CP_RB_WPTR=%u kicks=%llu", g_rb_rptr_dwords, PPC_LOAD_U32(0x7FC80714u), (unsigned long long)g_kicks);   // run 176
+                }
+            }
+            printf("%s%c", b, 10); fflush(stdout);
+        }
+    }
+}

@@ -7156,16 +7156,27 @@ static void pm4_extract_ib(uint32_t phys_addr, uint32_t dword_count, int depth) 
                   // ignored the packet, so the game would read stale/zero ZPass counts and cull the level. LSWTCS_ZPDFAKE (default on for LOTR, =0 off) writes Xenia-style fake
                   // sample counts (Total_A = ZPass_A = a constant, the B fields 0) at RB_SAMPLE_COUNT_ADDR (0x2325); [ZPD] prints the first packets.
                   static std::atomic<uint64_t> nzpd{0}; const uint64_t kz = nzpd++;
-                  static const bool zfake = [] { const char* e = getenv("LSWTCS_ZPDFAKE"); return e && e[0] == '1'; }();   // run 154: off by default (no ZPD packets exist in the stream: hypothesis rejected)
+                  // Run 174: the packets DO come once the level runs (t~90 s; the earlier census never got that far). With no write the query result keeps
+                  // D3D's end marker 0xFFFFFEED, GetData (sub_82D089E8) returns S_FALSE forever and the ring thread (sid 7) spins in sub_8254DA88: the game
+                  // stopped at t~117 s. Now default on, as Xenia's EVENT_WRITE_ZPD: clear the 64-byte xe_gpu_depth_sample_counts block and, when D3D marked it
+                  // as an end (ZPass_A/B or ZFail_A/B == 0xFFFFFEED), write Total_A = ZPass_A = 1000 (Xenia's default fake count), little-endian as the
+                  // GPU writes them (GetData reads them with lwbrx). LSWTCS_ZPDFAKE=0 off.
+                  static const bool zfake = [] { const char* e = getenv("LSWTCS_ZPDFAKE"); return !(e && e[0] == '0'); }();
                   const uint32_t zctl = g_xe_regs[0x2324], zaddr = g_xe_regs[0x2325];
                   if (kz < 24 || (kz % 20000) == 0) { printf("[ZPD] #%llu body=%u init=%08X w1=%08X SAMPLE_COUNT_CTL=%08X ADDR=%08X fake=%d%c", (unsigned long long)kz, body, ib_rd(pos + 1), body >= 2 ? ib_rd(pos + 2) : 0, zctl, zaddr, (int)zfake, 10); fflush(stdout); }
                   g_xe_regs[0x21F9] = ib_rd(pos + 1) & 0x3F;
-                  if (zfake && zaddr && (zaddr & 0x1FFFFFFFu) < 0x1FFFFFE0u) {
+                  if (zfake && zaddr && (zaddr & 0x1FFFFFFFu) < 0x1FFFFFC0u) {
                       uint8_t* d = g_base + 0x80000000ull + (zaddr & 0x1FFFFFFCu);
-                      lsw_guest::WriteScope zpd_access(d, 32);
-                      const uint32_t fake = 0x100;
-                      const uint32_t v[8] = {fake, 0, fake, 0, 0, 0, 0, 0};
-                      for (int i = 0; i < 8; ++i) { d[i * 4] = uint8_t(v[i] >> 24); d[i * 4 + 1] = uint8_t(v[i] >> 16); d[i * 4 + 2] = uint8_t(v[i] >> 8); d[i * 4 + 3] = uint8_t(v[i]); }
+                      lsw_guest::WriteScope zpd_access(d, 64);
+                      auto marked = [d](uint32_t off) { const uint8_t* p = d + off;   // 0xFFFFFEED in either byte order
+                          return (p[0] == 0xFF && p[1] == 0xFF && p[2] == 0xFE && p[3] == 0xED) || (p[0] == 0xED && p[1] == 0xFE && p[2] == 0xFF && p[3] == 0xFF); };
+                      const bool end = (marked(32) && marked(36)) || (marked(16) && marked(20));   // ZPass_A/B, or ZFail_A/B (older D3D)
+                      for (int i = 0; i < 64; ++i) d[i] = 0;
+                      if (end) {
+                          const uint32_t fake = 1000;
+                          for (uint32_t off : {0u, 32u}) { d[off] = uint8_t(fake); d[off + 1] = uint8_t(fake >> 8); d[off + 2] = uint8_t(fake >> 16); d[off + 3] = uint8_t(fake >> 24); }
+                      }
+                      static std::atomic<uint64_t> nend{0}; if (end && (++nend <= 4 || (nend % 20000) == 0)) { printf("[ZPD] end #%llu at %08X: fake count written%c", (unsigned long long)nend.load(), zaddr, 10); fflush(stdout); }
                   }
               } }
             if (op == 0x2D && body >= 1) {                 // SET_CONSTANT

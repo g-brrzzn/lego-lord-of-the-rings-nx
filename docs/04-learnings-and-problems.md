@@ -1,9 +1,10 @@
-# Learnings, mistakes and open problems (29 November 2026, runs 128-149, consoles 4-7)
+# Learnings, mistakes and open problems (30 November 2026, runs 128-177, consoles 4-7)
 
 Short, evidence-qualified. Details and numbers are in `progress-log.md`.
 
 ## Where the game is
 Emulator and console (handheld, build 114/115): boot, legal screen, intro cutscene ("Skip (Y)"), "Load Successful", level jobs `1_1Prologue_IntroA/B`, 6 load episodes, no crash for 421-562 s, game heap minimum free 32 MB (176 MB heap). The picture is black from ~144 s on with ~1044 draws per replay while the game keeps running (frame counter, dt ~48 ms, state word 12).
+Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or skipped with Y), "Load Successful", the level's opening cutscene with audio, then the level itself: 3,300-4,300 draws per replay, the camera moving, no hang for 227 s. Not yet seen on the console (the emulator's pictures are cropped, problem 2).
 
 ## What fixed things (each with its evidence)
 1. **Static TLS block (PCR+0).** The game reads its current-thread descriptor as `[[r13]+4]`; the runtime left PCR+0 = 0, so every thread shared guest word 0x00000004. The one job-executor thread posted jobs for itself and polled for their result forever (Unload job, queue never empty, `ProcessResources` never pushed). Found by (a) comparing the console's job list with the emulator's (`ProcessResources` vs two `StreamingLevel::Unload`), (b) print hooks on AddRef / load / executor, (c) the triage session's static read. Fix: per-thread TLS block from the XEX TLS header (key 0x20104), `LSWTCS_LOTR_PCRTLS=0` off.
@@ -15,7 +16,13 @@ Emulator and console (handheld, build 114/115): boot, legal screen, intro cutsce
    - (a) The game kicks/locks/clears XMA contexts with `stwbrx` stores to 0x7FEA1800+ (kick 0x650, lock 0x690, clear 0x6A0). XenonRecomp emits plain guest-memory stores (`PPC_MM_STORE_U32`); TCS's generated code calls `lswtcs_xma_mmio_store` at these sites. Pass `tools/passes/xma_mmio.py` (3 sites in `ppc_recomp.186.cpp`).
    - (b) `sub_82CAB9D0` reads the ContextArrayAddress register once and caches it; the decoder did not exist yet, so the cache was 0 and the game used `ctx_phys >> 6` as the hardware index (stores to 0x7FEA3348 = reg 0xCD2, which no handler matched; found by printing the unhandled stores). Hook: call `lswtcs_xma_boot()` before that read. Switch for both: `LSWTCS_LOTR_XMAMMIO=0`.
    - Result (run 162): kicks 108,795 in 240 s, first non-zero audio (peak 0.70), the cutscene camera moves (replays 552-852), then holds one frame (1,552 draws) and the audio goes silent again: next stall not yet explained.
+   - Correction (run 166): the "voice update stops / cutscene frozen" of runs 159-165 was first the XMA bug; since build 126 the cutscene plays to its end (~75 s with audio: sound 47 s, voice update stops at t=69.75 s when the stream ends; camera moves until replay ~1430 then holds the last frame, 1,552 draws with the orange band and "Skip (Y)"). The remaining stall is after the cutscene (see open problems).
+   - Mistake: `[XMACTX]` "out rise/fall" counts looked like unequal progress (321/574/623) but the valid bit is sampled every ~4 ms and fast toggles are missed; the decoder's own totals (blocks written around each Work()) were equal (13,968 / 13,968 / 13,949). Measure inside the operation, do not infer from sampled flags.
    - Method that found it: compare the TCS generated code at the same function (grep `xma_mmio_store` in the TCS output), then print what the handler receives instead of guessing the layout.
+
+6. **Multi-stream XMA: the decoder left its stream at a packet with no frame start (runs 167-170).** Two (or three) contexts share one input buffer, each following its own packets by the header's skip count. After a frame split across packets 60 and 63, packet 63 has no frame start (offset 0x7FFF); Xenia's `GetNextPacketReadOffset` then went to the next *sequential* packet (64, the other stream's), the context gave up the buffer (`[XMASWAP] ctx 17 ... off 1048608(pkt 64)`), the other context stopped with a full output buffer, and the game (which refills only when both are done and mixes them together) deadlocked: music stopped, the cutscene clock (driven by the sound) stopped on its last frame, the game never left the cutscene. Fix: follow skip count + 1 in that scan (`source/LSWTCSRuntime/xma/xma_context_new.cc`, a copy of the TCS/Xenia file, `LSWTCS_LOTR_XMASKIPSCAN=0` off). Run 170: both contexts walk to the end of the file together, the second cutscene ends and the level loads.
+7. **Occlusion queries never answered (runs 172-175).** In the level, the ring thread (sid 7) loops in `sub_8254DA88` on the query `GetData` (`sub_82D089E8`, type 9) until the GPU overwrites D3D's end marker 0xFFFFFEED in the 32-byte sample-count record. `EVENT_WRITE_ZPD` (0x5B) packets do come once the level runs (t~90 s); runs 151-153 never got that far, so "no ZPD packets" was true only for the menus. Fix: `LSWTCS_ZPDFAKE` default on, written as Xenia does (clear the record; on an end, Total_A = ZPass_A = 1000, little-endian). Probably also the cause of open problem 1 (the ~800 colour-off 16x16 point draws are the query proxies; unanswered queries leave objects culled): not verified on the console.
+8. **Unwalked ring work behind a polled fence (run 176).** The ring is walked only from hooked D3D waits (fence, ring space, phase, swap); `GetData` reads the fence memory itself, so 3 kicked dwords (rptr 15815, CP_RB_WPTR 15818) holding the query's fence were never walked and sid 7 spun forever (main thread then waited on its critical section). Fix: in the `GetData` hook, when the answer is "not ready" and the ring has unwalked dwords, walk it and ask again (`LSWTCS_LOTR_QUERYWALK=0` off). Run 177: no hang.
 
 ## Techniques that worked
 - Diff the console log against the emulator log at the same point (job pushes, draw counts) before reading code: it points at the divergence.
@@ -25,7 +32,12 @@ Emulator and console (handheld, build 114/115): boot, legal screen, intro cutsce
 - Per-pass render-target measurements (`LSWTCS_GLDUMPAT`) on a capture frame; the console writes the same files.
 - Stage console tests with `tools/stage_console.py` (hashes, kept ELF, test request) and a Portuguese `LEIA-ME.md`.
 
+- **Per-thread "last function entered" with a stack walk** (`tools/gen_fn_counts.py`, `[LASTFN]`): every counted function stores its address, LR and r1 per scheduler id; the 10 s dump walks the guest back chain (saved LR at [prev sp - 8]). Found both run-170 deadlocks without a debugger (Ryubing's GDB stub crashed the run).
+- `tools/ppcdis.py ADDR...` prints a generated function's PowerPC listing; `--callers ADDR` lists direct callers.
+
 ## Mistakes (so they are not repeated)
+- "No ZPD packets in the stream" (runs 151-153) was measured before the game ever reached the level; a census only rules out what the run reached.
+
 - Took `shot_*.png` with md5 `4b9f2b10...` for the legal screen; it is the black frame. Compare images by looking at them, not only by hash.
 - Read the polled item of `sub_82B41588` from the queue head: the loop has already dequeued it (head was 0). Locals of generated code are not visible from a hook on the caller.
 - Static initializers read environment variables before `env.txt` is loaded (`g_phys_bump = lsw_phys_lo()`): `LSWTCS_PHYSLO` was ignored until made lazy.
@@ -52,6 +64,6 @@ Emulator and console (handheld, build 114/115): boot, legal screen, intro cutsce
 2. **Emulator resolve/sampling crop** (texture-side reads of render targets see 320 px, runs 105-120); the console does not show it. Emulator cannot judge final pictures until understood.
 3. **Rare `nouveau_bo_del` crash with a NULL device** (console 7, 11 s, not repeated in console 7b): a buffer released twice; suspect the texture-storage pool's last-reference path (`LSWTCS_BOPOOL=0` off).
 4. **Heap headroom:** 176 MB vs ~190-200 MB estimated; the console's `[LOTRHEAP]` minimum decides.
-5. **"Skip (Y)":** the emulator does not draw the scene; on the console the pad presses are not logged, so whether Y skips the cutscene is unknown.
-6. **State word 0x83114BE4 stays 12** while the game runs on; meaning unknown.
+5. **"Skip (Y)" (answered in the emulator, run 167):** Y at poll 541 skips the intro cutscene ("Load Successful" follows). Not yet checked on the console.
+6. **State word 0x83114BE4 stays 12** while the game runs on; 12 is also the value through the level in run 177, so it is a normal in-game state, not a stall (written by `sub_8274AEC0`).
 7. XGTile low-pointer diagnostics (`[XGTILEBAD]`, skip off by default) and `[LOTRALLOCBAD]` are kept as diagnostics.

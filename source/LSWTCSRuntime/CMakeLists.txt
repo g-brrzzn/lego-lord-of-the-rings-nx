@@ -115,7 +115,7 @@ endforeach()
 target_include_directories(lsw_avcodec PRIVATE "${FFMPEG_ROOT}/libavcodec")
 add_library(lsw_xma STATIC
     xma/lsw_xma.cc
-    "${XENIA_ROOT}/src/xenia/apu/xma_context.cc" "${XENIA_ROOT}/src/xenia/apu/xma_context_new.cc"
+    "${XENIA_ROOT}/src/xenia/apu/xma_context.cc" xma/xma_context_new.cc   # LOTR copy, run 169 skip-count scan
     "${XENIA_ROOT}/src/xenia/base/bit_stream.cc" "${XENIA_ROOT}/src/xenia/base/ring_buffer.cc"
     "${XENIA_ROOT}/src/xenia/base/mutex.cc")
 target_include_directories(lsw_xma PRIVATE

@@ -88,6 +88,19 @@ bool work_measured(uint32_t i) {
     const uint32_t e0 = ctx_dword(i, 0), e2 = ctx_dword(i, 2), bc = (d0 >> 22) & 31;
     if (bc) g_ob[i] += (((e0 >> 27) & 31) + bc - ((d0 >> 27) & 31)) % bc;
     if ((e2 & 0x3FFFFFF) > (d2 & 0x3FFFFFF)) g_ib[i] += (e2 & 0x3FFFFFF) - (d2 & 0x3FFFFFF);
+    // Run 168: every Work() that used up an input buffer (valid bit 1 -> 0) or raised an error, with the output total at that moment, to
+    // see whether the contexts that share one input buffer lose output at the buffer end (single buffering: in1 never valid).
+    {
+        const uint32_t v0 = ((d0 >> 20) & 1) | (((d0 >> 21) & 1) << 1), v1 = ((e0 >> 20) & 1) | (((e0 >> 21) & 1) << 1);
+        const uint32_t er0 = (d2 >> 26) & 31, er1 = (e2 >> 26) & 31;
+        if ((v0 & ~v1) || (er1 && er1 != er0)) {
+            static std::atomic<int> n{0};
+            if (n.fetch_add(1) < 400)
+                printf("[XMASWAP] ctx %u valid %u->%u err %u->%u off %u(pkt %u)->%u(pkt %u) cur %u->%u ob=%llu outw=%u outr=%u kick=%llu%c", i, v0, v1, er0, er1,
+                       d2 & 0x3FFFFFF, (d2 & 0x3FFFFFF) / 16384, e2 & 0x3FFFFFF, (e2 & 0x3FFFFFF) / 16384, (ctx_dword(i, 4) >> 31) & 1, (ctx_dword(i, 4) >> 31) & 1,
+                       (unsigned long long)g_ob[i], (e0 >> 27) & 31, ctx_dword(i, 9) & 31, (unsigned long long)g_ck[i], 10);
+        }
+    }
     return r;
 }
 void census_sample() {
@@ -103,18 +116,30 @@ void census_sample() {
 // Run 164: the packet headers of the shared input buffer (XMA2: byte0 bits 7-2 frame count, bits 1-0 + byte1 + byte2 bits 7-3 first-frame offset - 32,
 // byte2 bits 2-0 metadata, byte3 skip count), printed once per distinct buffer address, with the skip-chain each context would follow from its read offset.
 void census_headers(uint32_t i) {
-    static uint32_t shown[4]; static int ns = 0;
+    static uint64_t shown[24]; static int ns = 0;   // run 169: keyed by address and the first packets' bytes (a refill at the same address is shown again)
     const uint32_t in0 = ctx_dword(i, 5), pk = ctx_dword(i, 0) & 0xFFF;
     if (!in0 || !pk) return;
-    for (int k = 0; k < ns; ++k) if (shown[k] == in0) return;
-    if (ns < 4) shown[ns++] = in0;
     const uint8_t* b = ppc_view_base[in0 >> 29] + in0;
+    uint32_t sig = 0; for (uint32_t k = 0; k < pk && k < 8; ++k) sig = sig * 31 + *reinterpret_cast<const uint32_t*>(b + k * 2048 + 4);
+    const uint64_t key = (uint64_t(in0) << 32) | sig;
+    for (int k = 0; k < ns; ++k) if (shown[k] == key) return;
+    if (ns >= 24) return;
+    shown[ns++] = key;
     char line[1400]; int q = snprintf(line, sizeof line, "[XMAPKT] buffer %08X packets=%u first 24 headers (cnt/off/meta/skip):", in0, pk);
     for (uint32_t k = 0; k < pk && k < 24; ++k) {
         const uint8_t* h = b + k * 2048;
         q += snprintf(line + q, sizeof line - q, " %u:%u/%u/%u/%u", k, h[0] >> 2, (((h[0] & 3) << 13) | (h[1] << 5) | (h[2] >> 3)) + 32, h[2] & 7, h[3]);
     }
     printf("%s%c", line, 10);
+    // Run 169: every header of the buffer (in lines of 32), to read the skip counts around the 64-packet block boundary.
+    for (uint32_t k0 = 0; k0 < pk; k0 += 32) {
+        q = snprintf(line, sizeof line, "[XMAPKT] buffer %08X headers %u-%u (cnt/off/skip):", in0, k0, std::min(pk, k0 + 32) - 1);
+        for (uint32_t k = k0; k < pk && k < k0 + 32; ++k) {
+            const uint8_t* h = b + k * 2048;
+            q += snprintf(line + q, sizeof line - q, " %u:%u/%u/%u", k, h[0] >> 2, (((h[0] & 3) << 13) | (h[1] << 5) | (h[2] >> 3)) + 32, h[3]);
+        }
+        printf("%s%c", line, 10);
+    }
     uint32_t hist_skip[256] = {}, hist_meta[8] = {};
     for (uint32_t k = 0; k < pk; ++k) { const uint8_t* h = b + k * 2048; ++hist_skip[h[3]]; ++hist_meta[h[2] & 7]; }
     q = snprintf(line, sizeof line, "[XMAPKT] skip-count histogram (value:packets):");

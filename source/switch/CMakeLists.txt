@@ -210,7 +210,7 @@ target_compile_options(lsw_movie PRIVATE ${LSW_ARCH_FLAGS} -O2 -std=gnu11 ${LSW_
 # (futex, gettid) come from source/linux_shim.cpp, Win32 events from the win32 shim.
 add_library(lsw_xma STATIC
     "${LSW_ROOT}/LSWTCSRuntime/xma/lsw_xma.cc"
-    "${XENIA_ROOT}/src/xenia/apu/xma_context.cc" "${XENIA_ROOT}/src/xenia/apu/xma_context_new.cc"
+    "${XENIA_ROOT}/src/xenia/apu/xma_context.cc" "${LSW_ROOT}/LSWTCSRuntime/xma/xma_context_new.cc"   # LOTR copy (run 169: skip-count scan)
     "${XENIA_ROOT}/src/xenia/base/bit_stream.cc" "${XENIA_ROOT}/src/xenia/base/ring_buffer.cc"
     "${XENIA_ROOT}/src/xenia/base/mutex.cc" "${XENIA_ROOT}/src/xenia/base/memory.cc"
     "${XENIA_ROOT}/src/xenia/base/cvar.cc" source/xe_stubs.cc)
