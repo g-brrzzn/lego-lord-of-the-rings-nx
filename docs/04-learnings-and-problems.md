@@ -4,7 +4,7 @@ Short, evidence-qualified. Details and numbers are in `progress-log.md`.
 
 ## Where the game is
 Emulator and console (handheld, build 114/115): boot, legal screen, intro cutscene ("Skip (Y)"), "Load Successful", level jobs `1_1Prologue_IntroA/B`, 6 load episodes, no crash for 421-562 s, game heap minimum free 32 MB (176 MB heap). The picture is black from ~144 s on with ~1044 draws per replay while the game keeps running (frame counter, dt ~48 ms, state word 12).
-Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or skipped with Y), "Load Successful", the level's opening cutscene with audio, then the level itself: 3,300-4,300 draws per replay, the camera moving, no hang for 227 s. Not yet seen on the console (the emulator's pictures are cropped, problem 2).
+Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or skipped with Y), "Load Successful", the level's opening cutscene with audio, then the level itself: 3,300-4,300 draws per replay, the camera moving, no hang for 227 s. Console gameplay 1 (build 142): the level is reached and played by the script; HUD correct (studs, tutorial prompt), 3D scene garbled, ~2 frames/s (GPU 396 ms per frame, 5.2 M vertices).
 
 ## What fixed things (each with its evidence)
 1. **Static TLS block (PCR+0).** The game reads its current-thread descriptor as `[[r13]+4]`; the runtime left PCR+0 = 0, so every thread shared guest word 0x00000004. The one job-executor thread posted jobs for itself and polled for their result forever (Unload job, queue never empty, `ProcessResources` never pushed). Found by (a) comparing the console's job list with the emulator's (`ProcessResources` vs two `StreamingLevel::Unload`), (b) print hooks on AddRef / load / executor, (c) the triage session's static read. Fix: per-thread TLS block from the XEX TLS header (key 0x20104), `LSWTCS_LOTR_PCRTLS=0` off.
@@ -50,6 +50,8 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 - Took the first low-pointer crash for a timing problem; the `[GAMEOOM]` lines before it showed an exhausted heap (look at what is logged before a crash, not only at the crash).
 
 ## Open problems
+0. **Level performance (console, handheld):** GPU 396 ms per frame. The 2-tile G-buffer pass was drawn twice (fixed in build 148, not yet measured); shadow passes 2.2 M vertices (122 ms); ~100 ns per vertex in the G-buffer pass.
+0b. **Garbled 3D scene in the level (console):** HUD right, scene saturated blobs. Not located yet.
 1. **Black picture from ~144 s (console and emulator): the level's geometry is not drawn.** Console 7b had four `[GLDUMPAT]` rounds.
    - Rounds 1-2 (replays ~840 and ~1560, the intro cutscene) had pictures. Each frame had 1,158 MRT (nrt=3) draws and 1,910 plain draws, and draw #1000 had 200-326 k lit px. The composite chain therefore works.
    - From replay 2400 to the end (6840) every frame is the same: 1001-1005 draws, 109 plain, 18-22 MRT. Loading had finished: the resource queue was empty from frame ~2760.

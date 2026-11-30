@@ -2929,12 +2929,12 @@ uint32_t draw_color_targets(const LswGpuDrawRec& r) {
 // Zero means uncheckable and must never authorize a merge.
 // Split in two for the plan: a walk-time copy (tile_repeat) differs from its source only in the tile part, so the base
 // of its source stands for its own and its constants and geometry are not hashed again (run 6: up to 8 ms per replay).
-uint64_t draw_base_key(const LswGpuFrame& f, const LswGpuDrawRec& r) {
+uint64_t draw_base_key(const LswGpuFrame& f, const LswGpuDrawRec& r, bool range_data = true) {
     if (uint64_t(r.first_range) + r.range_count > f.ranges.size() ||
         r.ps_tex_count > 32 || r.vs_tex_count > 32 || r.ps_smp_count > 32 || r.vs_smp_count > 32) return 0;
     uint64_t k = XXH3_64bits(&r.vs_key, sizeof r.vs_key) ^ (r.ps_key * 0x9E3779B97F4A7C15ull);
     const uint32_t parts[] = {r.ib_count, r.ib_shm, r.ib_shm ? r.ib_off : 0u, r.vertex_count, r.surf_info,
-        r.color_info, r.depth_info, r.range_count, r.blendcontrol, r.depthcontrol, r.topology, r.ib_32bit,
+        r.color_info, r.depth_info, range_data ? r.range_count : 0u, r.blendcontrol, r.depthcontrol, r.topology, r.ib_32bit,
         r.edram_mode, r.color_mask, r.sc_mode_cntl, r.stencil_ref, r.stencil_ref_bf, r.ps_rt_mask,
         r.ps_writes_depth, r.gs_type, r.vs_size, r.ps_size, r.gs_size, r.cb_vsf_size, r.cb_psf_size,
         r.ps_tex_count, r.vs_tex_count, r.ps_smp_count, r.vs_smp_count};
@@ -2958,7 +2958,9 @@ uint64_t draw_base_key(const LswGpuFrame& f, const LswGpuDrawRec& r) {
     k = XXH3_64bits_withSeed(r.vs_tex_dim, r.vs_tex_count, k);
     k = XXH3_64bits_withSeed(r.ps_smp, r.ps_smp_count * sizeof r.ps_smp[0], k);
     k = XXH3_64bits_withSeed(r.vs_smp, r.vs_smp_count * sizeof r.vs_smp[0], k);
-    for (uint32_t q = 0; q < r.range_count; ++q) {
+    // Run 183-185: the loose key (aligned untile) leaves the vertex ranges out: a later tile's copy of a draw can carry none (the range was
+    // already recorded this frame) or a newer snapshot of the same buffer; the buffer address itself is in the fetch constants hashed above.
+    for (uint32_t q = 0; range_data && q < r.range_count; ++q) {
         const LswGpuRange& rg = f.ranges[r.first_range + q];
         const uint32_t rp[2] = {rg.phys, rg.size};
         k = XXH3_64bits_withSeed(rp, sizeof rp, k);
@@ -3011,7 +3013,9 @@ bool untile_on() {
 bool is_clear_quad(const LswGpuDrawRec& r) { return r.viewport[2] >= 4096.0f || r.viewport[3] >= 4096.0f; }
 bool g_ut_align_ab = false;   // state u (ab_cycle_tick)
 bool untile_align_on() {
-    static const bool env = env_on("LSWTCS_GLUNTILEALIGN", false);
+    // 30 Nov 2026 (runs 183-186): default on (LOTR level: the 2-tile G-buffer was drawn twice, console gameplay 1: passes 5/13, 1.15 M vertices
+    // each); with helper draws passed over, the loose key and the later tiles' own clears it merges the level frames. LSWTCS_GLUNTILEALIGN=0 off.
+    static const bool env = [] { const char* e = getenv("LSWTCS_GLUNTILEALIGN"); return !(e && e[0] == '0'); }();
     return env || g_ut_align_ab;
 }
 void plan_untile(LswGpuFrame& f, UntilePlan& p) {
@@ -3045,8 +3049,8 @@ void plan_untile(LswGpuFrame& f, UntilePlan& p) {
     // also counts as a neighbour when its number of non-clear draws is equal, and aligned_tile() below matches such tiles by those draws.
     const bool align = untile_align_on();
     std::vector<size_t> ncl(segs.size(), 0);
-    for (size_t j = 0; j < segs.size(); ++j)
-        for (size_t i = segs[j].d0; i < segs[j].d1; ++i) ncl[j] += !is_clear_quad(f.draws[i]);
+    for (size_t j = 0; j < segs.size(); ++j)   // run 182: small helper draws (<= 4 vertices, no textures) not counted, as aligned_tile passes them over
+        for (size_t i = segs[j].d0; i < segs[j].d1; ++i) { const LswGpuDrawRec& r = f.draws[i]; ncl[j] += !is_clear_quad(r) && !(r.vertex_count <= 4 && r.ps_tex_count == 0 && r.vs_tex_count == 0); }
     for (size_t j = 0; j < segs.size(); ++j) {
         const size_t len = segs[j].d1 - segs[j].d0;
         if (len < 8) continue;
@@ -3100,25 +3104,94 @@ void plan_untile(LswGpuFrame& f, UntilePlan& p) {
     // them. map[q] (q = index in tile 0's segment) = the tile's record index of the draw that repeats tile 0's draw q, or -1. Tile 0's
     // clear quads with no counterpart stay as they are (tile 0 draws them in its own rows); every clear quad of the later tile must find
     // a tile-0 clear quad with the same number of world draws before it and the same base key, or the group is refused.
-    auto aligned_tile = [&](const Seg& t0, const Seg& tk, std::vector<int64_t>& map) -> int {
+    auto aligned_tile = [&](const Seg& t0, const Seg& tk, std::vector<int64_t>& map, std::vector<std::pair<size_t, size_t>>& extra) -> int {
+        extra.clear();
         std::vector<size_t> n0, nk;
         for (size_t i = t0.d0; i < t0.d1; ++i) if (!is_clear_quad(f.draws[i])) n0.push_back(i);
         for (size_t i = tk.d0; i < tk.d1; ++i) if (!is_clear_quad(f.draws[i])) nk.push_back(i);
         if (n0.size() != nk.size() || n0.size() < 8) return UTR_LENGTH;
-        for (size_t i = 0; i < n0.size(); ++i)
-            if (!key[n0[i]] || key[n0[i]] != key[nk[i]])
-                return !key[n0[i]] || !key[nk[i]] ? UTR_UNCHECKABLE : base[n0[i]] != base[nk[i]] ? UTR_CONTENT : UTR_TILE;
+        static int ndiag = 0; static uint64_t diag_next = 0;   // 30 Nov 2026 (LOTR level, console gameplay 1): why aligned groups are refused, one per 50 replays
+        auto diag = [&](const char* what, size_t a, size_t b) {
+            if (ndiag >= 40 || g_replays < diag_next) return; ++ndiag; diag_next = g_replays + 50;
+            const LswGpuDrawRec& x = f.draws[a]; const LswGpuDrawRec& y = f.draws[b];
+            int vf = -1;   // first differing vertex float constant
+            if (x.cb_vsf_size == y.cb_vsf_size && size_t(x.cb_vsf_off) + x.cb_vsf_size <= f.arena.size() && size_t(y.cb_vsf_off) + y.cb_vsf_size <= f.arena.size())
+                for (uint32_t q = 0; q < x.cb_vsf_size / 4; ++q) if (memcmp(f.arena.data() + x.cb_vsf_off + q * 4, f.arena.data() + y.cb_vsf_off + q * 4, 4)) { vf = int(q); break; }
+            int pf = -1;
+            if (x.cb_psf_size == y.cb_psf_size && size_t(x.cb_psf_off) + x.cb_psf_size <= f.arena.size() && size_t(y.cb_psf_off) + y.cb_psf_size <= f.arena.size())
+                for (uint32_t q = 0; q < x.cb_psf_size / 4; ++q) if (memcmp(f.arena.data() + x.cb_psf_off + q * 4, f.arena.data() + y.cb_psf_off + q * 4, 4)) { pf = int(q); break; }
+            auto same_blk = [&](uint32_t oa, uint32_t ob, size_t n) { return size_t(oa) + n <= f.arena.size() && size_t(ob) + n <= f.arena.size() && !memcmp(f.arena.data() + oa, f.arena.data() + ob, n); };
+            bool rng = x.range_count == y.range_count;
+            for (uint32_t q = 0; rng && q < x.range_count; ++q) { const LswGpuRange& u = f.ranges[x.first_range + q]; const LswGpuRange& v = f.ranges[y.first_range + q]; rng = u.phys == v.phys && u.size == v.size && (u.arena_off == v.arena_off || (u.arena_off != kLswRangeResident && v.arena_off != kLswRangeResident && same_blk(u.arena_off, v.arena_off, u.size))); }
+            printf("[GLUNTILE]   %s detail: fetch %d bool %d ranges %d ib %d (shm %u/%u off %u/%u) tex fetch %d dim %d smp %d surf %08X/%08X color %08X/%08X mask %08X/%08X\n", what,
+                   int(same_blk(x.cb_fetch_off, y.cb_fetch_off, 768)), int(same_blk(x.cb_bool_off, y.cb_bool_off, 160)), int(rng),
+                   int(x.ib_count == y.ib_count && (x.ib_shm ? x.ib_off == y.ib_off : same_blk(x.ib_off, y.ib_off, size_t(x.ib_count) * (x.ib_32bit ? 4 : 2)))), x.ib_shm, y.ib_shm, x.ib_off, y.ib_off,
+                   int(x.ps_tex_count == y.ps_tex_count && !memcmp(x.ps_tex_fetch, y.ps_tex_fetch, x.ps_tex_count)), int(!memcmp(x.ps_tex_dim, y.ps_tex_dim, std::min<uint32_t>(x.ps_tex_count, 32))),
+                   int(x.ps_smp_count == y.ps_smp_count && !memcmp(x.ps_smp, y.ps_smp, x.ps_smp_count * sizeof x.ps_smp[0])), x.surf_info, y.surf_info, x.color_info, y.color_info, x.color_mask, y.color_mask);
+            for (uint32_t q = 0; q < std::max(x.range_count, y.range_count) && q < 4; ++q) {   // run 184: the ranges themselves
+                const bool hx = q < x.range_count, hy = q < y.range_count;
+                const LswGpuRange* u = hx ? &f.ranges[x.first_range + q] : nullptr; const LswGpuRange* v = hy ? &f.ranges[y.first_range + q] : nullptr;
+                printf("[GLUNTILE]   range %u: %08X/%u%s vs %08X/%u%s\n", q, u ? u->phys : 0u, u ? u->size : 0u, u && u->arena_off == kLswRangeResident ? " resident" : "",
+                       v ? v->phys : 0u, v ? v->size : 0u, v && v->arena_off == kLswRangeResident ? " resident" : "");
+            }
+            printf("[GLUNTILE] refuse %s replay %llu: draw %zu vs %zu clear %d/%d vs %016llX/%016llX ps %016llX/%016llX ib %u/%u verts %u/%u vsf %u/%u first vsf float %d (c%d.%d) psf %u/%u first psf float %d | "
+                   "depth %08X/%08X blend %08X/%08X tex %u/%u viewport %.0f,%.0f,%.0f,%.0f / %.0f,%.0f,%.0f,%.0f\n", what, (unsigned long long)g_replays, a, b,
+                   int(is_clear_quad(x)), int(is_clear_quad(y)), (unsigned long long)x.vs_key, (unsigned long long)y.vs_key, (unsigned long long)x.ps_key, (unsigned long long)y.ps_key,
+                   x.ib_count, y.ib_count, x.vertex_count, y.vertex_count, x.cb_vsf_size, y.cb_vsf_size, vf, vf >= 0 ? vf / 4 : -1, vf >= 0 ? vf % 4 : -1, x.cb_psf_size, y.cb_psf_size, pf,
+                   x.depthcontrol, y.depthcontrol, x.blendcontrol, y.blendcontrol, x.ps_tex_count, y.ps_tex_count,
+                   x.viewport[0], x.viewport[1], x.viewport[2], x.viewport[3], y.viewport[0], y.viewport[1], y.viewport[2], y.viewport[3]);
+        };
+        // 30 Nov 2026 (LOTR level and cutscenes, run 182): a later tile can carry a small helper draw tile 0 does not have (1 vertex, no textures, no
+        // depth, VS 51073F9DE49229D2), which shifted every pair after it. Such helpers (<= 4 vertices, no textures) on either side are now passed over;
+        // every other draw must still repeat tile 0's one by one. A passed-over helper of a later tile is skipped with the rest of that tile.
+        // LSWTCS_GLUNTILEHELPERS=0: the old one-by-one rule.
+        static const bool helpers_on = [] { const char* e = getenv("LSWTCS_GLUNTILEHELPERS"); return !(e && e[0] == '0'); }();
+        auto helper = [&](size_t i) { const LswGpuDrawRec& r = f.draws[i]; return helpers_on && r.vertex_count <= 4 && r.ps_tex_count == 0 && r.vs_tex_count == 0; };
+        if (!helpers_on && n0.size() != nk.size()) return UTR_LENGTH;
+        std::vector<std::pair<size_t, size_t>> pairs;
+        size_t i0 = 0, ik = 0;
+        while (i0 < n0.size() || ik < nk.size()) {
+            if (i0 < n0.size() && ik < nk.size() && key[n0[i0]] && key[n0[i0]] == key[nk[ik]]) { pairs.emplace_back(n0[i0], nk[ik]); ++i0; ++ik; continue; }
+            // Run 183: the same draw recorded for the two tiles at different moments, its vertex data snapshot changed in between (dynamic
+            // buffers); address and size are equal, so tile 0's record stands for both (LSWTCS_GLUNTILELOOSE=0: off).
+            static const bool loose_on = [] { const char* e = getenv("LSWTCS_GLUNTILELOOSE"); return !(e && e[0] == '0'); }();
+            if (loose_on && i0 < n0.size() && ik < nk.size()) {
+                const uint64_t b0 = draw_base_key(f, f.draws[n0[i0]], false), bk = draw_base_key(f, f.draws[nk[ik]], false);
+                if (b0 && b0 == bk && draw_tile_key(f, f.draws[n0[i0]], b0) == draw_tile_key(f, f.draws[nk[ik]], bk)) { pairs.emplace_back(n0[i0], nk[ik]); ++i0; ++ik; continue; }
+            }
+            if (ik < nk.size() && helper(nk[ik])) { ++ik; continue; }
+            if (i0 < n0.size() && helper(n0[i0])) { ++i0; continue; }
+            if (i0 >= n0.size() || ik >= nk.size()) return UTR_LENGTH;
+            if (key[n0[i0]] && key[nk[ik]] && base[n0[i0]] != base[nk[ik]]) diag("world", n0[i0], nk[ik]);
+            return !key[n0[i0]] || !key[nk[ik]] ? UTR_UNCHECKABLE : base[n0[i0]] != base[nk[ik]] ? UTR_CONTENT : UTR_TILE;
+        }
+        if (pairs.size() < 8) return UTR_LENGTH;
         map.assign(t0.d1 - t0.d0, -1);
-        for (size_t i = 0; i < n0.size(); ++i) map[n0[i] - t0.d0] = int64_t(nk[i]);
+        for (const auto& pr : pairs) map[pr.first - t0.d0] = int64_t(pr.second);
         std::vector<std::pair<size_t, size_t>> c0;   // (world draws before it, index) of tile 0's clear quads
-        for (size_t i = t0.d0, w = 0; i < t0.d1; ++i) { if (is_clear_quad(f.draws[i])) c0.emplace_back(w, i); else ++w; }
+        for (size_t i = t0.d0, w = 0; i < t0.d1; ++i) { if (is_clear_quad(f.draws[i])) c0.emplace_back(w, i); else if (!helper(i)) ++w; }
         std::vector<uint8_t> used(c0.size(), 0);
         for (size_t i = tk.d0, w = 0; i < tk.d1; ++i) {
-            if (!is_clear_quad(f.draws[i])) { ++w; continue; }
+            if (!is_clear_quad(f.draws[i])) { if (!helper(i)) ++w; continue; }
             bool found = false;
             for (size_t a = 0; a < c0.size() && !found; ++a)
                 if (!used[a] && c0[a].first == w && base[c0[a].second] == base[i]) { used[a] = 1; map[c0[a].second - t0.d0] = int64_t(i); found = true; }
-            if (!found) return UTR_CONTENT;
+            if (!found) {
+                // Run 183: a later tile's own EDRAM clear with no equal clear in tile 0 (other surface or constants). Drawn moved by the tile's
+                // offset right before tile 0's (w+1)-th world draw (after its last draw when there is none). LSWTCS_GLUNTILEXCLEAR=0: refuse, as before.
+                static const bool extra_on = [] { const char* e = getenv("LSWTCS_GLUNTILEXCLEAR"); return !(e && e[0] == '0'); }();
+                size_t anchor = SIZE_MAX;
+                for (size_t a = t0.d0, ww = 0; a < t0.d1; ++a) {
+                    if (is_clear_quad(f.draws[a]) || helper(a)) continue;
+                    if (ww == w) { anchor = a; break; }
+                    ++ww;
+                }
+                if (extra_on && anchor != SIZE_MAX && anchor > t0.d0) { extra.emplace_back(anchor - 1, i); continue; }
+                if (extra_on && anchor == SIZE_MAX) { extra.emplace_back(t0.d1 - 1, i); continue; }
+                size_t cand = SIZE_MAX; for (size_t a = 0; a < c0.size(); ++a) if (!used[a] && c0[a].first == w) { cand = c0[a].second; break; }
+                if (cand != SIZE_MAX) diag("clear", cand, i); else if (ndiag < 40 && g_replays >= diag_next) { ++ndiag; diag_next = g_replays + 50; printf("[GLUNTILE] refuse clear replay %llu: tile clear %zu after %zu world draws has no tile-0 clear there\n", (unsigned long long)g_replays, i, w); }
+                return UTR_CONTENT;
+            }
         }
         return -1;
     };
@@ -3131,11 +3204,13 @@ void plan_untile(LswGpuFrame& f, UntilePlan& p) {
         size_t m = j + 1;
         std::vector<int32_t> offs;
         std::vector<std::vector<int64_t>> maps;   // per later tile: empty = same index as in tile 0, else aligned_tile's map
+        std::vector<std::vector<std::pair<size_t, size_t>>> extras;   // per later tile: (tile-0 anchor, own clear) from aligned_tile
         int why = -1;   // why this group's next tile was refused
         while (m < segs.size()) {
             const Seg& tk = segs[m];
             bool same = false;
             std::vector<int64_t> map;
+            std::vector<std::pair<size_t, size_t>> extra;
             if (tk.d1 - tk.d0 != len) why = UTR_LENGTH;
             else {
                 same = true;
@@ -3149,7 +3224,7 @@ void plan_untile(LswGpuFrame& f, UntilePlan& p) {
                 }
             }
             if (!same && align) {
-                const int w = aligned_tile(t0, tk, map);
+                const int w = aligned_tile(t0, tk, map, extra);
                 if (w < 0) { same = true; why = -1; }
                 else if (why < 0 || why == UTR_LENGTH) why = w;
             }
@@ -3160,6 +3235,7 @@ void plan_untile(LswGpuFrame& f, UntilePlan& p) {
             if (!offs.empty() && off <= offs.back()) { why = UTR_ORDER; break; }
             offs.push_back(off);
             maps.push_back(std::move(map));
+            extras.push_back(std::move(extra));
             ++m;
         }
         auto at = [&](size_t k, size_t q) -> int64_t { const auto& mp = maps[k - j - 1]; return mp.empty() ? int64_t(segs[k].d0 + q) : mp[q]; };
@@ -3223,6 +3299,13 @@ void plan_untile(LswGpuFrame& f, UntilePlan& p) {
                     --p.skipped;
                     moved.emplace_back(uint32_t(t0.d0 + q), uint32_t(i));
                 }
+        for (size_t k = j + 1; k < m; ++k)   // run 183: a later tile's own clears (aligned_tile's extra)
+            for (const auto& ex : extras[k - j - 1]) {
+                p.act[ex.second] = UT_SHIFT_CLEAR;
+                p.arg[ex.second] = offs[k - j - 1] * int32_t(wsy);
+                --p.skipped;
+                moved.emplace_back(uint32_t(ex.first), uint32_t(ex.second));
+            }
         for (size_t k = j; k < m; ++k)
             for (size_t i = segs[k].d1; i < segs[k].r1; ++i) p.clear[i] = 1;
         p.clear[segs[m - 1].r1 - 1] = 2;
