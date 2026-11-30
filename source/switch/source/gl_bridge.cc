@@ -963,7 +963,17 @@ int prepare_full(Bridge& b, const uint32_t* regs_in, const uint32_t* vs_ucode_be
     auto ci = regs.Get<reg::RB_COLOR_INFO>(reg::RB_COLOR_INFO::rt_register_indices[i]);
     if (ci.color_format == xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA)
       flags |= SpirvShaderTranslator::kSysFlag_ConvertColor0ToGamma << i;
-    sc.color_exp_bias[i] = xe::memory::Reinterpret<float>(int32_t(0x3F800000 + (int32_t(ci.color_exp_bias) << 23)));
+    // 30 Nov 2026 (LOTR console gameplay 3): k_16_16 / k_16_16_16_16 render targets hold -32...32 on the Xenos; the host keeps them as
+    // RG16 / RGBA16 SNORM (-1...1, gl_rt.inc rt_color_format), so the output is divided by 32 as Xenia's host-RT path does
+    // (vulkan_command_processor.cc "Remap from -32...32 to -1...1", losing blending correctness). Without it every value past 1 was
+    // clamped, then multiplied back by 32 when sampled: the level's bloom chain (RGBA16 SNORM 640x360 ... 160x96) turned into saturated
+    // blobs. LSWTCS_GLRGBA16RANGE=0: off (as before).
+    static const bool rgba16_range = [] { const char* e = getenv("LSWTCS_GLRGBA16RANGE"); return !(e && e[0] == '0'); }();
+    int32_t exp_bias = int32_t(ci.color_exp_bias);
+    if (rgba16_range && (ci.color_format == xenos::ColorRenderTargetFormat::k_16_16 ||
+                         ci.color_format == xenos::ColorRenderTargetFormat::k_16_16_16_16))
+      exp_bias -= 5;
+    sc.color_exp_bias[i] = xe::memory::Reinterpret<float>(int32_t(0x3F800000 + (exp_bias << 23)));
   }
   sc.flags = flags;
   sc.vertex_index_endian = xenos::Endian(index_endian & 3);
