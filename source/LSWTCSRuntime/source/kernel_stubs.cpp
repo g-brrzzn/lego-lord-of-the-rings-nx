@@ -3246,10 +3246,39 @@ PPC_FUNC(__imp__NtOpenFile) {
     }
 }
 
+#ifdef LSW_GAME_LOTR
+// 30 Nov 2026 ([VFBOUNDS] follow-up): the last 65,536 NtReadFile destinations (physical address, length, handle, file offset, time), so a
+// census that finds foreign bytes in an index buffer can name the reads that covered them.
+struct LotrReadRec { uint32_t phys, len, handle; uint64_t off; uint64_t ms; };
+static uint32_t g_lotr_draw_pkt = 0, g_lotr_draw_ib = 0;   // guest address of the DRAW_INDX packet being recorded, and of its IB
+static LotrReadRec g_lotr_reads[65536];
+static std::atomic<uint64_t> g_lotr_reads_n{0};
+static void lotr_reads_covering(uint32_t phys, const char* what) {
+    const uint64_t n = g_lotr_reads_n.load();
+    int shown = 0;
+    for (uint64_t k = n; k > 0 && k + 65536 > n && shown < 4; --k) {
+        const LotrReadRec& r = g_lotr_reads[(k - 1) & 65535];
+        if (phys >= r.phys && phys < r.phys + r.len) {
+            printf("[VFBOUNDS]     %s %08X lies in read #%llu: dest %08X len %u handle %08X file offset %llX at t=%llus\n", what, phys, (unsigned long long)(k - 1), r.phys, r.len, r.handle,
+                   (unsigned long long)r.off, (unsigned long long)((r.ms - g_lotr_t0) / 1000));
+            ++shown;
+        }
+    }
+    if (!shown) printf("[VFBOUNDS]     %s %08X: no recorded read covers it (%llu reads so far)\n", what, phys, (unsigned long long)n);
+}
+#endif
 PPC_FUNC(__imp__NtReadFile) {
     PPC_FUNC_PROLOGUE();
     // r3=handle, r4=Event, r5=APC, r6=APCctx, r7=PIOSB,
     // r8=Buffer, r9=Length, r10=PLARGE_INTEGER ByteOffset
+#ifdef LSW_GAME_LOTR
+    {
+        const uint32_t op = ctx.r10.u32;
+        const uint64_t off = (op && op != 0xFFFFFFFFu) ? (((uint64_t)PPC_LOAD_U32(op) << 32) | PPC_LOAD_U32(op + 4)) : ~0ull;
+        const uint64_t k = g_lotr_reads_n.fetch_add(1);
+        g_lotr_reads[k & 65535] = {ctx.r8.u32 & 0x1FFFFFFFu, ctx.r9.u32, ctx.r3.u32, off, lotr_wait_now_ms()};
+    }
+#endif
     { static std::atomic<uint32_t> _rn{0}; uint32_t c=++_rn;
       if (c<=40) dbg_ram("[NtReadFile] call#%u handle=0x%08X len=0x%X buf=0x%08X\n", c, ctx.r3.u32, ctx.r9.u32, ctx.r8.u32); }
     uint32_t handle  = ctx.r3.u32;
@@ -6402,6 +6431,135 @@ static bool gpu_record_draw(uint32_t initiator, uint32_t dma_base, uint32_t dma_
                                    edram_mode, g_vs_addr, g_vs_size, g_ps_addr, g_ps_size, rec ? 1 : 0); fflush(stdout); }
     return rec;
 }
+
+#ifdef LSW_GAME_LOTR
+// 30 Nov 2026 (LOTR, [MEMEXPCPU], LSWTCS_LOTR_MEMEXPORTCPU=0 off): the level's only memexport VS is a GPU memory copy. Per vertex
+// it fetches 64 bytes (vf0, stride 16 dwords, 8 x FMT_16_16_16_16 integer, read .yxwz) and exports them through two `alloc export`s
+// of 4 elements each: eA = (v - c1.x) * c255.w * c255.xyxx + c0, the second at + c255.z elements. The GL replay has no memexport, so
+// the draw was dropped and the copy never happened: the level's index / vertex buffers kept older bytes (stretched triangles, console
+// gameplay 2). The same pattern as Xenia's note on 41560817 "texture memory copying" (xenos.h, xe_gpu_memexport_stream_t). It runs here,
+// on the CPU, when the walk records the draw, i.e. in command-stream order. Per 32-bit word: the fetch's endian swap, then the .yxwz
+// halves swap, then the export's endian swap (8in32 fetch + 8in16 export = an exact byte copy). Stream constant c0: X = dword base
+// address | 0x40000000, Y = 2^23, Z = endian (bits 0-2), format (bits 8-13), W = 2^23 + element count. Exports past the count or
+// with a bad index exponent are dropped (as on the GPU).
+// The last 8,192 copies' destinations, for the [VFBOUNDS] census (was a bad buffer written by a copy, and how many frames ago).
+struct LotrMemexpRec { uint32_t lo, hi, src, frame; uint64_t seq; };
+static constexpr uint32_t kLotrMemexpRing = 8192;
+static LotrMemexpRec g_lotr_memexp[kLotrMemexpRing];
+static uint64_t g_lotr_memexp_n = 0;
+static void lotr_memexp_covering(uint32_t phys, const char* what) {
+    const uint64_t n = g_lotr_memexp_n;
+    for (uint64_t k = n; k > 0 && n - k < kLotrMemexpRing; --k) {
+        const LotrMemexpRec& m = g_lotr_memexp[(k - 1) % kLotrMemexpRing];
+        if (phys >= m.lo && phys < m.hi) {
+            printf("[VFBOUNDS]     %s %08X was written by memexport copy #%llu (%08X-%08X from %08X) in frame %u (now %u)\n", what, phys,
+                   (unsigned long long)m.seq, m.lo, m.hi, m.src, m.frame, g_shm_frame);
+            return;
+        }
+    }
+    printf("[VFBOUNDS]     %s %08X: no memexport copy in the last %llu wrote it\n", what, phys, (unsigned long long)std::min<uint64_t>(n, kLotrMemexpRing));
+}
+static bool lotr_memexport_cpu(uint32_t initiator, uint32_t dma_base, uint32_t dma_size, const uint8_t* inline_idx, uint32_t inline_words,
+                               uint32_t em_mask, uint32_t fetch_slot, uint64_t ucode_hash) {
+    static const bool on = [] { const char* e = getenv("LSWTCS_LOTR_MEMEXPORTCPU"); return !(e && e[0] == '0'); }();
+    if (!on || !em_mask) return false;
+    static uint64_t n_draws = 0, n_verts = 0, n_bytes = 0, n_drop = 0, n_skip = 0;
+    static uint32_t shown = 0;
+    auto fl = [](uint32_t u) { float x; __builtin_memcpy(&x, &u, 4); return x; };
+    auto bits = [](float x) { uint32_t u; __builtin_memcpy(&u, &x, 4); return u; };
+    auto skip = [&](const char* why) {
+        ++n_skip;
+        if (shown < 12) { ++shown; printf("[MEMEXPCPU] VS ucode %016llX (eM 0x%02X) not run on the CPU: %s\n", (unsigned long long)ucode_hash, em_mask, why); fflush(stdout); }
+        return false;
+    };
+    if (ucode_hash != 0x91708C9DCC609E7Full) return skip("not the known copy shader");
+    const uint32_t* c0 = &g_xe_regs[0x4000];
+    const uint32_t* c1 = &g_xe_regs[0x4004];
+    const uint32_t* c255 = &g_xe_regs[0x4000 + 255 * 4];
+    if ((c0[0] >> 30) != 1 || (c0[2] >> 20) != 0x4B0 || (c0[3] >> 23) != 0x96) return skip("stream constant c0 not in the packed form");
+    const uint32_t dst_base = (c0[0] & 0x3FFFFFFFu) << 2, ex_endian = c0[2] & 7u, ex_format = (c0[2] >> 8) & 63u, count = c0[3] & 0x7FFFFFu;
+    if (ex_format != 26 || ex_endian > 3) return skip("export format not 16_16_16_16 or endian not 0-3");
+    if (fl(c255[0]) != 0.0f || fl(c255[1]) != 1.0f) return skip("c255.xy not (0, 1)");
+    // The shader's vf0 is the binding's fetch constant as Xenia analyses it (run 199: slot 95, registers 0x48BE/0x48BF; register 0x4800 held
+    // another buffer, so builds 158-160 copied the wrong bytes).
+    if (fetch_slot > 95) return skip("no vertex binding");
+    const uint32_t f0 = g_xe_regs[0x4800 + fetch_slot * 2], f1 = g_xe_regs[0x4801 + fetch_slot * 2];
+    const uint32_t src_base = f0 & 0xFFFFFFFCu & 0x1FFFFFFFu, fe_endian = f1 & 3u, src_size = ((f1 >> 2) & 0xFFFFFFu) * 4u;
+    const uint32_t n = initiator >> 16, src = (initiator >> 6) & 3;
+    const bool idx32 = (initiator >> 11) & 1;
+    if (src == 1) return skip("immediate indices");
+    const uint32_t ib_endian = dma_size >> 30;
+    const uint8_t* ib = src == 0 ? g_base + 0x80000000ull + ((dma_base & 0x1FFFFFFFu) & ~(idx32 ? 3u : 1u)) : nullptr;
+    (void)inline_idx; (void)inline_words;
+    const uint32_t vmax = g_xe_regs[0x2100] & 0xFFFFFFu, vmin = g_xe_regs[0x2101] & 0xFFFFFFu, voff = g_xe_regs[0x2102] & 0xFFFFFFu;
+    const float c1x = fl(c1[0]), c255z = fl(c255[2]), c255w = fl(c255[3]), c0y = fl(c0[1]);
+    auto swap = [](uint32_t v, uint32_t e) {
+        if (e == 1) return ((v & 0x00FF00FFu) << 8) | ((v >> 8) & 0x00FF00FFu);
+        if (e == 2) return __builtin_bswap32(v);
+        if (e == 3) return (v >> 16) | (v << 16);
+        return v;
+    };
+    uint8_t* mem = g_base + 0x80000000ull;
+    if (n_draws < 40) {   // build 160: run 198 showed the bad buffers were written by copies with texture-like bytes; where does the source index come from
+        printf("[MEMEXPCPU] regs copy %llu (fetch slot %u): n %u src %u idx32 %u dma %08X/%08X | INDX_OFFSET %06X MIN %06X MAX %06X | vf0 %08X %08X | c0 %08X %08X %08X %08X c1 %08X %08X | c255 %08X %08X %08X %08X | "
+               "src[0] %08X %08X dst[0] %08X %08X\n", (unsigned long long)n_draws, fetch_slot, n, src, idx32 ? 1u : 0u, dma_base, dma_size, voff, vmin, vmax, f0, f1, c0[0], c0[1], c0[2], c0[3], c1[0], c1[1],
+               c255[0], c255[1], c255[2], c255[3], *reinterpret_cast<const uint32_t*>(mem + ((src_base + uint64_t(voff) * 64) & 0x1FFFFFFFu)),
+               *reinterpret_cast<const uint32_t*>(mem + ((src_base + uint64_t(voff) * 64 + 4) & 0x1FFFFFFFu)), *reinterpret_cast<const uint32_t*>(mem + (dst_base & 0x1FFFFFFFu)),
+               *reinterpret_cast<const uint32_t*>(mem + ((dst_base + 4) & 0x1FFFFFFFu)));
+        if (g_lotr_draw_pkt) {   // the packets before this draw (register writes)
+            uint8_t* base = g_base;
+            printf("[MEMEXPCPU]   packet at %08X:", g_lotr_draw_pkt);
+            for (int q = -24; q < 4; ++q) printf("%s%08X", q == 0 ? " [" : " ", PPC_LOAD_U32(g_lotr_draw_pkt + q * 4));
+            printf("\n");
+        }
+        fflush(stdout);
+    }
+    uint32_t lo = UINT32_MAX, hi = 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        uint32_t vi = i;
+        if (src == 0) {
+            if (idx32) vi = swap(*reinterpret_cast<const uint32_t*>(ib + i * 4), ib_endian);
+            else { uint16_t h = *reinterpret_cast<const uint16_t*>(ib + i * 2); if (ib_endian == 1 || ib_endian == 2) h = uint16_t((h >> 8) | (h << 8)); vi = h; }
+        }
+        vi = (vi + voff) & 0xFFFFFFu;
+        vi = std::min(std::max(vi, vmin), vmax);
+        const uint64_t s0 = uint64_t(vi) * 64;
+        if (s0 + 64 > src_size) { n_drop += 8; continue; }
+        float r = (float(vi) - c1x) * c255w;
+        for (int ex = 0; ex < 2; ++ex) {
+            if (ex) r = c255z + r;
+            const uint32_t y = bits(r * 1.0f + c0y);
+            if ((y >> 23) != 0x96) { n_drop += 4; continue; }   // sign 0, exponent 23
+            const uint32_t elem = y & 0x7FFFFFu;
+            for (uint32_t k = 0; k < 4; ++k) {
+                if (elem + k >= count) { ++n_drop; continue; }
+                const uint32_t sp = (src_base + uint32_t(s0) + ex * 32 + k * 8) & 0x1FFFFFFFu;
+                const uint32_t dp = (dst_base + (elem + k) * 8) & 0x1FFFFFFFu;
+                for (uint32_t w = 0; w < 2; ++w) {
+                    uint32_t v = swap(*reinterpret_cast<const uint32_t*>(mem + sp + w * 4), fe_endian);
+                    v = (v >> 16) | (v << 16);
+                    *reinterpret_cast<uint32_t*>(mem + dp + w * 4) = swap(v, ex_endian);
+                }
+                lo = std::min(lo, dp); hi = std::max(hi, dp + 8);
+                n_bytes += 8;
+            }
+        }
+        ++n_verts;
+    }
+    if (hi > lo) for (uint32_t p = lo & ~(kShmPageSize - 1); p < hi; p += kShmPageSize) gpu_shm_invalidate(p);
+    if (hi > lo) { LotrMemexpRec& m = g_lotr_memexp[g_lotr_memexp_n++ % kLotrMemexpRing]; m.lo = lo; m.hi = hi; m.src = src_base; m.frame = g_shm_frame; m.seq = n_draws + 1; }
+    ++n_draws;
+    if (n_draws <= 6 || (n_draws % 2000) == 0) {
+        printf("[MEMEXPCPU] draw %llu: %u vertices (src %u, prim %u), copy %08X/%u bytes (fetch endian %u) -> %08X (export endian %u, %u elements), "
+               "c1.x %g c255.zw %g %g, written %08X-%08X; total %llu draws, %llu vertices, %llu bytes, %llu elements dropped, %llu skipped\n",
+               (unsigned long long)n_draws, n, src, initiator & 0x3F, src_base, src_size, fe_endian, dst_base, ex_endian, count, c1x, c255z, c255w,
+               hi > lo ? lo : 0, hi, (unsigned long long)n_draws, (unsigned long long)n_verts, (unsigned long long)n_bytes, (unsigned long long)n_drop,
+               (unsigned long long)n_skip);
+        fflush(stdout);
+    }
+    return true;
+}
+#endif
 static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t dma_size,
                                  const uint8_t* inline_idx, uint32_t inline_words, uint32_t edram_mode) {
     if (!gpudraw_on()) return false;
@@ -6449,6 +6607,9 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
                                    ps_ok ? reinterpret_cast<const uint32_t*>(lsw_host(g_ps_addr)) : nullptr,
                                    ps_ok ? g_ps_size : 0, endian, 1280, 720, &d);
     g_gpuprof[GP_PREPARE] += gp_now() - gp0;
+#ifdef LSW_GAME_LOTR
+    if (!prepared && d.vs_memexport && lotr_memexport_cpu(initiator, dma_base, dma_size, inline_idx, inline_words, d.vs_memexport, d.vs_memexport_fetch, d.vs_ucode_hash)) return true;
+#endif
     if (!prepared) {
         static int nfail = 0; if (++nfail <= 10) dbg_ram("[GPUDRAW] prepare failed VS=0x%08X/%u PS=0x%08X/%u\n", g_vs_addr, g_vs_size, g_ps_addr, g_ps_size);
         return false;
@@ -6666,6 +6827,89 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
         const uint8_t* srcp = (src == 0) ? (g_base + 0x80000000u + ((dma_base & 0x1FFFFFFFu) & ~(idx32 ? 3u : 1u))) : inline_idx;
         if (src == 1 && bytes > inline_words * 4) bytes = inline_words * 4;
         uint32_t esz = idx32 ? 4u : 2u, n = bytes / esz;
+#ifdef LSW_GAME_LOTR
+        {   // 30 Nov 2026 [VFBOUNDS] (LOTR diagnostic, LSWTCS_VFBOUNDS=0 off): console gameplay 2 showed the level's G-buffer draws as triangles
+            // stretched across the screen. The translated VS returns 0 for a vertex word past the fetch constant's size (LSWTCS_VFETCHCLAMP);
+            // the 360 reads memory there. One frame in 300: each indexed draw's largest index (+ VGT_INDX_OFFSET) times the binding stride,
+            // against each fetch size; per frame a summary and the first 6 draws that read past their size.
+            static const bool vfb = [] { const char* e = getenv("LSWTCS_VFBOUNDS"); return !(e && e[0] == '0'); }();
+            static uint32_t vfb_frame = ~0u; static uint32_t vfb_draws = 0, vfb_over = 0, vfb_shown = 0; static uint64_t vfb_worst = 0;
+            if (vfb && (g_shm_frame % 300) == 150 && src == 0 && n) {
+                if (vfb_frame != g_shm_frame) {
+                    if (vfb_frame != ~0u && vfb_draws) { printf("[VFBOUNDS] frame %u: %u indexed draws checked, %u read past a fetch size (worst %llu bytes past)\n", vfb_frame, vfb_draws, vfb_over, (unsigned long long)vfb_worst); fflush(stdout); }
+                    vfb_frame = g_shm_frame; vfb_draws = vfb_over = vfb_shown = 0; vfb_worst = 0;
+                }
+                const uint32_t endian = (dma_size >> 30) & 3;
+                uint32_t mx = 0;
+                for (uint32_t q = 0; q < n; ++q) {
+                    uint32_t v;
+                    if (idx32) { v = *reinterpret_cast<const uint32_t*>(srcp + q * 4); if (endian == 2) v = __builtin_bswap32(v); else if (endian == 3) v = (v >> 16) | (v << 16); else if (endian == 1) v = ((v & 0x00FF00FFu) << 8) | ((v >> 8) & 0x00FF00FFu); }
+                    else { uint16_t h = *reinterpret_cast<const uint16_t*>(srcp + q * 2); if (endian == 1 || endian == 2) h = uint16_t((h >> 8) | (h << 8)); v = h; }
+                    if (v != (idx32 ? 0xFFFFFFFFu : 0xFFFFu) && v > mx) mx = v;   // the reset index does not fetch
+                }
+                const uint32_t vbase = g_xe_regs[0x2102];   // VGT_INDX_OFFSET
+                ++vfb_draws;
+                bool over = false;
+                for (uint32_t i = 0; i < d.vfetch_count; ++i) {
+                    if (!d.vfetch_stride[i]) continue;
+                    const uint64_t need = (uint64_t(mx) + vbase + 1) * d.vfetch_stride[i] * 4;
+                    if (need > d.vfetch_size[i]) {
+                        over = true; vfb_worst = std::max<uint64_t>(vfb_worst, need - d.vfetch_size[i]);
+                        if (vfb_shown < 6) { ++vfb_shown; printf("[VFBOUNDS]   draw VS %016llX: %u indices (%s, endian %u), max index %u + base %u, fetch %u stride %u words: needs %llu bytes, size %u at %08X\n",
+                            (unsigned long long)r.vs_key, n, idx32 ? "32-bit" : "16-bit", endian, mx, vbase, i, d.vfetch_stride[i], (unsigned long long)need, d.vfetch_size[i], d.vfetch_addr[i]);
+                            lotr_memexp_covering(dma_base & 0x1FFFFFFFu, "index buffer");   // build 159: written by a GPU copy?
+                            lotr_memexp_covering(d.vfetch_addr[i] & 0x1FFFFFFFu, "vertex buffer");
+                            fflush(stdout); }
+                    }
+                }
+                vfb_over += over;
+                if (over && mx > 60000 && vfb_shown <= 6) {   // run 189: max indices near 65535 in most draws; the raw values and where the large ones are
+                    static int raw_shown = 0;
+                    if (raw_shown < 6) {
+                        ++raw_shown;
+                        uint32_t big = 0, first_big = UINT32_MAX;
+                        for (uint32_t q = 0; q < n; ++q) { const uint16_t h = idx32 ? 0 : *reinterpret_cast<const uint16_t*>(srcp + q * 2); const uint16_t v = uint16_t((h >> 8) | (h << 8)); if (!idx32 && v > 60000 && v != 0xFFFF) { ++big; if (first_big == UINT32_MAX) first_big = q; } }
+                        printf("[VFBOUNDS]   raw (draw VS %016llX, dma %08X/%08X, %u of %u indices > 60000, first at %u):", (unsigned long long)r.vs_key, dma_base, dma_size, big, n, first_big);
+                        for (uint32_t q = 0; q < n && q < 24; ++q) printf(" %02X%02X", srcp[q * esz], srcp[q * esz + 1]);
+                        if (first_big != UINT32_MAX) { printf(" | at %u:", first_big); for (uint32_t q = first_big > 4 ? first_big - 4 : 0; q < n && q < first_big + 8; ++q) printf(" %02X%02X", srcp[q * esz], srcp[q * esz + 1]); }
+                        printf("\n");
+                        const uint32_t ibp = (dma_base & 0x1FFFFFFFu) & ~1u;
+                        if (g_lotr_draw_pkt) {   // the command stream around this draw
+                            uint8_t* base = g_base;
+                            printf("[VFBOUNDS]     packet at %08X in IB %08X:", g_lotr_draw_pkt, g_lotr_draw_ib);
+                            for (int q = -12; q < 8; ++q) { const uint32_t a = g_lotr_draw_pkt + q * 4; printf("%s%08X", q == 0 ? " [" : " ", PPC_LOAD_U32(a)); if (q == 0) printf("]"); }
+                            printf("\n");
+                        }
+                        lotr_reads_covering(ibp, "index buffer start");
+                        if (first_big != UINT32_MAX) lotr_reads_covering(ibp + first_big * 2, "first foreign index");
+                        if (first_big != UINT32_MAX) {   // where else do the 32 foreign bytes occur (a copy of what?) in physical memory 0x04000000-0x20000000
+                            const uint32_t gp = (ibp + first_big * 2) & ~3u;
+                            const uint8_t* pat = g_base + 0x80000000ull + gp;
+                            const uint8_t* mem = g_base + 0x80000000ull;
+                            int hits = 0;
+                            for (uint32_t a = 0x04000000u; a + 32 <= 0x20000000u && hits < 4; a += 4) {
+                                if (a == gp || mem[a] != pat[0] || memcmp(mem + a, pat, 32)) continue;
+                                printf("[VFBOUNDS]     the 32 bytes at %08X also at %08X (distance %+lld)\n", gp, a, (long long)a - (long long)gp); ++hits;
+                            }
+                            if (!hits) printf("[VFBOUNDS]     the 32 bytes at %08X occur nowhere else\n", gp);
+                            // and the bytes just before the IB and after its end
+                            printf("[VFBOUNDS]     around: before IB:"); for (int q = -16; q < 0; q += 2) printf(" %02X%02X", mem[ibp + q], mem[ibp + q + 1]);
+                            printf(" | IB end (%08X):", ibp + n * 2); for (uint32_t q = 0; q < 16; q += 2) printf(" %02X%02X", mem[ibp + n * 2 + q], mem[ibp + n * 2 + q + 1]);
+                            printf("\n");
+                        }
+                        {   // the physical block (MmAllocatePhysicalMemoryEx) that holds the index buffer
+                            std::lock_guard<std::mutex> lk(g_phys_mutex);
+                            bool found = false;
+                            for (const auto& b : g_phys_sizes) if (((b.first & 0x1FFFFFFFu) <= ibp) && (ibp < (b.first & 0x1FFFFFFFu) + b.second)) {
+                                printf("[VFBOUNDS]     index buffer is in physical block %08X size %X\n", b.first, b.second); found = true; break; }
+                            if (!found) printf("[VFBOUNDS]     index buffer is in no live physical block\n");
+                        }
+                        fflush(stdout);
+                    }
+                }
+            }
+        }
+#endif
         // Switch (LSWTCS_IBSHM, default on there, off on PC whose replay reads indices from the arena):
         // guest index buffers go through shared-memory residency like vertex data, so unchanged index
         // pages are not copied every frame. Indices were ~1 MB of the ~2 MB hub arena, and every byte
@@ -7386,6 +7630,9 @@ static void pm4_extract_ib(uint32_t phys_addr, uint32_t dword_count, int depth) 
                     uint32_t init0 = ib_rd(pos + (op == 0x22 ? 2 : 1));
                     uint32_t srcsel = (init0 >> 6) & 3;   // 0 = DMA indices, 1 = immediate, 2 = auto
                     bool gpu_done = false;
+#ifdef LSW_GAME_LOTR
+                    g_lotr_draw_pkt = guest_base + pos * 4; g_lotr_draw_ib = guest_base;   // [VFBOUNDS]: the packet of the draw being recorded
+#endif
                     if (op == 0x22 && body >= 4)
                         gpu_done = gpu_record_draw(ib_rd(pos + 2), ib_rd(pos + 3), ib_rd(pos + 4), nullptr, 0);
                     else if (srcsel == 2)

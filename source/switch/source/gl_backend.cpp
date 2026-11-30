@@ -3054,8 +3054,12 @@ void plan_untile(LswGpuFrame& f, UntilePlan& p) {
     for (size_t j = 0; j < segs.size(); ++j) {
         const size_t len = segs[j].d1 - segs[j].d0;
         if (len < 8) continue;
-        const bool next = j + 1 < segs.size() && (segs[j + 1].d1 - segs[j + 1].d0 == len || (align && ncl[j + 1] == ncl[j] && ncl[j] >= 8));
-        const bool prev = j > 0 && (segs[j - 1].d1 - segs[j - 1].d0 == len || (align && ncl[j - 1] == ncl[j] && ncl[j] >= 8));
+        // Console gameplay 2 (30 Nov 2026): the level's two tiles had 835 / 811 world draws (draws predicated out of one tile), so equal counts
+        // never made them candidates. With gaps on (LSWTCS_GLUNTILEGAPS, default on) counts within 10 % are enough; aligned_tile pairs them.
+        static const bool gaps_cand = [] { const char* e = getenv("LSWTCS_GLUNTILEGAPS"); return !(e && e[0] == '0'); }();
+        auto near_n = [&](size_t a, size_t b) { return a == b || (gaps_cand && a >= 8 && b >= 8 && std::max(a, b) - std::min(a, b) <= std::max(a, b) / 10); };
+        const bool next = j + 1 < segs.size() && (segs[j + 1].d1 - segs[j + 1].d0 == len || (align && near_n(ncl[j + 1], ncl[j]) && ncl[j] >= 8));
+        const bool prev = j > 0 && (segs[j - 1].d1 - segs[j - 1].d0 == len || (align && near_n(ncl[j - 1], ncl[j]) && ncl[j] >= 8));
         if (!next && !prev) continue;
         for (size_t i = segs[j].d0; i < segs[j].d1; ++i) {
             const LswGpuDrawRec& r = f.draws[i];
@@ -3149,23 +3153,51 @@ void plan_untile(LswGpuFrame& f, UntilePlan& p) {
         auto helper = [&](size_t i) { const LswGpuDrawRec& r = f.draws[i]; return helpers_on && r.vertex_count <= 4 && r.ps_tex_count == 0 && r.vs_tex_count == 0; };
         if (!helpers_on && n0.size() != nk.size()) return UTR_LENGTH;
         std::vector<std::pair<size_t, size_t>> pairs;
-        size_t i0 = 0, ik = 0;
-        while (i0 < n0.size() || ik < nk.size()) {
-            if (i0 < n0.size() && ik < nk.size() && key[n0[i0]] && key[n0[i0]] == key[nk[ik]]) { pairs.emplace_back(n0[i0], nk[ik]); ++i0; ++ik; continue; }
-            // Run 183: the same draw recorded for the two tiles at different moments, its vertex data snapshot changed in between (dynamic
-            // buffers); address and size are equal, so tile 0's record stands for both (LSWTCS_GLUNTILELOOSE=0: off).
-            static const bool loose_on = [] { const char* e = getenv("LSWTCS_GLUNTILELOOSE"); return !(e && e[0] == '0'); }();
-            if (loose_on && i0 < n0.size() && ik < nk.size()) {
-                const uint64_t b0 = draw_base_key(f, f.draws[n0[i0]], false), bk = draw_base_key(f, f.draws[nk[ik]], false);
-                if (b0 && b0 == bk && draw_tile_key(f, f.draws[n0[i0]], b0) == draw_tile_key(f, f.draws[nk[ik]], bk)) { pairs.emplace_back(n0[i0], nk[ik]); ++i0; ++ik; continue; }
+        // Run 183: the same draw recorded for the two tiles at different moments, its vertex data snapshot changed in between (dynamic
+        // buffers); address and size are equal, so tile 0's record stands for both (LSWTCS_GLUNTILELOOSE=0: off).
+        static const bool loose_on = [] { const char* e = getenv("LSWTCS_GLUNTILELOOSE"); return !(e && e[0] == '0'); }();
+        auto match = [&](size_t a, size_t b) {
+            if (key[a] && key[a] == key[b]) return true;
+            if (!loose_on) return false;
+            const uint64_t b0 = draw_base_key(f, f.draws[a], false), bk = draw_base_key(f, f.draws[b], false);
+            return b0 && b0 == bk && draw_tile_key(f, f.draws[a], b0) == draw_tile_key(f, f.draws[b], bk);
+        };
+        // Gaps (console gameplay 2, LSWTCS_GLUNTILEGAPS=0 off): a draw of tile 0 that the later tile lacks stays (tile 0 draws it over the
+        // full frame); a draw only the later tile has is drawn moved down by the tile's offset (as its clears are), right before tile 0's draw
+        // at that point, so the order of the frame is kept. The next pair is found by looking up to 96 draws ahead on either side.
+        static const bool gaps_on = [] { const char* e = getenv("LSWTCS_GLUNTILEGAPS"); return !(e && e[0] == '0'); }();
+        size_t only0 = 0, onlyk = 0, i0 = 0, ik = 0;
+        auto put_k = [&](size_t b, size_t before0) -> bool {   // draw b of the later tile, placed before tile 0's record before0
+            if (before0 <= t0.d0) return false;
+            extra.emplace_back(before0 - 1, b); ++onlyk; return true;
+        };
+        while (i0 < n0.size() && ik < nk.size()) {
+            const size_t a = n0[i0], b = nk[ik];
+            if (match(a, b)) { pairs.emplace_back(a, b); ++i0; ++ik; continue; }
+            if (helper(b)) { ++ik; continue; }
+            if (helper(a)) { ++i0; continue; }
+            if (!gaps_on) {
+                if (key[a] && key[b] && base[a] != base[b]) diag("world", a, b);
+                return !key[a] || !key[b] ? UTR_UNCHECKABLE : base[a] != base[b] ? UTR_CONTENT : UTR_TILE;
             }
-            if (ik < nk.size() && helper(nk[ik])) { ++ik; continue; }
-            if (i0 < n0.size() && helper(n0[i0])) { ++i0; continue; }
-            if (i0 >= n0.size() || ik >= nk.size()) return UTR_LENGTH;
-            if (key[n0[i0]] && key[nk[ik]] && base[n0[i0]] != base[nk[ik]]) diag("world", n0[i0], nk[ik]);
-            return !key[n0[i0]] || !key[nk[ik]] ? UTR_UNCHECKABLE : base[n0[i0]] != base[nk[ik]] ? UTR_CONTENT : UTR_TILE;
+            size_t d0 = SIZE_MAX, dk = SIZE_MAX;
+            for (size_t d = 1; d < 96 && i0 + d < n0.size(); ++d) if (key[b] && key[n0[i0 + d]] == key[b]) { d0 = d; break; }
+            for (size_t d = 1; d < 96 && ik + d < nk.size(); ++d) if (key[a] && key[nk[ik + d]] == key[a]) { dk = d; break; }
+            if (d0 != SIZE_MAX && d0 <= dk) { only0 += d0; i0 += d0; continue; }
+            if (dk != SIZE_MAX) { for (size_t d = 0; d < dk; ++d) if (!helper(nk[ik + d]) && !put_k(nk[ik + d], a)) return UTR_ORDER; ik += dk; continue; }
+            ++only0; ++i0;   // no pair near: each draw belongs to its own tile only
+            if (!put_k(b, a)) return UTR_ORDER;
+            ++ik;
         }
-        if (pairs.size() < 8) return UTR_LENGTH;
+        only0 += n0.size() - i0;
+        for (; ik < nk.size(); ++ik) if (!helper(nk[ik])) { extra.emplace_back(t0.d1 - 1, nk[ik]); ++onlyk; }
+        if (pairs.size() < 8 || pairs.size() * 2 < nk.size()) { extra.clear(); return UTR_LENGTH; }
+        static uint64_t gap_groups = 0, gap_only0 = 0, gap_onlyk = 0, gap_pairs = 0;
+        if (only0 || onlyk) {
+            ++gap_groups; gap_only0 += only0; gap_onlyk += onlyk; gap_pairs += pairs.size();
+            if ((gap_groups % 200) == 1) printf("[GLUNTILE] gaps: %llu groups so far, pairs %llu, only in tile 0 %llu, only in a later tile %llu (drawn moved)\n",
+                                                 (unsigned long long)gap_groups, (unsigned long long)gap_pairs, (unsigned long long)gap_only0, (unsigned long long)gap_onlyk);
+        }
         map.assign(t0.d1 - t0.d0, -1);
         for (const auto& pr : pairs) map[pr.first - t0.d0] = int64_t(pr.second);
         std::vector<std::pair<size_t, size_t>> c0;   // (world draws before it, index) of tile 0's clear quads

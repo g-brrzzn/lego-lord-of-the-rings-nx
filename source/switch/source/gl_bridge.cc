@@ -470,6 +470,10 @@ const LswGlShader* get_glsl(Bridge& b, SpirvShader& shader, uint64_t modificatio
     static const bool force = [] { const char* e = getenv("LSWTCS_MEMEXPORT_TRANSLATE"); return e && e[0] == '1'; }();
     if (!force) {
       log_once(key, stage == kLswGlPixel ? "PS exports to memory (memexport), draw dropped" : "VS exports to memory (memexport), draw dropped", nullptr);
+      {   // 30 Nov 2026 (LOTR): what does it export? Its disassembly once per shader (stdout).
+        static std::set<uint64_t> shown;
+        if (shown.insert(key).second && shown.size() <= 4) { printf("[MEMEXPORT] shader %016llX disassembly:\n%s\n[MEMEXPORT] end\n", (unsigned long long)key, shader.ucode_disassembly().c_str()); fflush(stdout); }
+      }
       b.gl.emplace(key, nullptr);
       g_gl_count.store(uint32_t(b.gl.size()), std::memory_order_relaxed);
       return nullptr;
@@ -634,6 +638,9 @@ void fill_vertex_ranges(const RegisterFile& regs, const SpirvShader& vs, LswGpuD
       if (out->vfetch_count < LSW_GPU_MAX_VFETCH) {
         out->vfetch_addr[out->vfetch_count] = vf.address << 2;
         out->vfetch_size[out->vfetch_count] = vf.size << 2;
+        uint32_t stride = 0;   // 30 Nov 2026 (LOTR): the binding's stride in words, for the recorder's [VFBOUNDS] census
+        for (const auto& vb : vs.vertex_bindings()) if (vb.fetch_constant == i * 32 + j) stride = std::max(stride, vb.stride_words);
+        out->vfetch_stride[out->vfetch_count] = stride;
         ++out->vfetch_count;
       }
     }
@@ -801,9 +808,15 @@ int prepare_full(Bridge& b, const uint32_t* regs_in, const uint32_t* vs_ucode_be
   std::memset(out, 0, offsetof(LswGpuDraw, vfetch_addr));
   out->vs_tex_count = out->ps_tex_count = out->vs_smp_count = out->ps_smp_count = 0;
   std::memset(&out->viewport, 0, sizeof(*out) - offsetof(LswGpuDraw, viewport));
+  // 30 Nov 2026: *out is cleared now; until this call succeeds (the memo is set again at its end) the memo must not vouch for it. A failed
+  // prepare (LOTR's memexport VS, every level frame) used to leave the memo pointing at the cleared struct.
+  g_memo.out = nullptr;
 
   SpirvShader* vs = get_shader(b, xenos::ShaderType::kVertex, vs_ucode_be, vs_dwords);
   if (!vs || !vs->is_ucode_analyzed()) return 0;
+  out->vs_memexport = vs->memexport_eM_written();
+  out->vs_memexport_fetch = vs->vertex_bindings().empty() ? ~0u : vs->vertex_bindings()[0].fetch_constant;
+  out->vs_ucode_hash = vs->ucode_data_hash();
   const bool primitive_polygonal = draw_util::IsPrimitivePolygonal(regs);
   SpirvShader* ps = nullptr;
   SpirvShader* ps_given = nullptr;

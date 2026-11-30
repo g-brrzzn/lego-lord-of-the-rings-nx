@@ -400,6 +400,9 @@ extern "C" int lsw_gpu_prepare(const uint32_t* regs_in, const uint32_t* vs_ucode
       if (out->vfetch_count < LSW_GPU_MAX_VFETCH) {
         out->vfetch_addr[out->vfetch_count] = vf.address << 2;
         out->vfetch_size[out->vfetch_count] = vf.size << 2;
+        uint32_t stride = 0;
+        for (const auto& vb : vs->vertex_bindings()) if (vb.fetch_constant == i * 32 + j) stride = std::max(stride, vb.stride_words);
+        out->vfetch_stride[out->vfetch_count] = stride;
         ++out->vfetch_count;
       }
     }

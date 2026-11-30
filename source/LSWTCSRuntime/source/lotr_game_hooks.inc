@@ -66,16 +66,31 @@ PPC_FUNC(sub_82C865A0) {
 // dwords) and sub_82D0EE50. Count them; the ring's write pointer stayed at 31 in runs 28-29.
 extern "C" PPC_FUNC(__imp__sub_82D0E5D8);
 extern "C" PPC_FUNC(__imp__sub_82D0EE50);
+// 30 Nov 2026 (runs 189-190, [VFBOUNDS]): index buffers read by the walker were valid at the start and then held vertex-like data
+// (half floats) from some point on: the ring is walked only at hooked waits, so a segment kicked long before could be read after the
+// game had reused its dynamic buffers. The 360's GPU starts on a segment when it is kicked; walk right after the kick (as the TCS
+// state k does at its own kick, sub_822AE048, which is not LOTR's). LSWTCS_LOTR_KICKWALK=0 off.
+static void lotr_kick_walk(PPCContext& ctx) {
+    static const bool on = [] { const char* e = getenv("LSWTCS_LOTR_KICKWALK"); return !(e && e[0] == '0'); }();
+    if (!on || !g_rb_base || !g_rb_size) return;
+    uint8_t* base = g_base;
+    if (g_rb_rptr_dwords % (g_rb_size >> 2) == PPC_LOAD_U32(0x7FC80714u) % (g_rb_size >> 2)) return;
+    static std::atomic<uint64_t> n{0};
+    if (++n == 1 || (n % 20000) == 0) { printf("[LOTRKICK] kick walk #%llu (sid %d)\n", (unsigned long long)n.load(), g_sched_id); fflush(stdout); }
+    pm4_walk_site(&ctx, 1);
+}
 PPC_FUNC(sub_82D0E5D8) {
     static std::atomic<int> n{0}; const int k = n++;
     if (k < 10 || (k % 500) == 0) { printf("[LOTRKICK] sub_82D0E5D8 #%d r3=%08X wptr=%u lr=%08X sid=%d\n", k, ctx.r3.u32, ctx.r4.u32, (uint32_t)ctx.lr, g_sched_id); fflush(stdout); }
     __imp__sub_82D0E5D8(ctx, base);
+    lotr_kick_walk(ctx);
 }
 PPC_FUNC(sub_82D0EE50) {
     static std::atomic<int> n{0}; const int k = n++;
     if (k < 40 || (k % 2000) == 0) { printf("[LOTRKICK] record0=%08X %08X rec1=%08X %08X mode[dev+11069]=%02X [dev+11152]=%u\n", PPC_LOAD_U32(ctx.r4.u32), PPC_LOAD_U32(ctx.r4.u32 + 4), PPC_LOAD_U32(ctx.r4.u32 + 8), PPC_LOAD_U32(ctx.r4.u32 + 12), (unsigned)PPC_LOAD_U8(ctx.r3.u32 + 11069), PPC_LOAD_U32(ctx.r3.u32 + 11152)); }
     if (k < 10 || (k % 500) == 0) { printf("[LOTRKICK] sub_82D0EE50 #%d r3=%08X r4=%08X r5=%08X lr=%08X sid=%d | CP_RB_WPTR %u\n", k, ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, (uint32_t)ctx.lr, g_sched_id, PPC_LOAD_U32(0x7FC80714u)); fflush(stdout); }
     __imp__sub_82D0EE50(ctx, base);
+    lotr_kick_walk(ctx);
 }
 
 // Run 33: does every DEFLATE job end well? sub_8244B850(r3 state, r4 destination, r5 destination size) returns r3 (1 = ok

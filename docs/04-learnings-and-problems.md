@@ -1,4 +1,4 @@
-# Learnings, mistakes and open problems (30 November 2026, runs 128-177, consoles 4-7)
+# Learnings, mistakes and open problems (30 November 2026, runs 128-200, consoles 4-7, gameplay 1-2)
 
 Short, evidence-qualified. Details and numbers are in `progress-log.md`.
 
@@ -23,6 +23,8 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 6. **Multi-stream XMA: the decoder left its stream at a packet with no frame start (runs 167-170).** Two (or three) contexts share one input buffer, each following its own packets by the header's skip count. After a frame split across packets 60 and 63, packet 63 has no frame start (offset 0x7FFF); Xenia's `GetNextPacketReadOffset` then went to the next *sequential* packet (64, the other stream's), the context gave up the buffer (`[XMASWAP] ctx 17 ... off 1048608(pkt 64)`), the other context stopped with a full output buffer, and the game (which refills only when both are done and mixes them together) deadlocked: music stopped, the cutscene clock (driven by the sound) stopped on its last frame, the game never left the cutscene. Fix: follow skip count + 1 in that scan (`source/LSWTCSRuntime/xma/xma_context_new.cc`, a copy of the TCS/Xenia file, `LSWTCS_LOTR_XMASKIPSCAN=0` off). Run 170: both contexts walk to the end of the file together, the second cutscene ends and the level loads.
 7. **Occlusion queries never answered (runs 172-175).** In the level, the ring thread (sid 7) loops in `sub_8254DA88` on the query `GetData` (`sub_82D089E8`, type 9) until the GPU overwrites D3D's end marker 0xFFFFFEED in the 32-byte sample-count record. `EVENT_WRITE_ZPD` (0x5B) packets do come once the level runs (t~90 s); runs 151-153 never got that far, so "no ZPD packets" was true only for the menus. Fix: `LSWTCS_ZPDFAKE` default on, written as Xenia does (clear the record; on an end, Total_A = ZPass_A = 1000, little-endian). Probably also the cause of open problem 1 (the ~800 colour-off 16x16 point draws are the query proxies; unanswered queries leave objects culled): not verified on the console.
 8. **Unwalked ring work behind a polled fence (run 176).** The ring is walked only from hooked D3D waits (fence, ring space, phase, swap); `GetData` reads the fence memory itself, so 3 kicked dwords (rptr 15815, CP_RB_WPTR 15818) holding the query's fence were never walked and sid 7 spun forever (main thread then waited on its critical section). Fix: in the `GetData` hook, when the answer is "not ready" and the ring has unwalked dwords, walk it and ask again (`LSWTCS_LOTR_QUERYWALK=0` off). Run 177: no hang.
+9. **The level's GPU copies were dropped (runs 189-200).** The only memexport VS (ucode 91708C9DCC609E7F) is a GPU memory copy the game uses to move resources in its GPU heap (64 bytes per point, source = the shader's vertex fetch, destination = the memexport stream constant c0). The GL replay has no memexport and dropped the draw, so moved index and vertex buffers kept stale bytes: 91-99 % of the level's indexed draws read past their vertex buffers (`[VFBOUNDS]`), the likely cause of the garbled scene. Fix: run the copy on the CPU when the walk records the draw (`[MEMEXPCPU]`, `LSWTCS_LOTR_MEMEXPORTCPU=0` off). Run 200: over-reads 0-2 %. The picture is not yet seen on the console.
+   - Mistakes on the way: compared the GL key (ucode hash xor modification) with the ucode hash (run 196); took the disassembly's `vf0` for register 0x4800 (runs 197-198; it was fetch slot 95, 0x48BE). Found by a ring of copy destinations (every bad buffer had been written by a copy) and a dump of the packets before the copy draw.
 
 ## Techniques that worked
 - Diff the console log against the emulator log at the same point (job pushes, draw counts) before reading code: it points at the divergence.
@@ -30,6 +32,8 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 - This GDB has no Python: to see a generated function's locals, copy its generated text into the hooks file with one print added (run 137).
 - Ask the game's own heap queries (`sub_8242CE98/CF40`) instead of guessing sizes (`[LOTRHEAP]`).
 - Per-pass render-target measurements (`LSWTCS_GLDUMPAT`) on a capture frame; the console writes the same files.
+- Census before cause: `[VFBOUNDS]` (indices x stride vs fetch size, one frame in 300) turned "garbled scene" into a number (99 % of draws over) and then into a test for each fix (0-2 %).
+- For an emulated GPU side effect, keep a ring of what it wrote (address range, frame) and ask the census whether a bad buffer came from it.
 - Stage console tests with `tools/stage_console.py` (hashes, kept ELF, test request) and a Portuguese `LEIA-ME.md`.
 
 - **Per-thread "last function entered" with a stack walk** (`tools/gen_fn_counts.py`, `[LASTFN]`): every counted function stores its address, LR and r1 per scheduler id; the 10 s dump walks the guest back chain (saved LR at [prev sp - 8]). Found both run-170 deadlocks without a debugger (Ryubing's GDB stub crashed the run).
@@ -50,8 +54,8 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 - Took the first low-pointer crash for a timing problem; the `[GAMEOOM]` lines before it showed an exhausted heap (look at what is logged before a crash, not only at the crash).
 
 ## Open problems
-0. **Level performance (console, handheld):** GPU 396 ms per frame. The 2-tile G-buffer pass was drawn twice (fixed in build 148, not yet measured); shadow passes 2.2 M vertices (122 ms); ~100 ns per vertex in the G-buffer pass.
-0b. **Garbled 3D scene in the level (console):** HUD right, scene saturated blobs. Not located yet.
+0. **Level performance (console, handheld):** GPU 396 ms per frame (gameplay 1), 242-283 ms (gameplay 2, build 148, aligned merge on but rarely formed; build 149 adds gaps, not yet on the console). Stretched triangles from the dropped copies probably cost fill too (build 161, not measured); shadow passes 2.2 M vertices (122 ms); ~100 ns per vertex in the G-buffer pass.
+0b. **Garbled 3D scene in the level (console):** HUD right, scene saturated blobs. Located (runs 189-200): the dropped GPU copies (item 9 above). Build 161 runs them on the CPU; not yet seen on the console.
 1. **Black picture from ~144 s (console and emulator): the level's geometry is not drawn.** Console 7b had four `[GLDUMPAT]` rounds.
    - Rounds 1-2 (replays ~840 and ~1560, the intro cutscene) had pictures. Each frame had 1,158 MRT (nrt=3) draws and 1,910 plain draws, and draw #1000 had 200-326 k lit px. The composite chain therefore works.
    - From replay 2400 to the end (6840) every frame is the same: 1001-1005 draws, 109 plain, 18-22 MRT. Loading had finished: the resource queue was empty from frame ~2760.

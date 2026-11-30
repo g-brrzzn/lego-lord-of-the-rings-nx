@@ -41,6 +41,7 @@ struct LswGpuDraw {
   // Guest physical byte ranges the VS fetches vertices from (must be in shared memory).
   uint32_t vfetch_count;
   uint32_t vfetch_addr[LSW_GPU_MAX_VFETCH], vfetch_size[LSW_GPU_MAX_VFETCH];
+  uint32_t vfetch_stride[LSW_GPU_MAX_VFETCH];   // 30 Nov 2026 (LOTR): the binding's stride in words (0 = unknown), for the [VFBOUNDS] census
   // Bindings, in descriptor-table order.
   uint32_t vs_tex_count, ps_tex_count, vs_smp_count, ps_smp_count;
   LswGpuTexBinding vs_tex[LSW_GPU_MAX_TEX], ps_tex[LSW_GPU_MAX_TEX];
@@ -54,6 +55,11 @@ struct LswGpuDraw {
   // Geometry shader key bits (interpolator count, clip planes, kill, point size/coords) for
   // primitive types D3D12 lacks; combine with the type in lsw_gpu_geometry_shader.
   uint32_t gs_key_bits;
+  // 30 Nov 2026 (LOTR): the VS writes memory (eM mask, 0 = no) and its ucode hash. Set by the Switch bridge even when prepare
+  // fails (a memexport VS has no GL form), so the recorder can run a known memexport on the CPU (kernel_stubs.cpp [MEMEXPCPU]).
+  uint32_t vs_memexport;
+  uint32_t vs_memexport_fetch;   // the VS's first vertex binding's fetch constant (0-95; register 0x4800 + 2 * it); ~0u = none
+  uint64_t vs_ucode_hash;
 };
 
 // Generations of the register file (kernel_stubs.cpp), each bumped when a value of that class actually changes:
