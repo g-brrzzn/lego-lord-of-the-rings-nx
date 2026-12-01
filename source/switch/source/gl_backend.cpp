@@ -2850,7 +2850,10 @@ const Resolved* depth_resolve_at(uint32_t base) {
     return &it->second;
 }
 __attribute__((noinline)) void depth_restore_maybe(const LswGpuFrame& f, const LswGpuDrawRec& r, Rt* drt, GLuint draw_fbo_name) noexcept {
-    static const bool on = env_on("LSWTCS_GLDEPTHRESTORE", true);
+    // Default OFF (run 242): it removes the band (the mountains, the army and the towers show, as in the original), but the depth of field
+    // then blurs the whole picture (the 640x360 copy's alpha 1 everywhere): the wrong depth had hidden a second fault in that chain (lead:
+    // the 10x5 texture 0E56F000 that CCD62F8B reads from guest memory, which no resolve of the frame writes). On once that is understood.
+    static const bool on = env_on("LSWTCS_GLDEPTHRESTORE", false);
     if (!on || !drt || !drt->t.tex || r.edram_mode != 4 || !r.ps_dxbc || !r.ps_tex_count) return;
     const uint32_t cfmt = (r.color_info >> 16) & 0xF;
     if ((r.color_info & 0xFFF) != (r.depth_info & 0xFFF) || (cfmt != 0 && cfmt != 1) || ((r.depth_info >> 16) & 1)) return;
@@ -2860,8 +2863,15 @@ __attribute__((noinline)) void depth_restore_maybe(const LswGpuFrame& f, const L
     uint32_t base = 0, tfmt = 0, gswz = 0, tw = 0, th = 0, dim = 0;
     if (!lsw_gpu_texture_info(f6, &base, &tfmt, &gswz, &tw, &th, &dim)) return;
     base &= 0x1FFFFFFFu;
-    const Resolved* part = depth_resolve_at(base);
-    if (!part) return;
+    // Run 241: with stitching (state S) this region's resolves go straight into its composite (g_composed, [GLSTITCH]) and the part's own
+    // texture keeps an older frame's depth (the mist ring's own depth included, so the band stayed where it was): the composite first.
+    const HostTex* comp = nullptr;
+    {
+        auto cit = g_composed.find(base);
+        if (cit != g_composed.end() && cit->second.t.tex && cit->second.t.fmt == kDxgiR32F) comp = &cit->second.t;
+    }
+    const Resolved* part = comp ? nullptr : depth_resolve_at(base);
+    if (!comp && !part) return;
     static GLuint prog = 0;
     static GLint u_off = -1;
     if (!prog) {
@@ -2896,6 +2906,13 @@ __attribute__((noinline)) void depth_restore_maybe(const LswGpuFrame& f, const L
     int y = 0;
     uint32_t pbase = base;
     uint64_t px = 0;
+    if (comp && sx1 > sx0 && sy1 > sy0) {
+        glBindTexture(GL_TEXTURE_2D_ARRAY, comp->tex);
+        glUniform2i(u_off, 0, 0);
+        glScissor(sx0, sy0, sx1 - sx0, sy1 - sy0);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        px = uint64_t(sx1 - sx0) * uint64_t(sy1 - sy0);
+    }
     for (int k = 0; k < 4 && part && y < sy1; ++k) {
         const int rows = int(part->vy1 > part->vy0 && part->vy0 != 0xFFFFFFFFu ? part->vy1 : part->t.h);
         const int y0 = std::max(y, sy0), y1 = std::min(y + rows, sy1);
@@ -2913,8 +2930,8 @@ __attribute__((noinline)) void depth_restore_maybe(const LswGpuFrame& f, const L
     ++g_depth_restores;
     g_depth_restore_px += px;
     if (g_depth_restores <= 4 || (g_depth_restores & (g_depth_restores - 1)) == 0) {
-        printf("[DEPTHRESTORE] %llu restores (last: EDRAM base %u from %08X, scissor %d,%d..%d,%d, %llu px; total %llu Mpx)%c", (unsigned long long)g_depth_restores,
-               r.depth_info & 0xFFF, base, sx0, sy0, sx1, sy1, (unsigned long long)px, (unsigned long long)(g_depth_restore_px >> 20), 10);
+        printf("[DEPTHRESTORE] %llu restores (last: EDRAM base %u from %08X%s, scissor %d,%d..%d,%d, %llu px; total %llu Mpx)%c", (unsigned long long)g_depth_restores,
+               r.depth_info & 0xFFF, base, comp ? " (stitched composite)" : "", sx0, sy0, sx1, sy1, (unsigned long long)px, (unsigned long long)(g_depth_restore_px >> 20), 10);
         fflush(stdout);
     }
     // The draw goes on with its own framebuffer; the state cache starts over, so its program, textures and state are set again.

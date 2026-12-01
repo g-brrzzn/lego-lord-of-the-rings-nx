@@ -585,7 +585,10 @@ void do_resolve(const LswGpuDrawRec& r, bool copy = true, bool clears = true) {
                 // the resolve through the CPU instead: glReadPixels of the source, the copy's multiplier, glTexSubImage3D into the
                 // destination (as texture uploads, which the emulator shows right). 1x sources only (MSAA copies keep the blit); no
                 // hand-over. Slow; for judging pictures in the emulator, not for the console.
-                static const bool cpu_resolve = [] { const char* e = getenv("LSWTCS_GLRESOLVECPU"); return e && e[0] == '1'; }();
+                // LSWTCS_GLRESOLVECPU=N: from replay N on (1 = all). The CPU copies make the boot ~2x slower (run 238: frame 400 at 228 s),
+                // and a picture test only needs the frames before its capture, so a test can set N a little before the level.
+                static const uint64_t cpu_resolve_from = [] { const char* e = getenv("LSWTCS_GLRESOLVECPU"); return e ? strtoull(e, nullptr, 10) : 0ull; }();
+                const bool cpu_resolve = cpu_resolve_from && g_replays >= cpu_resolve_from;
                 const bool hand = !cpu_resolve && handover_on() && !composite && clears && r.rs_clear_color && !depth_src && mode == 0 && x0 == 0 &&
                                   y0 == 0 && r.rs_dest_x == 0 && r.rs_dest_y == 0 && uint32_t(w) == dw && uint32_t(h) == dh &&
                                   dw == src->t.w && dh < kRtH && dfmt == src->t.fmt && !dst->composite &&
