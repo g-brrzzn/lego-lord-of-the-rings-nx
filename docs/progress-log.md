@@ -1135,3 +1135,10 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   speed (PGO, then codegen) is next.
 - Runs 254-256 archived under `private/runs/run254-build192`, `run255-build192`, `run256-build193` (LZX); ELF
   `private/console/keep/lotr-build193.elf`.
+- **PGO p2 rebuilt with build 193** (`build/switch-pgo`; the fast path adds no branch to the generated code, so the profile counts
+  still match). **Run 257 (`quick_test level`, PGO 193, `bmy`):** level at 266 s, no crash, no `[DIRTYMISS]`. Archived
+  `private/runs/run257-build193p2` (LZX, ELF hardlink).
+- **Gameplay 8 / 8b restaged with build 193** (supersedes the build 191 staging, never run): `lotr.nro` = PGO p2 (NACP
+  `0.0.1-p2`, `keep/lotr-build193-p2.elf`, NRO `d75bfa6a`), `lotr-ref.nro` = no PGO (NACP `0.0.1-r193`,
+  `keep/lotr-build193-r193.elf`, NRO `fc7cc485`); same A/B (default / `b` / `bm` / `bmy`, 15 s each). `LEIA-ME.md` now says `b`
+  includes the fast path. Waits on Gabriel's console session (handheld).
