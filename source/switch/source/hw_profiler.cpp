@@ -15,6 +15,7 @@
 // points just after a call in the code segment counts as a return address. Stale words can appear in it, so it says what
 // was probably calling, while pc and lr are exact.
 #include <switch.h>
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -33,7 +34,14 @@ constexpr int kMaxThreads = 48, kFrames = 8, kStackWords = 512;
 constexpr uint32_t kTableSize = 1u << 16;
 // Recorded draws of the current frame: under 300, under 1300, the rest; or no frame for over a second, which says what a freeze waits on.
 constexpr uint32_t kBands = 4;
-constexpr uint64_t kStallTicks = 19200000;
+constexpr uint64_t kStallTicks = 19200000;   // default band-3 threshold: 1 s (19.2 MHz ticks)
+// 1 December 2026: LSWTCS_HWPROF_STALLMS=N puts samples taken while the current frame has run past N ms in band 3 instead, so
+// band 3 says where each thread is during frame hitches (hwprof_report.py --band 3), not only during freezes.
+uint64_t stall_ticks() {
+    static const uint64_t t = [] { const char* e = getenv("LSWTCS_HWPROF_STALLMS"); const long ms = e ? atol(e) : 0;
+                                   return ms > 0 ? uint64_t(ms) * 19200 : kStallTicks; }();
+    return t;
+}
 
 struct Target {
     char name[24];
@@ -270,7 +278,7 @@ void profiler_main(void* arg) {
         if ((tick % 500) == 0) placement_guard();
         const uint32_t draws = g_draws.load(std::memory_order_relaxed);
         const uint64_t last_frame = g_last_frame_tick.load(std::memory_order_relaxed);
-        const uint32_t band = last_frame && armGetSystemTick() - last_frame > kStallTicks ? 3 : draws < 300 ? 0 : draws < 1300 ? 1 : 2;
+        const uint32_t band = last_frame && armGetSystemTick() - last_frame > stall_ticks() ? 3 : draws < 300 ? 0 : draws < 1300 ? 1 : 2;
         const int turn = lsw_sched_turn();
         if (band == 2) {
             const uint64_t w = lsw_sched_waiting_mask();
@@ -361,6 +369,29 @@ extern "C" void lsw_thread_cpu_report(const char* state, unsigned long long repl
     if (primed && n && k < int(sizeof b) - 48) k += snprintf(b + k, sizeof b - k, " | guest calls per replay %.0f k", calls / 1e3 / double(n));
     if (primed) { puts(b); fflush(stdout); }
     primed = true;
+}
+// [HITCH] (gl_backend.cpp frame_log, LSWTCS_HITCHMS): every registered thread's CPU since the previous call, called once per replay.
+// With print, the threads that used 2 ms or more, largest first, as " name/sched ms" into out. A thread with little CPU in a long
+// frame was waiting (a lock, a file, the turn); the hwprof samples of band 3 (LSWTCS_HWPROF_STALLMS) say on what.
+extern "C" int lsw_thread_cpu_interval(char* out, int cap, int print) {
+    static uint64_t last[kMaxThreads];
+    struct Used { uint64_t ns; int i; } used[kMaxThreads];
+    int n = 0;
+    const int count = g_target_count.load(std::memory_order_acquire);
+    for (int i = 0; i < count && i < kMaxThreads; ++i) {
+        uint64_t ticks = 0;
+        if (R_FAILED(svcGetInfo(&ticks, InfoType_ThreadTickCount, g_targets[i].handle, UINT64_MAX))) continue;
+        const uint64_t cpu = armTicksToNs(ticks), d = cpu - last[i];
+        last[i] = cpu;
+        if (print && d >= 2000000) used[n++] = {d, i};
+    }
+    if (!print || cap <= 0) return 0;
+    std::sort(used, used + n, [](const Used& a, const Used& b) { return a.ns > b.ns; });
+    int k = 0;
+    out[0] = 0;
+    for (int j = 0; j < n && j < 8 && k < cap - 40; ++j)
+        k += snprintf(out + k, cap - k, " %s/%d %.0f", g_targets[used[j].i].name, g_targets[used[j].i].sched_id, used[j].ns / 1e6);
+    return k;
 }
 extern "C" void lsw_prof_note_draws(uint32_t draws) {
     g_draws.store(draws, std::memory_order_relaxed);

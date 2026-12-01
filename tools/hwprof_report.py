@@ -1,4 +1,4 @@
-# Copied from the TCS port (lswtcs-nx), tools/hwprof_report.py, on 30 November 2026 (unchanged).
+# Copied from the TCS port (lswtcs-nx), tools/hwprof_report.py, on 30 November 2026 (band 3 label changed 1 December 2026: LSWTCS_HWPROF_STALLMS).
 """Names the samples of hwprof.txt (LSWTCS_HWPROF) from the ELF's symbols; reads only those files.
 
 For each thread and draw band: its CPU, and where its samples are by exact function (pc), with blocking system calls
@@ -8,7 +8,7 @@ From log46 each sample also carries its A/B state (band >> 4, the "profile tag" 
 from pathlib import Path
 import argparse,bisect,collections,re,subprocess
 
-BANDS=('light (<300 draws)','medium (<1300)','heavy (1300+)','no frame for over 1 s')
+BANDS=('light (<300 draws)','medium (<1300)','heavy (1300+)','frame late: no frame for over 1 s, or LSWTCS_HWPROF_STALLMS')   # LOTR, 1 December 2026: the threshold is settable
 def load_symbols(nm,elf):
     out=subprocess.run([str(nm),'-n','--defined-only',str(elf)],capture_output=True,text=True,check=True).stdout
     addresses,names=[],[]

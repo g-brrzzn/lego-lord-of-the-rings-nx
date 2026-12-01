@@ -51,3 +51,17 @@ What each does:
 
 In `tools/quick_test.py`: a branch in `script_for` (start from `TO_LEVEL` for the level), its timeout, and its lines in the
 summary. Keep it under ~8 minutes, or it is not a quick test.
+
+## Stutters (1 December 2026, build 197)
+
+- **`LSWTCS_HITCHMS=N`** (gl_backend.cpp, default 0 = off): a replay N ms or more, and 1.8 times the running normal interval or
+  more, after the previous one prints `[HITCH]`: game frame and swap interval, this replay's time and its largest [GLPROF]
+  parts, GPU wait, program hold, file bytes read, and each thread's CPU over the interval (hw_profiler.cpp
+  `lsw_thread_cpu_interval`; empty unless hwprof threads are registered). Up to 600 lines; `[HITCHSUM]` every 60 s.
+- **`python tools/hitch_report.py <stdout.log> [--state S]`**: the hitches grouped by likely cause (render part, program hold,
+  GPU wait, file load, a thread's CPU, waiting), with total time and the worst replays.
+- **`LSWTCS_HWPROF_STALLMS=N`** (console): hwprof samples taken while the frame is N ms late go to band 3
+  (`tools/hwprof_report.py --band 3`): where each thread is during the stutters.
+- **Do not run `LSWTCS_HWPROF` in the emulator:** run 269 (build 197 with HWPROF=2) stopped drawing at replay 525 (menu, 15 s)
+  and never reached the level; the same build without it (run 270) played normally. On the console it has run since
+  gameplay 2.

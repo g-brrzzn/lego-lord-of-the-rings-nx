@@ -1237,3 +1237,28 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   `50311b0f`, 55,294,149 bytes); `LEIA-ME.md` updated.
 - Runs archived under `private/runs/run264-build195`, `run265-build196`, `run266-build196`, `run267-build195`,
   `run268-build193` (LZX, ELF hardlinks).
+
+## Gameplay 9 staged: the new code, PGO's share, and stutter logs (1 December 2026, build 197)
+
+- **Gabriel: test on the console now, with the logs needed, including logs to find where the stutters come from.**
+- **Stutter logs (build 197, runtime only; the game code is build 196's):**
+  - `[HITCH]` (gl_backend.cpp `hitch_note`, `LSWTCS_HITCHMS`): for a replay 100 ms and 1.8x the running normal interval or more
+    after the previous one: game frame and swap interval, replay time and its top `g_rp` parts ([GLPROF] names), GPU wait,
+    program hold, draws, file bytes read (`g_file_bytes_read`), and per-thread CPU over the interval
+    (`lsw_thread_cpu_interval`, hw_profiler.cpp: `svcGetInfo` thread ticks of every registered thread at each replay). 600
+    lines at most; `[HITCHSUM]` every 60 s (hitches by size, time beyond the normal frame, A/B state).
+  - hwprof band 3 threshold settable (`LSWTCS_HWPROF_STALLMS`; default 1 s as before): at 200 ms, band 3 holds the samples of
+    frames late by 200 ms or more (`hwprof_report.py`'s band label updated).
+  - `tools/hitch_report.py`: hitches grouped by likely cause.
+- **Run 269 (build 197, `play`, HITCHMS=100, HWPROF=2, STALLMS=200, emulator):** stopped drawing at replay 525 (menu, 15 s),
+  timeout at 660 s, no crash. hwprof had never run in the emulator (the quick profile has it off). **Run 270 (the same without
+  HWPROF):** level at 162 s, no crash, 202 hitches; by cause: file load 74 (19.0 s beyond the normal frame, the loads),
+  waiting 66 (5.3 s), compile_0 CPU 29 (3.5 s), main thread CPU 9 (3.1 s), program builds in the replay 6 (2.3 s).
+- **Staged (handheld, `LEIA-ME.md` rewritten for gameplay 9; gameplay 8's kept as `keep/LEIA-ME-gameplay8.md`):**
+  - 9 = `switch/lotr/lotr.nro`, build 197 (NACP `0.0.1-r197`, `keep/lotr-build197-r197.elf`, NRO `60032f7f`, 55,298,245 bytes):
+    stack_fast + base_fold + quantum_tramp, no PGO, stutter logs;
+  - 9c = `switch/lotr-ref/lotr-ref.nro`, build 193 without PGO (unchanged, `fc7cc485`): the reference;
+  - 9b = `switch/lotr-pgo/lotr-pgo.nro`, build 193 PGO p2 (moved from `switch/lotr/`, `d75bfa6a`): PGO's share against 9c.
+  - `env.txt` (`7fbae868`, 5,498 bytes): `LSWTCS_HITCHMS=100`, `LSWTCS_HWPROF_STALLMS=200`, the same A/B (default, b, bm, bmy,
+    15 s each). The 193 builds ignore the new settings.
+- Runs archived under `private/runs/run269-build197hw`, `run270-build197` (LZX, ELF hardlinks).

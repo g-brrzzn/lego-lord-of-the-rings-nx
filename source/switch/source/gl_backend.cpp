@@ -77,6 +77,8 @@ extern "C" void lsw_audio_offturn_set(int on);                 // audio_offturn.
 extern "C" void lsw_spin_real_set(int on);                     // kernel_stubs.cpp: L (guest spinlocks really taken)
 extern "C" void lsw_walk_sites_report(const char* state);   // kernel_stubs.cpp
 extern "C" void lsw_thread_cpu_report(const char* state, unsigned long long replays);   // hw_profiler.cpp: [THREADCPU]
+extern "C" int lsw_thread_cpu_interval(char* out, int cap, int print);   // hw_profiler.cpp: per-thread CPU since the last call ([HITCH])
+extern std::atomic<uint64_t> g_file_bytes_read;   // kernel_stubs.cpp: bytes the game has read from its files ([HITCH])
 extern "C" void lsw_async_walk_set(int on);   // kernel_stubs.cpp
 extern "C" void lsw_kick_walk_set(int on);    // kernel_stubs.cpp
 extern "C" void lsw_hsio_nowait_set(int on);  // kernel_stubs.cpp
@@ -3962,6 +3964,67 @@ void ab_cycle_tick() {
     fflush(stdout);
 }
 
+// ---- [HITCH] (LSWTCS_HITCHMS=N, default 0 = off; 1 December 2026, for the stutters) ----------------------------------------
+// A replay that comes N ms or more, and 1.8 times the normal interval or more, after the previous one prints what that interval held: the game's own frame time and real
+// swap interval, this replay's time and its largest render categories (g_rp, the [GLPROF] names: program builds, texture
+// decode and upload, resolves ...), the GPU wait and program-build hold, the CPU each thread used over the interval (largest
+// first: a thread with little CPU was waiting), and the bytes the game read from its files. Up to 600 lines, then only the
+// counts. [HITCHSUM] every 60 s: hitches by size and the time they took over the normal frame, by A/B state.
+// LSWTCS_HWPROF_STALLMS (hw_profiler.cpp) gives the same stalls function by function.
+void hitch_note(const LswGpuFrame& f, uint64_t now, uint64_t replay_ns, uint64_t gw, bool repeat) {
+    static const double limit_ms = [] { const char* e = getenv("LSWTCS_HITCHMS"); return e ? atof(e) : 0.0; }();
+    if (limit_ms <= 0) return;
+    static uint64_t last_now = 0, rp_last[RP_COUNT] = {}, file_last = 0, t_sum = 0, printed = 0;
+    static uint64_t n_frames = 0, n_hitch[4] = {}, over_ns = 0;
+    static double median_ms = 33.0;   // a running estimate of the normal interval, for the time a hitch took beyond it
+    char threads[400];
+    const bool first = last_now == 0;
+    const double ms = first ? 0.0 : (now - last_now) / 1e6;
+    last_now = now;
+    const uint64_t file_now = g_file_bytes_read.load(std::memory_order_relaxed), file_d = file_now - file_last;
+    file_last = file_now;
+    uint64_t rp_d[RP_COUNT];
+    for (int k = 0; k < RP_COUNT; ++k) { rp_d[k] = g_rp[k] - rp_last[k]; rp_last[k] = g_rp[k]; }
+    const bool hitch = !first && ms >= limit_ms && ms >= 1.8 * median_ms;   // long for this scene, not only over a fixed bar
+    lsw_thread_cpu_interval(threads, sizeof threads, hitch && printed < 600 ? 1 : 0);
+    if (first) { t_sum = now; return; }
+    ++n_frames;
+    if (!hitch) {
+        median_ms += (ms > median_ms ? 0.5 : -0.5) * std::min(1.0, std::fabs(ms - median_ms));   // moves 0.5 ms a frame at most
+    } else {
+        ++n_hitch[ms < 100 ? 0 : ms < 250 ? 1 : ms < 1000 ? 2 : 3];
+        over_ns += uint64_t((ms - median_ms) * 1e6);
+        if (printed < 600) {
+            ++printed;
+            int order[RP_COUNT];
+            for (int k = 0; k < RP_COUNT; ++k) order[k] = k;
+            std::sort(order, order + RP_COUNT, [&](int a, int b) { return rp_d[a] > rp_d[b]; });
+            char top[200];
+            int k = 0;
+            top[0] = 0;
+            for (int j = 0; j < 4 && rp_d[order[j]] >= 500000; ++j)
+                k += snprintf(top + k, sizeof top - k, " %s %.1f", kRpName[order[j]], rp_d[order[j]] / 1e6);
+            printf("[HITCH] replay %llu t %.1f: %.0f ms since the last (normal %.0f) | game frame %.0f, swap interval %.0f | replay %.1f:%s"
+                   " | gpu wait %.1f, program hold %.1f | draws %zu%s | file reads %.0f KB | cpu ms:%s | %s\n",
+                   (unsigned long long)g_replays, (now - t_sum) / 1e9, ms, median_ms, f.game_ft * 1000.0f, f.swap_real * 1000.0f,
+                   replay_ns / 1e6, top[0] ? top : " -", gw / 1e6, g_frame_hold_ns / 1e6, f.draws.size(), repeat ? " (repeat)" : "",
+                   file_d / 1024.0, threads[0] ? threads : " -", g_ab_state.c_str());
+        }
+    }
+    static uint64_t sum_last = 0;
+    if (now - (sum_last ? sum_last : t_sum) >= 60000000000ull) {
+        sum_last = now;
+        printf("[HITCHSUM] t %.0f, %llu replays: hitches %llu (%.0f-100 ms %llu, 100-250 %llu, 250-1000 %llu, 1 s+ %llu), %.1f s beyond the"
+               " normal %.0f ms frame | %s\n", (now - t_sum) / 1e9, (unsigned long long)n_frames,
+               (unsigned long long)(n_hitch[0] + n_hitch[1] + n_hitch[2] + n_hitch[3]), limit_ms, (unsigned long long)n_hitch[0],
+               (unsigned long long)n_hitch[1], (unsigned long long)n_hitch[2], (unsigned long long)n_hitch[3], over_ns / 1e9, median_ms,
+               g_ab_state.c_str());
+        fflush(stdout);
+        n_frames = 0; over_ns = 0;
+        for (auto& x : n_hitch) x = 0;
+    }
+}
+
 void frame_log(const LswGpuFrame& f, uint64_t replay_ns) {
     if (!framelog_on()) return;
     static const bool cam_capture = env_on("LSWTCS_CAMCAPTURE", false);
@@ -4024,6 +4087,7 @@ void frame_log(const LswGpuFrame& f, uint64_t replay_ns) {
             f.swap_real * 1000.0f, replay_ns / 1e6, gw / 1e6, g_frame_hold_ns / 1e6, f.draws.size(), cam.eye[0], cam.eye[1], cam.eye[2],
             cam.fwd[0], cam.fwd[1], cam.fwd[2], cam.reg, cam.layout, cam.votes, cam.draws, turn, move, cam.ok ? "" : " NOCAM",
             (unsigned long long)audio_played, (unsigned long long)(audio_empty_ns / 1000000), g_frame_groups, g_frame_copies);
+    hitch_note(f, now, replay_ns, gw, repeat);
     // Camera memory around the globals that hold the view matrix (LSWTCS_CAMFIND, Eden 2026-10-10), kept for the last
     // 16 replays; a sudden turn writes camdump_<replay>.txt: every word 16 replays earlier and now, changed words
     // marked, with float values. For the level-start camera that parks at the world origin (Kamino, 2026-10-10): the
