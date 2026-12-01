@@ -1319,3 +1319,26 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   gameplay 9's route (lotr_gameplay2.txt), A/B bm against bmyz every 15 s (indicative: instrumented), `[HITCH]` on, hwprof off.
   Then: `tools/pgo_merge.py <streams> --profile-dir private/pq` and a use build of the new code. `LEIA-ME.md` rewritten
   (gameplay 9's kept as `keep/LEIA-ME-gameplay9.md`).
+
+## Toward the frame rate: where the turn goes in bm, and the PM4 walk off the turn (1 December 2026, build 199)
+
+- **Gabriel: the goal is close to 60 frames/s; fix the stutters and the performance.** Today 11.5 frames/s in the level (bm,
+  handheld). Honest distance: the turn on core 0 carries ~83 ms a replay (main 43, render worker 28, walk thread 12).
+- **Gameplay 9's hwprof in bm (heavy band, turn-holding samples):** main 53 %, render worker (sched 7) 33 %, sched 1 14 %. The
+  main thread is flat guest code (top function 3.1 %; runtime pieces: sched_next_locked 0.7 %, cs_get 0.7 %,
+  steady_clock::now 0.6 %). **sched 7 and sched 1 spend their turn mostly in the PM4 walk** (pm4_extract_ib, gpu_record_draw_impl,
+  pm4_regs_copy, pack_floats, memset/memmove/memcmp, gpu_shm_track, prepare_full, get_shader). `[WALKWHY]` in bm: walks at
+  ring-space waits 20,601 per 15 s window, **3.88 s of the 15 s**; fence/phase/swap walks empty; kicks 0 (LOTR's D3D does not go
+  through the kick hook), so state I's walker never gets work ("handed to the walker 0").
+- sched 8's hot `sub_8245D688` (gameplay 9 band 3) is a lock-owner check (`*r3 == current thread`), called at many sites of
+  `sub_827830E8`/`sub_82784918`: frequent, not a spin.
+- **State W (existing: ring-level IBs walked off the turn) with `LSWTCS_WALKOFF_MIN=256` (default 4096) and
+  `LSWTCS_WALKOFF_CORE=1`:** run 277 (`perf`, bm vs bmW): swap p50 43.0 -> 37.5 ms (-12.7 %); `[WALKOFF]` 5,300 IBs off the turn
+  per 5 s, 3.0 s of 5 s off, rejoin 0.01 ms average, guest code inside (ISRs and WAIT_REG_MEM, WalkNeedsTurn) ~1,080 a second,
+  half-walk claims 8-13 per 5 s. Run 278 (bm, bmW, bmWK): bmW -11.4 %, bmWK (core 2) -4.1 %; 1900+ draws: 24.1 -> 26.5
+  frames/s with W. Run 279 (`play`, bm, bmW, bmyz, bmWyz every 10 s): level at 191 s, no crash, no `[SCHEDWATCH]`, 10 hitches
+  after the level.
+- **Gameplay 10 staged instead of the training (Gabriel: the training later):** build 199 (`switch/lotr/lotr.nro`, NACP
+  `0.0.1-r199`, NRO `53a99559`), `env.txt` `84f304b8` (6,063 bytes): A/B bm, bmW, bmyz, bmWyz (15 s each), WALKOFF_MIN 256 and
+  WALKOFF_CORE 1, `[HITCH]` and hwprof band 3 at 200 ms. The training package stays in `stage-train.json`.
+- Runs archived under `private/runs/run277-build199` ... `run279-build199` (LZX, ELF hardlinks).
