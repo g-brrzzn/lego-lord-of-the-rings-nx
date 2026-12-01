@@ -1434,6 +1434,23 @@ static void sched_watch_start() {
                         k += snprintf(b + k, sizeof b - k, " %d:%s%s%s", i, g_sched_alive[i] ? "a" : "-", g_sched_runnable[i] ? "r" : "-",
                                       g_sched_waiting_flag[i] ? "w" : "-");
                 puts(b);
+                // 1 December 2026 (state j stall, run 274): where the holder's guest code is. ctx.lr is set at every guest call, so in
+                // a loop that calls anything it points into the loop; the back chain from r1 gives the callers (racy reads, diagnostic).
+                if (turn >= 0 && turn < LSW_SCHED_MAX && g_sched_ctxp[turn]) {
+                    const PPCContext* hc = g_sched_ctxp[turn];
+                    uint8_t* base = g_base;
+                    char c[300]; int q = snprintf(c, sizeof c, "[SCHEDWATCH] holder %d: lr %08X r1 %08X r3 %08X r4 %08X | chain", turn,
+                                                  uint32_t(hc->lr), hc->r1.u32, hc->r3.u32, hc->r4.u32);
+                    uint32_t s = hc->r1.u32;
+                    for (int i = 0; i < 10 && q < 280; ++i) {
+                        if (s < 0x80000000u || s >= 0x9FFF0000u) break;
+                        const uint32_t bc = PPC_LOAD_U32(s);
+                        if (bc <= s || bc - s > 0x20000u || bc >= 0x9FFF0000u) break;
+                        q += snprintf(c + q, sizeof c - q, " %08X", PPC_LOAD_U32(bc - 8));
+                        s = bc;
+                    }
+                    puts(c);
+                }
                 fflush(stdout);
                 told = true;
             }
@@ -10400,6 +10417,7 @@ static void audio_worker_body(int idx, uint32_t sp, uint32_t pcr, uint32_t toc) 
             c.credits--;
             PPCContext t{};
             t.r1.u32 = sp; t.r13.u32 = pcr; t.fpscr.csr = 0x1F80u;
+            sched_ctx_note(c.sched_id, &t);   // [SCHEDWATCH] holder chain; cleared below
 #ifndef PPC_CONFIG_NON_ARGUMENT_AS_LOCAL  // r2 is a per-function local in locals mode (TOC unused)
             t.r2.u32 = toc;
 #else
@@ -10408,6 +10426,7 @@ static void audio_worker_body(int idx, uint32_t sp, uint32_t pcr, uint32_t toc) 
             t.r3.u32 = c.wrapped;
             const uint64_t submits_before = c.submits.load();
             fn(t, g_base);
+            sched_ctx_note(c.sched_id, nullptr);   // t is this iteration's
             if (c.submits.load() == submits_before) {
                 // LOTR console gameplay 6: a callback that submits no frame used to keep its credit, so each one left one credit fewer
                 // (8 in all); with none left the worker never called back and the sound stopped for good. The callback had used no

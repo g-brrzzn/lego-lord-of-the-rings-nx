@@ -1342,3 +1342,27 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   `0.0.1-r199`, NRO `53a99559`), `env.txt` `84f304b8` (6,063 bytes): A/B bm, bmW, bmyz, bmWyz (15 s each), WALKOFF_MIN 256 and
   WALKOFF_CORE 1, `[HITCH]` and hwprof band 3 at 200 ms. The training package stays in `stage-train.json`.
 - Runs archived under `private/runs/run277-build199` ... `run279-build199` (LZX, ELF hardlinks).
+
+## State j again: build 200's holder chain, and three different failures (1 December 2026, builds 199-200)
+
+- **Run 280 (build 199, `play`, `LSWTCS_GPUPROFLOG=1 LSWTCS_PREPPROF=1`):** done in 241 s; the walk's own pieces (memset of the
+  1,784-byte draw record, put_block's memcmp/memmove) are each 5 % or less of the walk: not worth a change before W is measured.
+- **Run 281 (build 199, `--gdb-at`):** the Ryubing gdb stub crashed the emulator (exit 3221225477). gdb is unusable here.
+- **Build 200 (diagnostic only):** on a `[SCHEDWATCH]` stall the watchdog prints the turn holder's guest `lr r1 r3 r4` and the
+  back chain from r1 (`[SCHEDWATCH] holder N: ... | chain ...`); the XAudio client thread (sched 11 in run 274) now registers its
+  context while its guest callback runs. Nothing else changes.
+- **Run 282 (build 200, `play`, bm and bmj every 10 s):** crash at 129 s in the render thread, before the level:
+  `__wrap_nouveau_bo_ref` (`bo_check.cpp:488`) <- `pushbuf_flush` <- `nouveau_pushbuf_kick` <- `nvc0_flush` <- `fence_sync` <-
+  `arena_fence` (`gl_backend.cpp:3172`) <- `render_thread_main`. Same signature as console 7 (build 115, texture storage pool
+  last-reference path suspected, `LSWTCS_BOPOOL=0` turns it off; never resolved). Whether j makes it likelier is not shown.
+- **Run 283 (build 200, same):** timeout at 600 s **at the title menu**: the game drew the menu the whole time (30,000 replays,
+  `[MENUPROBE] menu 1`), loads stayed at 1, the script's Start/A/Y never got past it, no `[SCHEDWATCH]` (the turn kept moving).
+  Runs 276 and 279 (same script, no j) reached the level at 191-290 s. Most likely a lost wake-up in the game's loading
+  path with the job workers off the turn; an input miss is not excluded (no j-free control run of build 200).
+- **Reading (hypothesis, not shown):** run 274 (turn held by sched 11 for seconds), run 282 (render crash) and run 283 (loads
+  never finish) are three failures with j and none without it. The job workers' kernel objects (events, critical sections,
+  semaphores) are handled by the runtime as if the turn serialised them; with the workers off the turn, a set/wait pair can
+  race. **j stays out of every test**; fixing the level-entry stutters this way needs the runtime's wait objects audited for
+  free threads first (a larger job). The decompression itself (`sub_8244AAE0`, sched 5) is the other route: run it off the turn
+  as one native call with no kernel calls inside.
+- Runs archived under `private/runs/run280-build199` ... `run283-build200` (LZX, ELF hardlinks).
