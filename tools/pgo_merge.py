@@ -1,7 +1,7 @@
-# Copied from the TCS port (lswtcs-nx), tools/pgo_merge.py, on 30 November 2026 (unchanged): LOTR's lsw_pgo.cpp writes the same streams.
+# Copied from the TCS port (lswtcs-nx), tools/pgo_merge.py, on 30 November 2026; changed: only the stream path in this docstring (LOTR writes sdmc:/lotr/pgo/lotr_<run>.stream).
 """Turn the console's PGO count streams into .gcda files for the -DLSW_PGO=use build (log93; retargeting since run 96).
 
-The instrumented NRO writes sdmc:/lswtcs/pgo/lswtcs_<run>.stream (source/switch/source/lsw_pgo.cpp), one per launch. Copy those
+The instrumented NRO writes sdmc:/lotr/pgo/lotr_<run>.stream (TCS: sdmc:/lswtcs/pgo) (source/switch/source/lsw_pgo.cpp), one per launch. Copy those
 files to a folder on the PC and run:
 
     python tools/pgo_merge.py <folder with the .stream files> [--profile-dir DIR] [--gcov-tool <aarch64-none-elf-gcov-tool>]

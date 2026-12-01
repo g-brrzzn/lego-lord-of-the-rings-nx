@@ -7,7 +7,7 @@
 // all of them into one file with GCC's __gcov_info_to_gcda() (gcov.h). The method is sa2-nx's and renut-nx's (their docs;
 // no code taken). `tools/pgo_merge.py` turns the streams into .gcda files on the PC (gcov-tool merge-stream).
 //
-// Each launch keeps one file, sdmc:/lswtcs/pgo/lswtcs_<run id>.stream, replaced by every new snapshot (counts only grow, so the
+// Each launch keeps one file, sdmc:/lotr/pgo/lotr_<run id>.stream (LOTR; TCS: sdmc:/lswtcs/pgo), replaced by every new snapshot (counts only grow, so the
 // latest holds everything; merging several snapshots of one launch would count it twice). Snapshots: after 1 minute and then
 // every 2 minutes on a background thread, and at exit (rarely reached: the game is closed from HOME). Different launches make different files, and the merge adds them.
 #include <switch.h>
@@ -35,7 +35,7 @@ void snapshot(const char* why) {
     if (!__start_gcov_info || !__stop_gcov_info) return;
     mutexLock(&g_pgo_mutex);
     char path[128], tmp[136];
-    snprintf(path, sizeof path, "sdmc:/lswtcs/pgo/lswtcs_%016llX.stream", g_pgo_run);
+    snprintf(path, sizeof path, "sdmc:/lotr/pgo/lotr_%016llX.stream", g_pgo_run);
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     const uint64_t t0 = armGetSystemTick();
     FILE* f = fopen(tmp, "wb");
@@ -74,9 +74,12 @@ void pgo_thread(void*) {
 extern "C" void lsw_pgo_start(unsigned long long run_id) {
     g_pgo_run = run_id;
     mutexInit(&g_pgo_mutex);
-    mkdir("sdmc:/lswtcs/pgo", 0777);
+    // LOTR (emulator run 236): TCS's sdmc:/lswtcs/pgo failed on a card without TCS's folder (mkdir makes one level only), so no
+    // snapshot was written. LOTR's own folder, each level made in turn.
+    mkdir("sdmc:/lotr", 0777);
+    mkdir("sdmc:/lotr/pgo", 0777);
     const long n = (__start_gcov_info && __stop_gcov_info) ? long(__stop_gcov_info - __start_gcov_info) : -1;
-    printf("[PGO] instrumented build: %ld objects registered; counts to sdmc:/lswtcs/pgo/lswtcs_%016llX.stream\n", n, run_id);
+    printf("[PGO] instrumented build: %ld objects registered; counts to sdmc:/lotr/pgo/lotr_%016llX.stream\n", n, run_id);
     static Thread t;
     // Core 2 (the audio/log core has the most room); the write is a few seconds a snapshot. Priority 0x3B, the lowest this
     // process may use (hbloader's NPDM allows 0x1C..0x3B): log93 asked for 0x3F, the thread was refused and run 95 wrote nothing.
