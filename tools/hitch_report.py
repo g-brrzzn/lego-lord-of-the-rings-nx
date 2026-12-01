@@ -1,6 +1,9 @@
 """Group the [HITCH] lines of a run (LSWTCS_HITCHMS, gl_backend.cpp) by their likely cause; reads only the given stdout.log.
 
-    python tools/hitch_report.py <stdout.log> [--state STATE] [--top N]
+    python tools/hitch_report.py <stdout.log> [--state STATE] [--top N] [--from SECONDS] [--skip-captures]
+
+--from leaves out hitches before that time (the load); --skip-captures leaves out the replays within 3 of a capture (the
+dumpps_r<replay>_*.png / end_present_<replay>.png files next to stdout.log): the captures stop the game for seconds.
 
 Each hitch is put under the first rule it meets (an indication, not a proof; hwprof band 3 with LSWTCS_HWPROF_STALLMS says
 function by function):
@@ -43,8 +46,17 @@ def main():
     ap.add_argument("log")
     ap.add_argument("--state")
     ap.add_argument("--top", type=int, default=5)
+    ap.add_argument("--from", dest="t_from", type=float, default=0.0)
+    ap.add_argument("--skip-captures", action="store_true")
     a = ap.parse_args()
     hitches, sums = [], []
+    skip = set()
+    if a.skip_captures:
+        import pathlib
+        for f in pathlib.Path(a.log).parent.iterdir():
+            m = re.match(r"(?:dumpps_r|end_present_)(\d+)", f.name)
+            if m:
+                skip.update(range(int(m.group(1)) - 3, int(m.group(1)) + 4))
     for line in open(a.log, encoding="utf-8", errors="replace"):
         if "[HITCHSUM]" in line:
             sums.append(line.strip())
@@ -58,6 +70,8 @@ def main():
                  game=float(m.group(5)), swap=float(m.group(6)), replay=float(m.group(7)), cats=cats, gpuwait=float(m.group(9)),
                  hold=float(m.group(10)), draws=int(m.group(11)), file_kb=float(m.group(12)), threads=threads, state=m.group(14))
         if a.state and h["state"] != a.state:
+            continue
+        if h["t"] < a.t_from or h["replay_no"] in skip:
             continue
         hitches.append(h)
     if not hitches:

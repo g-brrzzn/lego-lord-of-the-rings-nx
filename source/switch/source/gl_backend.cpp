@@ -65,6 +65,8 @@ extern "C" void lsw_shm_frame_hash_set(int on);                 // kernel_stubs.
 extern "C" void lsw_shm_dirty_set(int on);                      // kernel_stubs.cpp: b (pages hashed only once written)
 extern "C" void lsw_free_ab_set(int on);                        // kernel_stubs.cpp: m (the XAudio thread beside the turn)
 extern "C" void lsw_free_main_ab_set(int on);                   // kernel_stubs.cpp: y (the main thread beside the turn)
+extern "C" void lsw_free_job_ab_set(int on);                    // kernel_stubs.cpp: j (the job workers beside the turn, core 1)
+extern "C" void lsw_free_main_core1_set(int on);                // kernel_stubs.cpp: z (a free main thread on core 1, not core 2)
 extern "C" void lsw_prep_memo_set(int on);                      // gl_bridge.cc: P
 extern "C" void lsw_xma_async_set(int on);                      // lsw_xma.cc: X
 #ifdef LSW_GAME_LOTR
@@ -3800,7 +3802,10 @@ void ab_cycle_tick() {
     // Console gameplay 4 (build 162, handheld, level, 9 visit pairs of 15 s): MPSHBIkwregdqn against M, frame 185 -> 131 ms, frames per
     // second x1.418 (90 % interval 1.408-1.428). TCS's player state without A X U N (they broke LOTR's audio, emulator run 202) and L
     // (needs LSWTCS_SPINREAL=1 from boot).
-    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqn");
+    // Console gameplay 9 (build 197, handheld, level, 15 s windows, 1900+ draws): b +14.5 % frames/s (90 %: +1.0 to +27.9), bm +72.1 %
+    // (+66.7 to +77.5) against MPSHBIkwregdqn; bmy -10.4 % against bm. b and m are in the default since build 198;
+    // LSWTCS_ABSTATES=MPSHBIkwregdqn turns them off.
+    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbm");
 #else
     static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MA,M,A");
 #endif
@@ -3923,6 +3928,8 @@ void ab_cycle_tick() {
     lsw_prep_memo_set(has('P'));
     lsw_shm_frame_hash_set(has('H'));
     lsw_free_main_ab_set(has('y'));   // y (stage 2): the main guest thread beside the turn, on core 2 at 0x3B
+    lsw_free_job_ab_set(has('j'));    // j (gameplay 10): the job workers beside the turn, on core 1 at 0x3B
+    lsw_free_main_core1_set(has('z'));   // z (gameplay 10): with y, the main thread on core 1 instead of core 2
     lsw_free_ab_set(has('m'));   // m (1 December 2026): the XAudio guest thread runs beside the turn holder, on core 2 (route 1, stage 1)
     lsw_shm_dirty_set(has('b'));   // b (1 December 2026): the walk hashes only pages written since their last hash (tools/passes/dirty_pages.py)
     lsw_xma_async_set(has('X'));

@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_STATE = "MPSHBIkwregdqn"   # LOTR's measured default A/B state (gl_backend.cpp ab_cycle_tick)
+DEFAULT_STATE = "MPSHBIkwregdqnbm"   # LOTR's measured default A/B state (gl_backend.cpp ab_cycle_tick)
 
 # To the level: Start, A and Y in turn every 2 s from frame 150 until the frames draw 3000+ for 8 s from load episode 18 on (menus
 # ~840 draws; the level 3,400-4,300, reached at 21+ loads). Quick picture 2: without the loads condition it stopped in the intro

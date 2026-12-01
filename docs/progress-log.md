@@ -1267,3 +1267,46 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   changes (compile-time, no runtime switch) are compared with earlier console sessions by ns per guest call (indicative only).
   PGO's share is left for later: the p2 profile was trained on the old code, so the new code needs a training session first.
   The `lotr-ref` and `lotr-pgo` NROs stay staged under `sd/switch/` but are not part of this session.
+
+## Console gameplay 9 (build 197, handheld, 1 December 2026): m +72 %, b +14.5 %, y -10 % against bm; stutters by cause
+
+- **Session:** 717 s, level at 185 s, script done at 331 s, ~6.5 min of free play; 48 A/B windows of 15 s (default, b, bm, bmy).
+  No crash, 0 `[DIRTYMISS]`, no `[SCHEDWATCH]`. Archived as `private/runs/console-gameplay9-build197` (ELF hardlink
+  `lotr-build197-r197.elf`).
+- **A/B (`tools/ab_windows.py`, new: per-window frames/s of the frames with 1900+ draws from t 240 s, Welch 90 % interval):**
+  default 6.70 frames/s (8 windows, dt p50 147 ms); **b 7.67, +14.5 % (+1.0 to +27.9 %)**; **bm 11.54, +72.1 % (+66.7 to
+  +77.5 %)**; bmy 10.34, +54.2 % (+47.8 to +60.7 %); **bmy against bm -10.4 % (-14.0 to -6.7 %)**. All shown.
+- **Why y loses (`[THREADCPU]`, ms per replay, bm):** turn on core 0: main 43 + render worker (sched 7) 28 + walk thread (sched 1)
+  12 = ~83, the frame ~86 ms (bound by the turn). Free XAudio 29 on core 2 with Mesa 16 and the audio output. y moves the main
+  thread (43) to core 2 at 0x3B, below XAudio (0x2B) and Mesa (0x2C): core 2 then carries ~88 ms a replay. m also cut the host
+  `xma` thread from ~25 to ~3 ms a replay (b: 24.7, bm: 3.0).
+- **The code changes (stack_fast, base_fold, quantum_tramp) against earlier sessions:** `tools/ns_per_call.py` (new) gives
+  486 ns per guest call in the default state (sd 141, 9 windows) against gameplay 6's 549 (sd 256, 72 windows); the per-window
+  spread (the walk's CPU sits in guest threads) is far larger than the change. **Not decided by this session.**
+- **Stutters (`[HITCH]`, `tools/hitch_report.py`):** 459 hitches; the longest (resolve 3.6-8.7 s, file load ~10 s) sit on the
+  capture replays (800, 1300, 3795, 3857, 3905, 4340, 4405: test-made). `--skip-captures --from 185` (new options): 259 hitches,
+  27.3 s beyond the normal frame: waiting 122 (10.7 s; 102 of them in the default state), file load 23 (3.5 s), `bg_files` CPU 17,
+  render fence/upload/plan/units/decode/program ~80 more, nearly all at level entry (replays 3799-4025, t 240-330 s).
+  **Free play (t > 331 s), by state:** default 24 hitches (2.3 s beyond the frame), b 2, **bm 1**, bmy 2. With bm the free play
+  has almost no stutters; what is left is level entry and streaming.
+- **hwprof band 3 (samples while a frame is 200+ ms late, `LSWTCS_HWPROF_STALLMS=200`):** render thread in capture work
+  (`_mesa_unpack_rgba_row` 44 %, `maybe_resdump` 12 %); the job worker sched 5 held the turn 2,323 samples, 94 % in
+  `sub_8244AAE0` (a bit-stream decoder: the streaming decompression), sched 8 5,729 samples in `sub_8245D688` and critical
+  sections. The loaders decompress level data on the turn, and every other guest thread waits.
+- **Decisions:** b and m in the default state from build 198 (`MPSHBIkwregdqnbm`; `LSWTCS_ABSTATES=MPSHBIkwregdqn` turns them
+  off); y stays off. New A/B states (build 198): **j** = the job workers (entry 8244C688, sched 3-9 and 13-17) beside the turn on
+  core 1 at 0x3B (`LSWTCS_FREEJOBENTRY`, `LSWTCS_FREEJOB_MASK`, `LSWTCS_FREEJOB_PRIO`); **z** = with y, the main thread on core 1
+  instead of core 2 (re-placed if z changes while it is free). Estimate from the ms above: bmj turn = main 43 + walk 12, core 1 =
+  render 24 + workers ~33: ~57 ms against bm's ~83 (+45 % at most); bmyz: core 1 = 24 + 43 = 67 (+24 % at most).
+- **Build 198 (runtime only):** default state `MPSHBIkwregdqnbm` (`quick_test.py` DEFAULT_STATE too); states j and z.
+- **Run 271 (198, `perf`, states bm, bmj, bmyz, bmjyz):** level only at 537 s (normally ~200 s), timeout. **Run 272 (198, `play`,
+  the same four states every 10 s):** never left the menu in 611 s, no crash. `[FREETHREAD]`: 714,557 turn borrows, 304,979 for
+  `pm4_walk_site` and 282,624 for `NtWaitForSingleObjectEx` (the job pump polls with a zero timeout); each borrow waits for the
+  turn. **Run 273 (198, `play`, bm and bmyz only):** level at 233 s, no crash: z itself works.
+- **Build 199:** `NtWaitForSingleObjectEx` FREE (the host wait locks itself; GilYield and aw_isr_service do nothing off the
+  turn); a j worker that borrows the turn for `pm4_walk_site` goes back to the turn for good (sched 7 and 8 did). **Run 274
+  (199, `play`, bm and bmj):** borrows down to 9,066, but frames stopped at t 190 s: `[SCHEDWATCH]` no turn change for 2 s,
+  repeatedly, turn held by sched 11 (entry 0, runnable, not waiting) with 5-9 threads ready; audio starved (35,390 idle waits).
+  A guest thread spins on the turn for something a free worker should do, or the reverse; not located. **j is left out of the
+  console tests until that is understood** (the code stays; nothing turns it on).
+- Runs archived under `private/runs/run271-build198` ... `run274-build199` (LZX, ELF hardlinks).

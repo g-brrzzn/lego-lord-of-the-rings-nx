@@ -2323,6 +2323,16 @@ extern "C" void lsw_free_ab_set(int on) { g_free_ab.store(on != 0, std::memory_o
 // thread there (audio output 0x2B, Mesa's worker 0x2C, the shader-compile worker 0x2D), which preempt it when they have work;
 // the render thread (core 1, 0x3B) is left alone. LSWTCS_FREEMAIN_MASK (default 4 = core 2) / LSWTCS_FREEMAIN_PRIO change that.
 extern "C" void lsw_free_main_ab_set(int on) { g_free_main_ab.store(on != 0, std::memory_order_relaxed); }
+// 1 December 2026, console gameplay 9 (handheld, level, 15 s windows): bm 11.5 frames/s, bmy 10.3 (-10.4 %, 90 %: -14.0 to -6.7):
+// on core 2 the free main thread (~43 ms a replay) shares the core with the free XAudio thread (~29 ms, 0x2B) and Mesa (~16 ms,
+// 0x2C), more than the turn it left. State z puts it on core 1 instead (beside the render thread, ~24 ms a replay, both 0x3B).
+// State j: the job workers (entry 8244C688, LSWTCS_FREEJOBENTRY; scheduler ids 3-9 and 13-17: the render worker, the loaders
+// whose decompression (sub_8244AAE0, sub_8245D688) held the turn through the level's stutters) beside the turn as well, on
+// core 1 at 0x3B (LSWTCS_FREEJOB_MASK / LSWTCS_FREEJOB_PRIO).
+static std::atomic<bool> g_free_job_ab{false}, g_free_main_core1{false};
+extern "C" void lsw_free_job_ab_set(int on) { g_free_job_ab.store(on != 0, std::memory_order_relaxed); }
+extern "C" void lsw_free_main_core1_set(int on) { g_free_main_core1.store(on != 0, std::memory_order_relaxed); }
+static thread_local unsigned t_free_mask = 0;   // the core mask this free thread was placed on (0: lsw_offcore_begin's own)
 static thread_local uint64_t t_free_since = 0;
 static std::atomic<uint64_t> g_free_on{0}, g_free_off{0}, g_free_borrows{0}, g_free_ns{0};
 struct FreeBorrowStat { std::atomic<const char*> name{nullptr}; std::atomic<uint64_t> n{0}; };
@@ -2344,13 +2354,22 @@ static bool free_entry_listed(uint32_t entry) {
     for (uint32_t x : list) if (x == entry) return true;
     return false;
 }
+static bool free_job_entry(uint32_t entry) {
+#ifdef LSW_GAME_LOTR
+    static const uint32_t job = [] { const char* e = getenv("LSWTCS_FREEJOBENTRY"); return e ? uint32_t(strtoul(e, nullptr, 16)) : 0x8244C688u; }();
+#else
+    static const uint32_t job = [] { const char* e = getenv("LSWTCS_FREEJOBENTRY"); return e ? uint32_t(strtoul(e, nullptr, 16)) : 0u; }();
+#endif
+    return job && entry == job;
+}
 static bool free_candidate_here() {
     if (t_free_candidate < 0) {
         const int id = g_sched_id;
         if (id < 0) return false;   // not in the scheduler yet (the main thread's CRT start runs stubs before lswtcs_gil_enter): ask again later
-        t_free_candidate = !gil_on() || id < 0 || id >= LSW_SCHED_MAX ? 0 : id == 0 ? 2 : free_entry_listed(g_sp_entry[id]) ? 1 : 0;
+        t_free_candidate = !gil_on() || id < 0 || id >= LSW_SCHED_MAX ? 0 : id == 0 ? 2 : free_entry_listed(g_sp_entry[id]) ? 1
+                         : free_job_entry(g_sp_entry[id]) ? 3 : 0;
         if (t_free_candidate) { printf("[FREETHREAD] guest thread %d (entry %08X) is a candidate for state %c\n", id, g_sp_entry[id],
-                                       t_free_candidate == 2 ? 'y' : 'm'); fflush(stdout); }
+                                       t_free_candidate == 2 ? 'y' : t_free_candidate == 3 ? 'j' : 'm'); fflush(stdout); }
     }
     return t_free_candidate > 0;
 }
@@ -2360,8 +2379,9 @@ static void free_report() {
     uint64_t l = last.load(std::memory_order_relaxed);
     if (now - l < 5000000000ull || !last.compare_exchange_strong(l, now)) return;
     char b[900];
-    int k = snprintf(b, sizeof b, "[FREETHREAD] states m %s y %s: switches on %llu, off %llu, free %.1f s so far (all threads), stubs that took the turn %llu:",
-                     g_free_ab.load() ? "on" : "off", g_free_main_ab.load() ? "on" : "off", (unsigned long long)g_free_on.load(), (unsigned long long)g_free_off.load(),
+    int k = snprintf(b, sizeof b, "[FREETHREAD] states m %s y %s j %s z %s: switches on %llu, off %llu, free %.1f s so far (all threads), stubs that took the turn %llu:",
+                     g_free_ab.load() ? "on" : "off", g_free_main_ab.load() ? "on" : "off", g_free_job_ab.load() ? "on" : "off",
+                     g_free_main_core1.load() ? "on" : "off", (unsigned long long)g_free_on.load(), (unsigned long long)g_free_off.load(),
                      (g_free_ns.load() + (g_guest_free ? now - t_free_since : 0)) / 1e9, (unsigned long long)g_free_borrows.load());
     for (FreeBorrowStat& s : g_free_bstat) {
         const char* nm = s.name.load();
@@ -2375,17 +2395,29 @@ static int blockwait_on();   // below: the wait stubs block on a host condition 
 static void free_switch() {
     if (!free_candidate_here()) return;
     free_report();
-    const bool want = (t_free_candidate == 2 ? g_free_main_ab : g_free_ab).load(std::memory_order_relaxed) && blockwait_on() && !g_guest_off_turn &&
+    const std::atomic<bool>& flag = t_free_candidate == 2 ? g_free_main_ab : t_free_candidate == 3 ? g_free_job_ab : g_free_ab;
+    const bool want = flag.load(std::memory_order_relaxed) && blockwait_on() && !g_guest_off_turn &&
                       g_spinlock_depth == 0 && g_spin_turn_depth == 0 && t_free_spin_borrow == 0;
+    static const unsigned main_mask = [] { const char* e = getenv("LSWTCS_FREEMAIN_MASK"); return e ? unsigned(strtoul(e, nullptr, 0)) : 4u; }();
+    static const int main_prio = [] { const char* e = getenv("LSWTCS_FREEMAIN_PRIO"); return e ? int(strtol(e, nullptr, 0)) : 0x3B; }();
+    static const unsigned job_mask = [] { const char* e = getenv("LSWTCS_FREEJOB_MASK"); return e ? unsigned(strtoul(e, nullptr, 0)) : 2u; }();
+    static const int job_prio = [] { const char* e = getenv("LSWTCS_FREEJOB_PRIO"); return e ? int(strtol(e, nullptr, 0)) : 0x3B; }();
+    const unsigned mask = t_free_candidate == 2 ? (g_free_main_core1.load(std::memory_order_relaxed) ? 2u : main_mask)
+                        : t_free_candidate == 3 ? job_mask : 0u;
+    const int prio = t_free_candidate == 3 ? job_prio : main_prio;
+    if (want && g_guest_free && mask != t_free_mask) {   // z changed while free: the same thread, another core
+        lsw_offcore_end();
+        lsw_offcore_begin_mask(mask ? __builtin_ctz(mask) : 1, mask ? mask : 6u, prio);
+        t_free_mask = mask;
+        return;
+    }
     if (want == g_guest_free) return;
     const int id = g_sched_id;
     if (want) {
         sched_leave_turn(id);
-        if (t_free_candidate == 2) {
-            static const unsigned mask = [] { const char* e = getenv("LSWTCS_FREEMAIN_MASK"); return e ? unsigned(strtoul(e, nullptr, 0)) : 4u; }();
-            static const int prio = [] { const char* e = getenv("LSWTCS_FREEMAIN_PRIO"); return e ? int(strtol(e, nullptr, 0)) : 0x3B; }();
-            lsw_offcore_begin_mask(mask ? __builtin_ctz(mask) : 1, mask ? mask : 6u, prio);
-        } else lsw_offcore_begin();
+        if (mask) lsw_offcore_begin_mask(__builtin_ctz(mask), mask, prio);
+        else lsw_offcore_begin();
+        t_free_mask = mask;
         t_free_since = free_now_ns();
         g_guest_free = true;
         g_free_on.fetch_add(1, std::memory_order_relaxed);
@@ -2397,8 +2429,12 @@ static void free_switch() {
         g_free_off.fetch_add(1, std::memory_order_relaxed);
     }
 }
+// State j: a job worker that needs the GPU walk (the render worker: it kicks the ring and waits for it, ~500 walk borrows a second
+// in emulator run 272) goes back to the turn for good; the loaders stay free.
+static thread_local bool t_free_demote = false;
 static void free_borrow(const char* why) {
     g_free_borrows.fetch_add(1, std::memory_order_relaxed);
+    if (t_free_candidate == 3 && why && !strcmp(why, "pm4_walk_site")) t_free_demote = true;
     for (FreeBorrowStat& s : g_free_bstat) {
         const char* nm = s.name.load(std::memory_order_relaxed);
         if (nm == why) { s.n.fetch_add(1, std::memory_order_relaxed); break; }
@@ -2411,6 +2447,17 @@ static void free_borrow(const char* why) {
     sched_rejoin_urgent(g_sched_id);
 }
 static void free_return() {
+    if (t_free_demote) {   // stays on the turn it borrowed (g_guest_free is already false), back on its own core
+        t_free_demote = false;
+        t_free_candidate = 0;
+        g_free_ns.fetch_add(free_now_ns() - t_free_since, std::memory_order_relaxed);
+        g_free_off.fetch_add(1, std::memory_order_relaxed);
+        lsw_offcore_end();
+        t_free_mask = 0;
+        printf("[FREETHREAD] guest thread %d needs the GPU walk: back on the turn for good (state j)\n", g_sched_id);
+        fflush(stdout);
+        return;
+    }
     // A spinlock taken through the turn (L off) keeps its section on the turn until its release (spin_release returns then).
     if (g_spin_turn_depth > 0 || g_spinlock_depth > 0) { t_free_spin_borrow = 1; return; }
     sched_leave_turn(g_sched_id);
@@ -4315,7 +4362,9 @@ PPC_FUNC(sub_8250D550) {
     ctx.r3.u64 = 1;
 }
 PPC_FUNC(__imp__NtWaitForSingleObjectEx) {
-    PPC_FUNC_PROLOGUE(); LOTR_WAIT_NOTE(1, ctx.r3.u32, (uint32_t)ctx.lr);
+    // FREE (build 198, state j): the job pump polls with a zero timeout ~500 times a second (emulator run 272: 282,624 turn borrows);
+    // the host wait locks itself, GilYield and aw_isr_service do nothing off the turn.
+    PPC_FUNC_PROLOGUE_FREE(); LOTR_WAIT_NOTE(1, ctx.r3.u32, (uint32_t)ctx.lr);
     aw_isr_service(ctx);
     LswLongWait long_wait("NtWaitForSingleObjectEx", ctx, base, ctx.r3.u32, guest_timeout_ms(base, ctx.r6.u32));
 #ifdef LSW_GAME_LOTR
