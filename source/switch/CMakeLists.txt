@@ -154,6 +154,10 @@ target_compile_definitions(GameCode PRIVATE LSW_STACK_FAST=${LSW_STACK_FAST})
 # profiles' CFG), 2 = 1 with a check against the folded sum that prints [FOLDBAD] (emulator check).
 set(LSW_BASE_FOLD "1" CACHE STRING "reg + N accesses fold the register: 1 on, 0 off, 2 checked")
 target_compile_definitions(GameCode PRIVATE LSW_BASE_FOLD=${LSW_BASE_FOLD})
+# 1 December 2026 (tools/passes/quantum_tramp.py): the prologue's quantum call through an asm trampoline, so leaf functions need no
+# frame. The CFG is unchanged: PGO profiles still match. 0 = the plain call.
+set(LSW_QUANTUM_TRAMP "1" CACHE STRING "Prologue quantum call through lsw_quantum_tramp: 1 on, 0 off")
+target_compile_definitions(GameCode PRIVATE LSW_QUANTUM_TRAMP=${LSW_QUANTUM_TRAMP})
 
 # ---- XMA audio decoding: FFmpeg subset (aarch64 files instead of x86) + Xenia XmaContextNew ----
 set(XENIA_ROOT "${LSW_DEPS_ROOT}/xenia-canary")

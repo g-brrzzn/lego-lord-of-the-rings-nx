@@ -1205,3 +1205,35 @@ Gabriel asked to try performance before the console test. He accepts the emulato
 - **Gameplay 8c restaged with build 195** (`switch/lotr-sf/lotr-sf.nro`, NACP `0.0.1-r195`, `keep/lotr-build195-r195.elf` =
   `keep/lotr-build195.elf`, NRO `6994192f`, 55,187,653 bytes); `LEIA-ME.md` updated. Compared with 8b by ns per guest call.
 - Runs archived under `private/runs/run261-build195bf2`, `run262-build195`, `run263-build194` (LZX, ELF hardlinks).
+
+## Guest-code speed 3: leaf functions without a frame record (1 December 2026, build 196)
+
+- **Gabriel: go on (function entry and exit, 19 % of the guest code's console samples).** In build 195 even a function that
+  calls nothing saves x29/x30 and sets x29 (`stp x29, x30, [sp, #-N]!; mov x29, sp`), only because the prologue's quantum check
+  may call `lswtcs_gil_quantum` (once in 1024 entries).
+- **`tools/passes/quantum_tramp.py` (step 13, ppc_context.h only):** the call becomes `LSW_QUANTUM_CALL()`, an asm statement
+  `adrp/add x17 = lsw_quantum_tramp; adr x16, 1f; br x17; 1:` (no linker veneer, which could use x16/x17) clobbering x16, x17,
+  the flags and memory. `lsw_quantum_tramp` (kernel_stubs.cpp, its own section) saves x0-x18, x29, x30 and q0-q31 (the caller may
+  keep 128-bit values in v8-v15), leaves a frame record, calls `lswtcs_gil_quantum`, restores them and returns by `br x16`.
+  `LSW_QUANTUM_TRAMP` (CMake cache, GameCode): 1 default, 0 the plain call. `parallel_guest.py --check` accepts the new
+  prologue. `run_passes.py --check`: byte-exact (steps 1-13).
+- First build failed: `stp` of X registers takes offsets up to 504 (the X registers were placed above the 512 bytes of Q
+  registers); the layout now puts X registers at 0-175, Q at 176-687. The emulator run started by the same command used the
+  old build 195 NRO (kept as run 264, a valid 195 play run).
+- **CFG:** on ppc_recomp.30 the 256 functions keep their cfg_checksum (only lineno_checksum changes): PGO-compatible. A probe
+  compiling one PGO unit (game_5, 1,280 functions, nv with `LSW_STACK_FAST=0 LSW_BASE_FOLD=0`) against p2 with warnings on:
+  0 "control flow ... does not match", 0 missing profiles, 1,280 "source locations ... have changed" (GCC keeps the counts
+  then). The build's own object was restored afterwards.
+- **Static:** one TU: 83 of 256 functions lose the frame record, -1.2 % instructions. Whole guest code: frame records 61,159 ->
+  50,300 functions; total 9.83 -> 9.91 M (+0.8 %: the cold path is 4 instructions instead of a `bl`, the hot path shorter).
+- **Run 265 (build 196, `play --secs 60`):** level at 162 s, no crash; sound to the end (39,385 buffers, 84 blocks turned
+  down). **Runs 266-267 (`perf`, back to back):** build 196 407.6 ns per guest call (sd 11.2), build 195 410.8 (sd 10.0; run 262:
+  400.5): -0.8 %, inside the emulator's noise (the same build moves ~2.5 % between sessions).
+- **Sound check (run 268, build 193 without PGO, `play --secs 60`):** XAudio callback waits over 16 ms 64-127 (longest 321 ms),
+  77 blocks turned down, 30,009 buffers played. Builds 194-196 with the same 60 s: 128+ waits (longest 94-161 ms), 60-84 blocks
+  turned down, ~39,400 buffers. The limiter works the same; builds 191-192 also had ~100 blocks (run 256's 0 was the exception).
+  No sound regression; 196 played more buffers in the same route (suggestive of a faster emulator run).
+- **Gameplay 8c restaged with build 196** (NACP `0.0.1-r196`, `keep/lotr-build196-r196.elf` = `keep/lotr-build196.elf`, NRO
+  `50311b0f`, 55,294,149 bytes); `LEIA-ME.md` updated.
+- Runs archived under `private/runs/run264-build195`, `run265-build196`, `run266-build196`, `run267-build195`,
+  `run268-build193` (LZX, ELF hardlinks).

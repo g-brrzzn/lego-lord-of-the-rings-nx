@@ -2164,6 +2164,80 @@ extern "C" void lsw_spin_report(uint64_t* taken, uint64_t* waits) { *taken = g_s
 extern "C" void lsw_spin_report2(uint64_t* forced, uint64_t* yield_to) { *forced = g_spin_forced.load(); *yield_to = g_yield_to.load(); }
 static std::atomic<int> g_qdiv_ab{0};
 extern "C" void lsw_quantum_div_set(int n) { g_qdiv_ab.store(n, std::memory_order_relaxed); }
+// 1 December 2026 (tools/passes/quantum_tramp.py): the generated prologue reaches lswtcs_gil_quantum through this trampoline,
+// entered by `br x17` with the return address in x16. The calling function saw only an asm statement that clobbers x16, x17 and
+// the flags, so every other register may hold a live value: x0-x18, x29, x30 and all of q0-q31 (its 128-bit values may sit in
+// v8-v15, whose upper halves a normal callee does not keep) are saved here.
+#if defined(__aarch64__)
+__asm__(
+    ".pushsection .text.lsw_quantum_tramp,\"ax\",%progbits\n"
+    ".p2align 4\n"
+    ".global lsw_quantum_tramp\n"
+    ".hidden lsw_quantum_tramp\n"
+    ".type lsw_quantum_tramp, %function\n"
+    "lsw_quantum_tramp:\n"
+    "    sub sp, sp, #688\n"
+    "    stp x0, x1, [sp, #0]\n"
+    "    stp x2, x3, [sp, #16]\n"
+    "    stp x4, x5, [sp, #32]\n"
+    "    stp x6, x7, [sp, #48]\n"
+    "    stp x8, x9, [sp, #64]\n"
+    "    stp x10, x11, [sp, #80]\n"
+    "    stp x12, x13, [sp, #96]\n"
+    "    stp x14, x15, [sp, #112]\n"
+    "    stp x16, x17, [sp, #128]\n"
+    "    stp x18, x30, [sp, #144]\n"
+    "    stp x29, x16, [sp, #160]\n"   // a frame record (old x29, return address) for stack walks
+    "    stp q0, q1, [sp, #176]\n"
+    "    stp q2, q3, [sp, #208]\n"
+    "    stp q4, q5, [sp, #240]\n"
+    "    stp q6, q7, [sp, #272]\n"
+    "    stp q8, q9, [sp, #304]\n"
+    "    stp q10, q11, [sp, #336]\n"
+    "    stp q12, q13, [sp, #368]\n"
+    "    stp q14, q15, [sp, #400]\n"
+    "    stp q16, q17, [sp, #432]\n"
+    "    stp q18, q19, [sp, #464]\n"
+    "    stp q20, q21, [sp, #496]\n"
+    "    stp q22, q23, [sp, #528]\n"
+    "    stp q24, q25, [sp, #560]\n"
+    "    stp q26, q27, [sp, #592]\n"
+    "    stp q28, q29, [sp, #624]\n"
+    "    stp q30, q31, [sp, #656]\n"
+    "    add x29, sp, #160\n"
+    "    bl lswtcs_gil_quantum\n"
+    "    ldp q0, q1, [sp, #176]\n"
+    "    ldp q2, q3, [sp, #208]\n"
+    "    ldp q4, q5, [sp, #240]\n"
+    "    ldp q6, q7, [sp, #272]\n"
+    "    ldp q8, q9, [sp, #304]\n"
+    "    ldp q10, q11, [sp, #336]\n"
+    "    ldp q12, q13, [sp, #368]\n"
+    "    ldp q14, q15, [sp, #400]\n"
+    "    ldp q16, q17, [sp, #432]\n"
+    "    ldp q18, q19, [sp, #464]\n"
+    "    ldp q20, q21, [sp, #496]\n"
+    "    ldp q22, q23, [sp, #528]\n"
+    "    ldp q24, q25, [sp, #560]\n"
+    "    ldp q26, q27, [sp, #592]\n"
+    "    ldp q28, q29, [sp, #624]\n"
+    "    ldp q30, q31, [sp, #656]\n"
+    "    ldp x0, x1, [sp, #0]\n"
+    "    ldp x2, x3, [sp, #16]\n"
+    "    ldp x4, x5, [sp, #32]\n"
+    "    ldp x6, x7, [sp, #48]\n"
+    "    ldp x8, x9, [sp, #64]\n"
+    "    ldp x10, x11, [sp, #80]\n"
+    "    ldp x12, x13, [sp, #96]\n"
+    "    ldp x14, x15, [sp, #112]\n"
+    "    ldp x16, x17, [sp, #128]\n"
+    "    ldp x18, x30, [sp, #144]\n"
+    "    ldr x29, [sp, #160]\n"
+    "    add sp, sp, #688\n"
+    "    br x16\n"
+    ".size lsw_quantum_tramp, . - lsw_quantum_tramp\n"
+    ".popsection\n");
+#endif
 extern "C" void lswtcs_gil_quantum() {
     // The counter itself is per thread now (ctx.gil_ctr); this total (guest calls, [THREADCPU] and hwprof) moves 1024 at a time.
     __atomic_fetch_add(&lswtcs_gil_ctr, 1024u, __ATOMIC_RELAXED);

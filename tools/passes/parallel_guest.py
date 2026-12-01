@@ -30,7 +30,8 @@ FENCE_COMMENT = re.compile(r"^\s*// (sync|lwsync|eieio)\b")
 def rewrite_header(t):
     if PROLOGUE_OLD in t:
         t = t.replace(PROLOGUE_OLD, PROLOGUE_NEW)
-    if PROLOGUE_NEW not in t:
+    # quantum_tramp.py (step 13) later replaces the call with LSW_QUANTUM_CALL(); a --check of the final header sees that form.
+    if PROLOGUE_NEW not in t and PROLOGUE_NEW.replace("lswtcs_gil_quantum()", "LSW_QUANTUM_CALL()") not in t:
         sys.exit("ppc_context.h: PPC_FUNC_PROLOGUE not found")
     if "uint32_t gil_ctr" not in t:
         if t.count(FIELD_ANCHOR) != 1:

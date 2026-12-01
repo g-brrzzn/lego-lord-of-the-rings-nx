@@ -20,9 +20,10 @@ raw is never changed. Steps (each tool has its own --check):
  10. parallel_guest.py        nv: per-thread quantum counter (ctx.gil_ctr), hardware fences at sync/lwsync/eieio (state m)
  11. stack_fast.py            nv: stack accesses (r1 + N) as base + sp + N without the fold, sp a function-local copy of r1
  12. base_fold.py             nv: other `reg + N` accesses as base + fold(reg) + N (pointers share their fold)
+ 13. quantum_tramp.py         nv: the prologue's quantum call through an asm trampoline (leaf functions need no frame)
 
 The manifest (private/gen/passes_manifest.json: SHA-256 of raw, out and nv files) is written after a build. --check
-reruns 1-12 into a temporary folder and compares every file byte for byte with out/ and nv/, and the raw hashes with
+reruns 1-13 into a temporary folder and compares every file byte for byte with out/ and nv/, and the raw hashes with
 the manifest. Generated code and hashes stay under private/.
 """
 import argparse, hashlib, json, pathlib, shutil, subprocess, sys, tempfile
@@ -66,6 +67,7 @@ def build(raw, out, nv, report):
     run(P / "parallel_guest.py", nv)
     run(P / "stack_fast.py", nv)
     run(P / "base_fold.py", nv)
+    run(P / "quantum_tramp.py", nv)
 
 
 def main():
@@ -96,6 +98,7 @@ def main():
     run(P / "parallel_guest.py", a.nv, "--check")
     run(P / "stack_fast.py", a.nv, "--check")
     run(P / "base_fold.py", a.nv, "--check")
+    run(P / "quantum_tramp.py", a.nv, "--check")
     man = json.loads(MANIFEST.read_text())
     bad = [n for n, h in hashes(a.raw).items() if man["raw"].get(n) != h] + [n for n in man["raw"] if not (a.raw / n).exists()]
     if bad:
