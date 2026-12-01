@@ -1106,3 +1106,9 @@ Gabriel asked to try performance before the console test. He accepts the emulato
 - Runs 249-252 archived under `private/runs/run249-build191` ... `run252-build191` (LZX); ELF
   `private/console/keep/lotr-build191.elf` (the final build 191: main free on core 2).
 - `profiles/lotr-console-gameplay.env` (gameplay 8): A/B `MPSHBIkwregdqn,MPSHBIkwregdqnb,MPSHBIkwregdqnbm,MPSHBIkwregdqnbmy`, 15 s each.
+- **PGO p2 rebuilt with build 191** (`build/switch-pgo`; only the runtime recompiled). **Run 253 (`quick_test level`, PGO 191,
+  `bmy`):** level at 265 s, no crash; both threads candidates. Archived `private/runs/run253-build191p2` (LZX).
+- **Gameplay 8 / 8b restaged with build 191** (supersedes the build 189 staging above, never run): `lotr.nro` = PGO p2
+  (`keep/lotr-build191-p2.elf`), `lotr-ref.nro` = no PGO, NACP `0.0.1-r191` (`keep/lotr-build191-r191.elf`, byte-identical to the
+  ELF runs 250-252 tested); A/B default / `b` / `bm` / `bmy`, 15 s each; `LEIA-ME.md` in Portuguese with the risk of ordering
+  faults the emulator cannot show. Gabriel cannot test now; it waits on the card.
