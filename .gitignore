@@ -21,3 +21,6 @@ XenonRecomp/thirdparty/simde/
 XenonRecomp/thirdparty/tiny-AES-c/
 XenonRecomp/thirdparty/tomlplusplus/
 XenonRecomp/thirdparty/xxHash/
+
+# tools/quick_test.py writes its scripts here on each run
+tests/scripts/_quick_*.txt

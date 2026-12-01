@@ -51,6 +51,7 @@ void host_audio_hold(bool on);   // audio_switch.cpp: pause the device feed whil
 extern std::atomic<uint32_t> g_frame_marks;   // win32_switch.cpp: tester marks (ZL+ZR+left stick)
 extern std::atomic<uint32_t> g_capture_request;   // win32_switch.cpp: capture combos, 1 light, 2 full
 extern std::atomic<uint32_t> g_ab_toggle_request;   // win32_switch.cpp: A/B toggle combo (L + R + left stick)
+extern std::atomic<uint32_t> g_resolve_cpu_on;      // win32_switch.cpp: script step resolvecpu (gl_rt.inc do_resolve)
 extern std::atomic<bool> g_frame_light;   // win32_switch.cpp: pad layout "auto" reads it (light or frozen frames: a menu)
 std::atomic<uint32_t> g_last_frame_draws{0};   // 30 Nov 2026 (LOTR): draws of the frame being replayed, for the input script's waitdraws
 extern "C" void lsw_load_light_edge(uint32_t replay);   // kernel_stubs.cpp: a light stretch began, the load mode moves on

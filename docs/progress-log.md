@@ -957,5 +957,17 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   - **Run 242: the band is gone** (the mist ring changes the scene's mean 45.141 -> 45.142; mountains, army, towers and banners show). But the depth of field now blurs the whole picture: the 640x360 copy's alpha is 1.0 everywhere (run 238: 0.30 on the ground), and the depth-derived amount (0EA15000) is ~0.19 instead of 1.0. The wrong depth had hidden a second fault in that chain. Lead: `CCD62F8B` also reads a 10x5 RGBA8 texture at 0E56F000 straight from guest memory, and no resolve of the frame writes it (a focus value the game may compute on the GPU).
   - So `LSWTCS_GLDEPTHRESTORE` is **off by default** for now (`=1` on); a band is easier to play than a blurred screen.
 - **`LSWTCS_GLRESOLVECPU=N`:** CPU copies from replay N on (1 = all). They made the boot ~2x slower (run 238: frame 400 at 228 s); a picture test can start them a little before the level. Builds; not yet run.
+- **Test toolbox (Gabriel: short tests for when a question needs them; `docs/05-test-toolbox.md`):** `tools/quick_test.py`
+  `boot | level | picture | play | perf`, `profiles/lotr-quick.env`, generated scripts `tests/scripts/_quick_<kind>.txt`
+  (ignored by Git). New script pieces: `resolvecpu on|off` (CPU resolves from that moment) and `waitdraws ... LOADS=K`.
+  Measured once each (normal build 188, emulator):
+  - `boot` ~1-1.5 min, 200 frames, no crash;
+  - `picture`: 1st try noise (5 s of CPU copies = 5 frames); 2nd stopped in the intro cutscene at 3 loads (3000+ draws too);
+    3rd (wait for 15 loads, no presses) right picture but 470 s; 4th (presses from frame 150, `LOADS=18`, 30 s warm) right
+    picture in 259 s (level at 202 s);
+  - `perf --states MPSHBIkwregdqn,MPSHBIkwregdqnX --secs 60`: 347 s; `X` -13.6 % swap-to-swap p50 (92.0 -> 79.4 ms, 6 windows
+    each; relative, emulator);
+  - `play --secs 30`: 265 s, no crash, 20,629 buffers, `[XAWAIT]` 16 (longest 23 ms).
+  - Not possible: save states (Ryubing has none); fixed frame time (`LSWTCS_FIXEDDT` hooks TCS's timer address only).
 - Runs 238-241 archived under `private/runs/run238` ... `run241`, NTFS LZX; run 242 stays in `private/emu-runs/2026-12-01_01-32-11-lotr_band-done` (the folder was held open), LZX. No crash in any, so no ELF kept for them.
 - Normal build 188 (`build/switch`): the same sources. From Git Bash, `tools/build_switch.sh` must run under devkitPro's MSYS2 bash (`/c/devkitPro/msys2/usr/bin/bash.exe -lc 'cd ... && sh tools/build_switch.sh'`), as its header says; the plain call fails on the cache path.

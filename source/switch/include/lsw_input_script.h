@@ -25,6 +25,9 @@
 //   mark | capture | capturefull     the tester's mark ([MARK]), a light or full capture, as the pad combos do
 //   abtoggle                         LOTR (gameplay 8): the A/B toggle combo (L + R + left stick): the next LSWTCS_ABTOGGLE state,
 //                                    held until the next abtoggle or press; for an A/B of one view without the tester's timing
+//   (waitdraws also takes LOADS=K among its buttons: the draws count only from load episode K on)
+//   resolvecpu on|off               emulator picture tests (docs/05-test-toolbox.md): resolves through the CPU from now on (as
+//                                    LSWTCS_GLRESOLVECPU), so the boot runs at full speed and only the frames before a capture pay
 //   log TEXT                        a [SCRIPT] line in stdout.log
 //   done                             end: "[SCRIPT] done", the pad goes back to the player
 // BUTTONS: 360 names joined by '+': A B X Y START BACK LB RB LT RT LS RS UP DOWN LEFT RIGHT. They are the 360 pad's buttons,
@@ -58,6 +61,7 @@ struct LswScriptActions {
     int capture = 0;           // 1 light, 2 full
     int fps_cap = -2;          // speed step: -2 no change, -1 back to the limiter's target, 0 uncapped, N fps
     int ab_toggles = 0;        // abtoggle steps (the L + R + left stick combo)
+    int resolve_cpu = -1;      // resolvecpu step: -1 none, 0 off, 1 on
 };
 
 class LswInputScript {
@@ -74,7 +78,7 @@ public:
     size_t steps() const { return steps_.size(); }
 
     enum class Op { Wait, WaitLevel, WaitPlay, WaitLight, WaitLoads, Press, Hold, Stick, Repeat, End, Mark, Capture, CaptureFull, Log, Done,
-                    FrameSet, WaitFrame, Pad, Speed, WaitDraws, AbToggle };
+                    FrameSet, WaitFrame, Pad, Speed, WaitDraws, AbToggle, ResolveCpu };
     struct Step {
         Op op;
         int line = 0;
@@ -85,6 +89,7 @@ public:
         int count = 0, match = -1;   // repeat: count, index of its end; end: index of its repeat
         std::string text;
         std::vector<uint16_t> cycle;   // waitdraws: buttons pressed in turn while waiting
+        uint64_t min_loads = 0;        // waitdraws LOADS=K: the draws only count from load episode K on
     };
 
 private:

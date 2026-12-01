@@ -1,0 +1,50 @@
+# Test toolbox (emulator)
+
+1 December 2026. Gabriel asked for short test kinds, used when a question needs them, not as a routine.
+**Rule: pick the shortest kind that answers the question.** The long scripted route and console sessions stay for what only
+they can answer (console speed, the real picture end to end, long sessions).
+
+## Kinds: `python tools/quick_test.py <kind>`
+
+| Kind | Answers | Wall time (measured) | Reports |
+|---|---|---|---|
+| `boot` | Does it start, through the intro load? | ~1-1.5 min (200 frames in 13 s of script) | result, crash lines |
+| `level` | Does it reach the Prologue level? How long? | about `picture` minus 15 s | time and frame of the level, crash lines |
+| `picture` | How does the level's picture look after a change? | 259 s (level at 202 s; 30 s of CPU copies) | the composite's output (`dumpps_*_1B9B267C.png`, whole picture), `post_*` scene and blur-map pictures, `[POSTALPHA]`, `[POSTCONST]` |
+| `play` | Does play crash? Does the sound keep going? | 265 s with `--secs 30` | result, `[XAWAIT]`, `[GAMEOOM]`, `[XACREDIT]` |
+| `perf --states A,B` | Is state B faster than A (relative)? | 347 s with `--secs 60`, 2 states | per state: swap-to-swap p50, guest CPU ms per replay, ns per guest call |
+
+Common options: `--env KEY=VALUE` (repeatable), `--nro`, `--timeout`. `picture --dumpps H,H` dumps other pixel shaders'
+outputs (16-hex keys from `[GLDRAWCAP]`); `perf --secs N --cycle S` sets the still view's length and the state windows.
+
+What each does:
+- Writes its script to `tests/scripts/_quick_<kind>.txt` (generated, not in Git) and runs `tools/emu_run.py` with
+  `profiles/lotr-quick.env`: the runtime's defaults, the scripted pad, only the cheap logs.
+- To the level: Start, A and Y in turn every 2 s from frame 150 until the frames draw 3000+ for 8 s from load episode 18 on
+  (`waitdraws ... LOADS=18`). The level comes in 200-272 s; the route's timing varies with where the presses land.
+- Output in `private/emu-runs/<time>-_quick_<kind>-<result>/`; the summary is printed after `emu_run`'s own.
+
+## The pieces, for other tests
+
+- **`resolvecpu on|off`** (script step) and **`LSWTCS_GLRESOLVECPU=N`** (from replay N; 1 = all): resolves through the CPU.
+  On Ryubing, GPU-side reads of render targets are stale and cropped (open problem 2), so post-processing is wrong there
+  without it. In the level it runs about 1 frame/s, so `picture` turns it on only once in the level and waits `--warm` s
+  (default 30) before the capture: with 5 s (5 frames) the composite read copies not yet redone and came out as noise. The
+  final shot (`shot_*`) is still cropped; the composite's dump is whole.
+- **`waitdraws ... LOADS=K`** (script): the draw condition counts only from load episode K on.
+- **`abtoggle`** (script step): the L + R + left-stick toggle, for an A/B of one view (with `LSWTCS_ABTOGGLE`).
+- **`LSWTCS_GLDUMPPS=hash,...`**: colour 0 after the first 2 draws of those pixel shaders on capture frames. Prefer it to
+  `LSWTCS_GLDUMPAT` (draw indices), which shift between runs (runs 239-240).
+- `[POSTCONST]`, `[POSTALPHA]`, `post_*_rgb/_a.png`: on capture frames (docs/progress-log.md, build 188).
+
+## Not available
+
+- **Save states:** Ryubing has none. A snapshot of the guest (memory, threads, GPU) is a project of its own.
+- **Fixed frame time** (`LSWTCS_FIXEDDT`): hooks TCS's frame timer address; LOTR's is not found yet, so scripts wait in
+  real time.
+- Console speed and the final picture end to end: console sessions (CLAUDE.md).
+
+## Adding a kind
+
+In `tools/quick_test.py`: a branch in `script_for` (start from `TO_LEVEL` for the level), its timeout, and its lines in the
+summary. Keep it under ~8 minutes, or it is not a quick test.

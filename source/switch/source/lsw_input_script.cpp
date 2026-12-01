@@ -69,7 +69,7 @@ const char* op_name(LswInputScript::Op op) {
     case O::Repeat: return "repeat"; case O::End: return "end"; case O::Mark: return "mark"; case O::Capture: return "capture";
     case O::CaptureFull: return "capturefull"; case O::Log: return "log"; case O::Done: return "done";
     case O::FrameSet: return "frameset"; case O::WaitFrame: return "waitframe"; case O::Pad: return "pad";
-    case O::Speed: return "speed"; case O::AbToggle: return "abtoggle";
+    case O::Speed: return "speed"; case O::AbToggle: return "abtoggle"; case O::ResolveCpu: return "resolvecpu";
     }
     return "?";
 }
@@ -122,7 +122,11 @@ bool LswInputScript::load(const std::string& text) {
             if (w.size() < 4 || !parse_u64(w[1], &n) || !parse_u64(w[2], &st.ms) || !parse_u64(w[3], &s) || s == 0)
                 return err("waitdraws N MS TIMEOUT_S [BUTTONS ...]");
             st.count = int(n); st.timeout_ms = s * 1000;
-            for (size_t i = 4; i < w.size(); ++i) { Step b; if (!parse_buttons(w[i], &b)) return err("waitdraws: bad buttons " + w[i]); st.cycle.push_back(b.buttons); }
+            for (size_t i = 4; i < w.size(); ++i) {
+                // LOADS=K (LOTR quick tests): the intro cutscene at 3 load episodes also draws 3000+; the level comes at 21+
+                if (upper(w[i]).rfind("LOADS=", 0) == 0) { if (!parse_u64(w[i].substr(6), &st.min_loads)) return err("waitdraws: bad " + w[i]); continue; }
+                Step b; if (!parse_buttons(w[i], &b)) return err("waitdraws: bad buttons " + w[i]); st.cycle.push_back(b.buttons);
+            }
         } else if (cmd == "WAITLOADS") {
             st.op = Op::WaitLoads;
             if (w.size() < 2 || !parse_u64(w[1], &st.ms) || !arg_timeout(2)) return err("waitloads N [TIMEOUT_S]");
@@ -140,6 +144,12 @@ bool LswInputScript::load(const std::string& text) {
             else if (v == "NORMAL") st.count = -1;
             else if (parse_u64(v, &fps) && fps >= 1 && fps <= 1000) st.count = int(fps);
             else return err("speed max | normal | FPS");
+            st.text = w[1];
+        } else if (cmd == "RESOLVECPU") {
+            st.op = Op::ResolveCpu;
+            const std::string v = w.size() == 2 ? upper(w[1]) : "";
+            if (v != "ON" && v != "OFF") return err("resolvecpu on | off");
+            st.count = v == "ON" ? 1 : 0;
             st.text = w[1];
         } else if (cmd == "PAD") {
             st.op = Op::Pad;
@@ -259,7 +269,7 @@ void LswInputScript::poll(const LswScriptWorld& w, LswPadOut* pad, LswScriptActi
             wait = true;
             break;
         case Op::WaitDraws: {
-            if (w.draws >= uint32_t(st.count)) {
+            if (w.draws >= uint32_t(st.count) && w.loads >= st.min_loads) {
                 if (!cond_seen_) { cond_seen_ = true; t_cond_ = w.now_ms; }
                 if (w.now_ms - t_cond_ >= st.ms) { held_.buttons = 0; break; }
             } else {
@@ -349,6 +359,7 @@ void LswInputScript::poll(const LswScriptWorld& w, LswPadOut* pad, LswScriptActi
         case Op::Capture: act->capture = 1; break;
         case Op::CaptureFull: act->capture = 2; break;
         case Op::AbToggle: ++act->ab_toggles; break;
+        case Op::ResolveCpu: act->resolve_cpu = st.count; break;
         case Op::Log: break;
         case Op::Done: {
             state_ = State::Done;

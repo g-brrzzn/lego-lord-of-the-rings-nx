@@ -7,7 +7,9 @@ Read these first, in order:
 4. `docs/02-renderer-decision.md`;
 5. `docs/03-plan.md`;
 6. `docs/04-learnings-and-problems.md` (what fixed things, mistakes not to repeat, open problems);
-7. the end of `docs/progress-log.md`.
+7. the end of `docs/progress-log.md`;
+8. `docs/05-test-toolbox.md` (quick emulator test kinds, `tools/quick_test.py`: use the shortest kind that answers the question,
+   only when a question needs it).
 
 ## What this project is
 
