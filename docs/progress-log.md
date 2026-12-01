@@ -1073,3 +1073,36 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   - Emulator only (x86 orders memory more strictly than the A57: an ordering fault this misses would show only on the console).
 - Runs 246-248 archived under `private/runs/run246-build189`, `run247-build190`, `run248-build190` (LZX); ELF
   `private/console/keep/lotr-build190.elf`.
+
+## Route 1, stage 2 (1 December 2026, build 191): the main thread runs beside the turn (state `y`)
+
+- **Build 191:** state `y` frees the main thread (scheduler id 0) the same way. It switches at any FREE stub (the FREE prologue
+  now calls `free_switch` for candidates; the main thread decides only once it has its scheduler id: build 191's first try
+  cached "no" from a stub called before `lswtcs_gil_enter`, run 249). Its core: core 2 at 0x3B, below everything there (audio
+  output 0x2B, Mesa's worker 0x2C, compile worker 0x2D), so it only takes their idle time; the render thread (core 1) is left
+  alone (`LSWTCS_FREEMAIN_MASK`, `LSWTCS_FREEMAIN_PRIO`; runs 250-251 used cores 1-2).
+  - Stubs made FREE (all no-ops, thread-local, or under their own mutex): `MmSetAddressProtect`, `KeGetCurrentProcessType`,
+    `KeTlsGetValue/SetValue`, `Ob*`, `KeSet/QueryBasePriorityThread`, `XamInputGetState/GetCapabilities/SetState`,
+    `KeDelayExecutionThread`, `NtReleaseSemaphore` (host semaphore), `XNotifyGetNext`, `MmQueryStatistics`, `MmMapIoSpace`,
+    `XMACreate/ReleaseContext`, `RtlInitializeCriticalSection`.
+  - Safety nets: a free thread's `sched_yield_turn` / `sched_yield_to` only yield the core; the urgent and off-turn helpers just
+    run the work; its quantum keeps the kernel clock and the KPRCB ticks moving (its spin-waits see time pass);
+    `pm4_walk_site` takes the turn (the walk's globals belong to it).
+- **Run 249 (`play`, `bmy`):** the main thread was never a candidate (the bug above): an `m` run. No crash.
+- **Run 250 (`play`, `bmy`, fixed):** both free from boot, level at 188 s, no crash or stall; 234 borrows a second, most from
+  five stubs at ~30 a second each, all made FREE since.
+- **Run 251 (`perf --states MPSHBIkwregdqnbm,MPSHBIkwregdqnbmy --secs 160`, 356 s):** no crash. By 10 s window after the level
+  (first left out):
+  - **replays per window: 134 (109-142, 7 windows) with `bm`, 198 (186-220, 8 windows) with `bmy`: +48 %**;
+  - swap-to-swap p50 66.4 against 53.1 ms (-20 %); guest CPU per replay 85-117 against 69-85 ms;
+  - the free main thread took the turn for the GPU walk (`pm4_walk_site`) ~30 times a second; other borrows rare.
+- **Risks the emulator cannot show:** x86 keeps stores in order, the A57 does not. A page whose write-mark store becomes visible
+  before its data store, while the walker hashes it, could stay stale; `b`'s 1-in-64 check would report it (`[DIRTYMISS]`) and turn
+  `b` off. Any ordering fault in our own runtime between a free thread and the turn would show as rare corruption, not a clean
+  crash. The console decides; A/B so each state can be judged apart.
+- **Run 252 (final build 191, main free on core 2, `play`, `bmy`, 344 s):** level at 291 s (the route's time varies 156-297 s),
+  no crash, no `[DIRTYMISS]`, sound to the end (41,260 buffers, no A/V holds). Replays per 10 s window in the level while playing:
+  105-123 (run 250, cores 1-2: 97-128; run 247, `m` only: 71-81).
+- Runs 249-252 archived under `private/runs/run249-build191` ... `run252-build191` (LZX); ELF
+  `private/console/keep/lotr-build191.elf` (the final build 191: main free on core 2).
+- `profiles/lotr-console-gameplay.env` (gameplay 8): A/B `MPSHBIkwregdqn,MPSHBIkwregdqnb,MPSHBIkwregdqnbm,MPSHBIkwregdqnbmy`, 15 s each.

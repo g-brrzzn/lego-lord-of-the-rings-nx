@@ -64,6 +64,7 @@ extern "C" void lsw_sched_ab_set(int audioprio, int walkoff);   // kernel_stubs.
 extern "C" void lsw_shm_frame_hash_set(int on);                 // kernel_stubs.cpp: H
 extern "C" void lsw_shm_dirty_set(int on);                      // kernel_stubs.cpp: b (pages hashed only once written)
 extern "C" void lsw_free_ab_set(int on);                        // kernel_stubs.cpp: m (the XAudio thread beside the turn)
+extern "C" void lsw_free_main_ab_set(int on);                   // kernel_stubs.cpp: y (the main thread beside the turn)
 extern "C" void lsw_prep_memo_set(int on);                      // gl_bridge.cc: P
 extern "C" void lsw_xma_async_set(int on);                      // lsw_xma.cc: X
 #ifdef LSW_GAME_LOTR
@@ -3919,6 +3920,7 @@ void ab_cycle_tick() {
     lsw_guest_place_set(has('G') ? 0x2E : 0, has('C') ? 1 : 0);
     lsw_prep_memo_set(has('P'));
     lsw_shm_frame_hash_set(has('H'));
+    lsw_free_main_ab_set(has('y'));   // y (stage 2): the main guest thread beside the turn, on core 2 at 0x3B
     lsw_free_ab_set(has('m'));   // m (1 December 2026): the XAudio guest thread runs beside the turn holder, on core 2 (route 1, stage 1)
     lsw_shm_dirty_set(has('b'));   // b (1 December 2026): the walk hashes only pages written since their last hash (tools/passes/dirty_pages.py)
     lsw_xma_async_set(has('X'));

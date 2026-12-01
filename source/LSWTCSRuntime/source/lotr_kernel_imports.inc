@@ -51,7 +51,7 @@ PPC_FUNC(__imp__KeSetCurrentProcessType) {
 }
 // MmMapIoSpace(unknown r3, address r4, size r5, flags r6): Xenia returns the address itself.
 PPC_FUNC(__imp__MmMapIoSpace) {
-    PPC_FUNC_PROLOGUE();
+    PPC_FUNC_PROLOGUE_FREE();
     LOTR_IMP_LOG("MmMapIoSpace 0x%08X addr=0x%08X size=0x%X flags=0x%X lr=0x%08X\n", ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, (uint32_t)ctx.lr);
     ctx.r3.u32 = ctx.r4.u32;
 }
@@ -62,7 +62,7 @@ PPC_FUNC(__imp__MmMapIoSpace) {
 // UNVERIFIED: the engine may size its heaps from `available`.
 extern "C" uint32_t lsw_phys_available();   // kernel_stubs.cpp: largest block the physical allocator can still give
 PPC_FUNC(__imp__MmQueryStatistics) {
-    PPC_FUNC_PROLOGUE();
+    PPC_FUNC_PROLOGUE_FREE();   // lsw_phys_available locks
     const uint32_t s = ctx.r3.u32;
     if (!lotr_gp(s) || PPC_LOAD_U32(s) != 104) {
         LOTR_IMP_LOG("MmQueryStatistics bad buffer 0x%08X lr=0x%08X\n", s, (uint32_t)ctx.lr);

@@ -75,8 +75,10 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 0e. **Guest threads in parallel, stage 1 (build 190, state `m`, emulator only so far):** the XAudio thread runs beside the turn on
    core 2. Run 248: +16 % replays per 10 s window, no crash. Before moving a thread, take its kernel-call census
    (`LSWTCS_IMPCOUNT=1`, per scheduler id): XAudio needed 4 stub kinds made safe; anything rarer borrows the turn (0.9 a second).
-   Next candidates by the census: the render worker (sched 7: critical sections, spinlocks, `VdSwap`) and the walk thread (sched 1)
-   both touch the GPU path; the main thread calls ~60 stub kinds. x86 hides ARM ordering faults: the console decides.
+   Stage 2 (build 191, state `y`): the main thread too, on core 2 at 0x3B. Run 251: +48 % replays per window over `bm`, no crash.
+   Making ~20 simple stubs FREE (no-ops, thread-local, own mutex) cut its turn borrows from 234 to ~30 a second (GPU walks).
+   Next: the render worker (sched 7) and walk thread (sched 1) touch the GPU path (one walker at a time under a lock first).
+   x86 hides ARM ordering faults: the console decides.
 0. **Level performance (console, handheld):** gameplay 6: 7.9 frames/s (dt p50 123-148 ms). It is bound by the guest turn: ~150 ms of guest CPU per frame, run one thread at a time (main 48, worker 36, ring walk 28, worker 21, XAudio 13 ms); `[PARALLEL]` turn held 98-100 %, 3+ threads waiting 59-66 %. The walk's turn is 55 % shared-memory page hashing (`XXH3` 40.5 %, `gpu_shm_track` 14.8 %). Gameplay 4: 131 ms per frame (7.6 frames/s) with the default state, CPU-bound (GPU ~57 ms); the walk's page hashing is the largest single item (57 % of the walk thread). Earlier: GPU 396 ms per frame (gameplay 1), 242-283 ms (gameplay 2, build 148, aligned merge on but rarely formed; build 149 adds gaps, not yet on the console). Stretched triangles from the dropped copies probably cost fill too (build 161, not measured); shadow passes 2.2 M vertices (122 ms); ~100 ns per vertex in the G-buffer pass.
 0c. **Sound:** the heap is fixed (item 12, confirmed on the console). The sound stopping for good is fixed in the emulator (item 13, build 181); the console confirms it next. The 0x3F800000 crash did not come back in gameplay 6's 687 s.
 0d. **Host heap near full:** 2.83-2.86 of 3.09 GB in use in the level (gameplay 6), ~230 MB free; a capture takes ~140 MB for a moment. Not a leak (a plateau from replay 3150), but little headroom: what fills 2.4 GB of newlib big blocks is not yet broken down.
