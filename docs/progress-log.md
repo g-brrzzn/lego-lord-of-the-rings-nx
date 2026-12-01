@@ -1176,3 +1176,32 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   PGO) by ns per guest call. `env.txt` restaged (`0c418f9c`): only its header comment changed (build 191 -> 193). If 8c is
   faster, stack-fast becomes the PGO base and PGO is trained again on it.
 - Runs archived under `private/runs/run258-build194sf2`, `run259-build193`, `run260-build194` (LZX, ELF hardlinks).
+
+## Guest-code speed 2: field accesses fold the pointer once (1 December 2026, build 195)
+
+- **Gabriel: go on.** Where the guest code's time is on the console (gameplay 6's hwprof sample PCs on build 180's ELF,
+  scheds 0, 7 and 10 holding the turn, 194,989 samples, a scratchpad script): 34 % runtime, 66 % guest code; of the guest code's
+  samples, 26 % on loads from guest memory (`[base, w, uxtw]`), 19 % in a function's first 20 or last 12 instructions (entry and
+  exit), 4.2 % on the fold's `and` plus its `cmp`/`csel`. Guest memory latency is the largest item, and the fold sits on every
+  address before its load. (`ctx` is already `__restrict`, so guest stores do not force ctx reloads.)
+- Build 194's guest code by mnemonic (static): 10.2 M instructions, `mov` 1.29 M, `str` 1.22 M, `ldr` 1.05 M, `add` 0.83 M,
+  `rev` 0.58 M, `and` 0.55 M, `csel` 0.42 M, `bl` 0.28 M, `msr fpcr` 53 k.
+- **`tools/passes/base_fold.py` (step 12 on nv):** `PPC_LOAD_Un(R + N)` / `PPC_STORE_Un(R + N, ` (R = `ctx.rK.u32` or a register
+  local, N a constant) -> `PPC_LOAD_RN_Un(R, N)` / `PPC_STORE_RN_Un(R, N, `: 382,137 loads and 185,423 stores. The address is
+  base + fold(R) + N in 64-bit arithmetic, the fold written without a branch (`lsw_fold_bl`: asr, and, bic), so GCC computes
+  base + fold(R) once per pointer value. Stores mark their page as before. fold(R) + N differs from fold(R + N) only when R and
+  R + N lie on two sides of 0xA0000000 or 0xC0000000 (crossing 0x80000000 is harmless: the fold is the identity on both
+  sides). `LSW_BASE_FOLD` (CMake cache): 1 default; 0 the fold of the sum (the old CFG; on one TU the same instruction count);
+  2 checked (`[FOLDBAD]` from `lsw_fold_bad`, then the exact address). `run_passes.py --check`: byte-exact (steps 1-12).
+- **Runtime:** `g_phys_alloc` keeps blocks out of 0x9FFF0000-0xA0010000 (it only skipped blocks straddling 0xA0000000), so a
+  pointer into a block and a field offset under 32 KB cannot straddle that boundary; physical blocks end below 0xA8000000.
+- **Static:** one TU 36,101 -> 34,960 instructions (-3.2 %); whole guest code 10.22 -> 9.83 M (-3.8 %; -10.9 % against build
+  193), `csel` 420 k -> 45 k, fold `and` 415 k -> 30 k (190 k folds without a branch instead); NRO 55.19 MB.
+- **PGO:** `build/switch-pgo` is configured with `LSW_BASE_FOLD=0` and `LSW_STACK_FAST=0` (the p2 profile's CFG).
+- **Run 261 (build 195 checked, `LSW_BASE_FOLD=2`, `play --secs 60`):** level at 301 s, no crash, **0 `[FOLDBAD]`, 0
+  `[STACKBAD]`**; sound to the end (39,383 buffers, 60 blocks turned down; the checked build is slower).
+- **Runs 262-263 (`perf`, default state, 120 s, back to back):** build 195 400.5 ns per guest call (sd 11.3, 11 windows), build
+  194 408.9 (sd 7.9, 11 windows; run 260: 405.7): **-2.1 %, suggestive**; against build 193 (run 259, 413.1): -3.0 %.
+- **Gameplay 8c restaged with build 195** (`switch/lotr-sf/lotr-sf.nro`, NACP `0.0.1-r195`, `keep/lotr-build195-r195.elf` =
+  `keep/lotr-build195.elf`, NRO `6994192f`, 55,187,653 bytes); `LEIA-ME.md` updated. Compared with 8b by ns per guest call.
+- Runs archived under `private/runs/run261-build195bf2`, `run262-build195`, `run263-build194` (LZX, ELF hardlinks).

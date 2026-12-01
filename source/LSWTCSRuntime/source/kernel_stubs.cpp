@@ -2869,6 +2869,15 @@ extern "C" __attribute__((noinline)) void lsw_stack_bad(uint32_t sp, int32_t off
         fflush(stdout);
     }
 }
+// LSW_BASE_FOLD=2 builds: a `reg + N` access whose folded register plus N differs from the folded sum (base_fold.py).
+extern "C" __attribute__((noinline)) void lsw_fold_bad(uint32_t r, int32_t n) {
+    static std::atomic<uint32_t> cnt{0};
+    const uint32_t k = cnt.fetch_add(1, std::memory_order_relaxed);
+    if (k < 20 || (k & (k - 1)) == 0) {
+        printf("[FOLDBAD] #%u reg 0x%08X offset %d, from %p\n", k + 1, r, n, __builtin_return_address(0));
+        fflush(stdout);
+    }
+}
 static uint32_t g_phys_alloc(uint32_t raw_size) {
     if (raw_size == 0) return 0;
 #ifdef LSW_DEKO_BACKEND
@@ -2895,7 +2904,10 @@ static uint32_t g_phys_alloc(uint32_t raw_size) {
     // Cap at 0xA8000000: beyond that, phys >= 0x08000000 aliases our own 0x88000000 start.
     phys_bump_init();
     uint32_t addr = g_phys_bump;
-    if (addr < 0xA0000000u && addr + size > 0xA0000000u) addr = 0xA0000000u;
+    // 1 December 2026 (tools/passes/base_fold.py): no block within 64 KB of 0xA0000000 either. The generated code folds a
+    // pointer before adding a field offset (|offset| < 32 KB); that equals folding the sum unless pointer and field lie on two
+    // sides of the fold's boundary, which a block that keeps this distance cannot give.
+    if (addr < 0xA0010000u && addr + size > 0x9FFF0000u) addr = 0xA0010000u;
     // The executable image (VA 0x82000000, phys 0x02000000) is the same physical memory as
     // 0xA2000000: never hand those pages out.
     const uint32_t img_lo = 0xA2000000u, img_hi = 0xA2000000u + ((PPC_IMAGE_SIZE_RT + 0xFFFFu) & ~0xFFFFu);

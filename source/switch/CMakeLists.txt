@@ -150,6 +150,10 @@ endif()
 # (the CFG of a PGO profile trained before the pass), 2 = 1 with a range check that prints [STACKBAD] (emulator check).
 set(LSW_STACK_FAST "1" CACHE STRING "Stack accesses without the fold: 1 on, 0 off, 2 checked")
 target_compile_definitions(GameCode PRIVATE LSW_STACK_FAST=${LSW_STACK_FAST})
+# 1 December 2026 (tools/passes/base_fold.py): `reg + N` accesses fold the register, then add N. 0 = fold the sum (older PGO
+# profiles' CFG), 2 = 1 with a check against the folded sum that prints [FOLDBAD] (emulator check).
+set(LSW_BASE_FOLD "1" CACHE STRING "reg + N accesses fold the register: 1 on, 0 off, 2 checked")
+target_compile_definitions(GameCode PRIVATE LSW_BASE_FOLD=${LSW_BASE_FOLD})
 
 # ---- XMA audio decoding: FFmpeg subset (aarch64 files instead of x86) + Xenia XmaContextNew ----
 set(XENIA_ROOT "${LSW_DEPS_ROOT}/xenia-canary")
