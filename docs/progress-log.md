@@ -1142,3 +1142,37 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   `0.0.1-p2`, `keep/lotr-build193-p2.elf`, NRO `d75bfa6a`), `lotr-ref.nro` = no PGO (NACP `0.0.1-r193`,
   `keep/lotr-build193-r193.elf`, NRO `fc7cc485`); same A/B (default / `b` / `bm` / `bmy`, 15 s each). `LEIA-ME.md` now says `b`
   includes the fast path. Waits on Gabriel's console session (handheld).
+
+## Guest-code speed: stack accesses without the address fold (1 December 2026, build 194)
+
+- **Gabriel: go on with guest-code speed.** Where it goes: the console profile of gameplay 6 (heavy band) is flat on the main
+  thread (top function 3.6 %), so only a change to every function counts. The PGO ELF of build 193 has 12.4 M guest-code
+  instructions; 643,000 are the address fold's `and #0x9fffffff`, each with a `cmp` and `csel` (plus an `add` for the offset and a
+  register-offset access): the fold is about a sixth of the guest code. Stack sites (`ctx.r1.u32 + N`) are ~29 % of the memory
+  sites (245,822 of ~835,000).
+- **Why the stack needs no fold:** the fold is the identity below 0xA0000000. The main stack is at 0x835FFFF0; thread stacks
+  come from `g_phys_alloc` (0x88000000-0xA8000000). Their folded alias (0xA0000000+ -> 0x80000000+) is the same host memory and
+  the same physical address, and the validators (`kout_ok`) accept it. The game writes r1 only by stwu/addi, from the frame
+  pointer, from the back chain, and in two context-restore functions (`sub_82C98F4C`, `sub_82D49FE0`: longjmp-like, `ld r1`).
+- **`tools/passes/stack_fast.py` (step 11 on nv):** `uint32_t lsw_sp = ctx.r1.u32;` in every function, refreshed after each
+  write to ctx.r1 (89,568) and each call (203,782; a callee restores r1 by the ABI, the reload keeps the context restores exact);
+  92,200 stack loads, 112,929 stores and 40,693 stwu use `base + sp + N` in 64-bit arithmetic, so GCC keeps base + sp in a
+  register. `LSW_STACK_FAST` (CMake cache, GameCode): 1 default; 0 the fold (on one TU: the same instruction count as before);
+  2 checked (`[STACKBAD]` from `lsw_stack_bad`, then the fold). `run_passes.py --check`: byte-exact.
+- **Runtime (kernel_stubs.cpp):** `lsw_stack_va` folds the stack pointers of ExCreateThread and the XAudio client threads; the
+  async walker gets a 64 KB stack (its r1 was 0, so an interrupt run from its context had its frame at 0xFFFFFE00).
+- **Static:** one TU (ppc_recomp.30) 38,476 -> 36,101 instructions (-6.2 %); whole guest code (no PGO) 11.03 -> 10.22 M
+  (-7.4 %), fold `and`s 622 k -> 415 k; NRO 59.99 -> 56.66 MB. A stack store is now e.g. `stur w0, [x5, #-224]`.
+- **PGO:** a test TU with `--coverage` shows the fold's `?:` as CFG blocks (13 blocks against 5 without it): with the pass on,
+  the p2 profile misses nearly every function. `build/switch-pgo` is configured with `LSW_STACK_FAST=0` (the p2 CFG) until a
+  training session on a stack-fast build.
+- **Run 258 (build 194 checked, `LSW_STACK_FAST=2`, `play --secs 60`):** level at 219 s, no crash, **0 `[STACKBAD]`**; 128
+  XAudio callback waits over 16 ms and 77 blocks turned down by the limiter (the checked build is slower; run 256 had 0).
+- **Runs 259-260 (`perf`, default state, 120 s, emulator):** build 193 without PGO (`lotr-ref.nro`) 413.1 ns per guest call
+  (sd 11.3, 12 windows), build 194 405.7 (sd 7.6, 11 windows): **-1.8 %, 90 % interval about -0.1 to -3.4 %: suggestive, not
+  shown.** The emulator's own JIT dilutes an instruction-count change; the console decides.
+- **Staged as gameplay 8c** (optional, after 8 and 8b): `switch/lotr-sf/lotr-sf.nro`, NACP `0.0.1-s194`
+  (`keep/lotr-build194-s194.elf`, identical to `keep/lotr-build194.elf`), NRO `3db116c9`; compared with 8b (build 193 without
+  PGO) by ns per guest call. `env.txt` restaged (`0c418f9c`): only its header comment changed (build 191 -> 193). If 8c is
+  faster, stack-fast becomes the PGO base and PGO is trained again on it.
+- Runs archived under `private/runs/run258-build194sf2`, `run259-build193`, `run260-build194` (LZX, ELF hardlinks).

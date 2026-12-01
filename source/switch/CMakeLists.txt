@@ -146,6 +146,10 @@ if(LSW_GUEST_NONVOLATILE)
     # pass each other (run 78: the camera drifting, audio pitch). The runtime has always been built this way.
     target_compile_options(GameCode PRIVATE -fno-strict-aliasing)
 endif()
+# 1 December 2026 (tools/passes/stack_fast.py): guest stack accesses as base + sp + N, without the address fold. 0 = the fold
+# (the CFG of a PGO profile trained before the pass), 2 = 1 with a range check that prints [STACKBAD] (emulator check).
+set(LSW_STACK_FAST "1" CACHE STRING "Stack accesses without the fold: 1 on, 0 off, 2 checked")
+target_compile_definitions(GameCode PRIVATE LSW_STACK_FAST=${LSW_STACK_FAST})
 
 # ---- XMA audio decoding: FFmpeg subset (aarch64 files instead of x86) + Xenia XmaContextNew ----
 set(XENIA_ROOT "${LSW_DEPS_ROOT}/xenia-canary")

@@ -2856,6 +2856,19 @@ static std::mutex g_phys_mutex;
 // constants -> a 0.0 loop sentinel read as NaN -> main-thread infinite loop mid-level, 2026-10-06).
 static std::unordered_map<uint32_t, uint32_t> g_phys_sizes;               // live block -> size
 static std::unordered_map<uint32_t, std::vector<uint32_t>> g_phys_free;   // size -> freed blocks
+// 1 December 2026 (tools/passes/stack_fast.py): the generated code addresses the stack as base + r1 + N, without the fold,
+// which is the identity only below 0xA0000000. A stack pointer handed to guest code is therefore given by its folded alias
+// (0xA0000000-0xBFFFFFFF -> 0x80000000-0x9FFFFFFF): the same host memory, the same physical address (va & 0x1FFFFFFF).
+static inline uint32_t lsw_stack_va(uint32_t a) { return (int32_t)a < 0 ? (a & 0x9FFFFFFFu) : a; }
+// LSW_STACK_FAST=2 builds: a stack access outside [0x1000, 0xA0000000) (the access itself then goes through the fold).
+extern "C" __attribute__((noinline)) void lsw_stack_bad(uint32_t sp, int32_t off) {
+    static std::atomic<uint32_t> n{0};
+    const uint32_t k = n.fetch_add(1, std::memory_order_relaxed);
+    if (k < 20 || (k & (k - 1)) == 0) {
+        printf("[STACKBAD] #%u sp 0x%08X offset %d, from %p\n", k + 1, sp, off, __builtin_return_address(0));
+        fflush(stdout);
+    }
+}
 static uint32_t g_phys_alloc(uint32_t raw_size) {
     if (raw_size == 0) return 0;
 #ifdef LSW_DEKO_BACKEND
@@ -4701,7 +4714,7 @@ PPC_FUNC(__imp__ExCreateThread) {
         // Guest stack: use requested size, clamp to [16KB, 256KB]
         uint32_t gs = (stack_size >= 0x4000 && stack_size <= 0x40000) ? stack_size : 0x40000;
         uint32_t stack_base = g_phys_alloc(gs);
-        uint32_t sp = stack_base ? ((stack_base + gs - 0x100u) & ~0xFu) : 0u;
+        uint32_t sp = stack_base ? lsw_stack_va((stack_base + gs - 0x100u) & ~0xFu) : 0u;   // below 0xA0000000 (stack_fast.py)
 
         // Minimal PCR: 4KB block, r13+268 = CPU_ID for interrupt callback mask
         uint32_t pcr = g_phys_alloc(0x1000);
@@ -8831,6 +8844,9 @@ static void async_walker_body(int id) {
     sched_leave_turn(id);   // off the rotation until there is work
     PPCContext ctx{};
     ctx.fpscr.csr = 0x1F80u;
+    // 1 December 2026: a stack of its own. r1 was 0, so an interrupt run from this context (icb.r1 = r1 - 0x200) had its frame at
+    // 0xFFFFFE00, which the fold turned into 0x9FFFFE00; stack_fast.py's accesses need a real stack below 0xA0000000.
+    if (const uint32_t st = g_phys_alloc(0x10000)) ctx.r1.u32 = lsw_stack_va((st + 0x10000u - 0x100u) & ~0xFu);
     for (;;) {
         {
             std::unique_lock<std::mutex> lk(g_aw_mtx);
@@ -10321,7 +10337,7 @@ PPC_FUNC(__imp__XAudioRegisterRenderDriverClient) {
     if (c.wrapped) PPC_STORE_U32(c.wrapped, callback_arg);
     if (!c.wake) c.wake = CreateEvent(nullptr, FALSE, FALSE, nullptr);
     uint32_t gs = 0x10000, stack = g_phys_alloc(gs);
-    uint32_t sp = stack ? ((stack + gs - 0x100u) & ~0xFu) : 0u;
+    uint32_t sp = stack ? lsw_stack_va((stack + gs - 0x100u) & ~0xFu) : 0u;   // below 0xA0000000 (stack_fast.py)
     uint32_t pcr = g_phys_alloc(0x1000);
     if (pcr) {
         lsw_guest::fill(lsw_host(pcr), 0, 0x1000);
