@@ -1262,3 +1262,8 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   - `env.txt` (`7fbae868`, 5,498 bytes): `LSWTCS_HITCHMS=100`, `LSWTCS_HWPROF_STALLMS=200`, the same A/B (default, b, bm, bmy,
     15 s each). The 193 builds ignore the new settings.
 - Runs archived under `private/runs/run269-build197hw`, `run270-build197` (LZX, ELF hardlinks).
+- **Gabriel: one session, not three builds.** Restaged as gameplay 9 = build 197 alone (`switch/lotr/lotr.nro`, `60032f7f`);
+  `env.txt` restaged (`01eca01e`, 5,472 bytes; only the header comment changed). The A/B of b/m/y stays in-session; the code
+  changes (compile-time, no runtime switch) are compared with earlier console sessions by ns per guest call (indicative only).
+  PGO's share is left for later: the p2 profile was trained on the old code, so the new code needs a training session first.
+  The `lotr-ref` and `lotr-pgo` NROs stay staged under `sd/switch/` but are not part of this session.
