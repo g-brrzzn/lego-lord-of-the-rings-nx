@@ -971,3 +971,50 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   - Not possible: save states (Ryubing has none); fixed frame time (`LSWTCS_FIXEDDT` hooks TCS's timer address only).
 - Runs 238-241 archived under `private/runs/run238` ... `run241`, NTFS LZX; run 242 stays in `private/emu-runs/2026-12-01_01-32-11-lotr_band-done` (the folder was held open), LZX. No crash in any, so no ELF kept for them.
 - Normal build 188 (`build/switch`): the same sources. From Git Bash, `tools/build_switch.sh` must run under devkitPro's MSYS2 bash (`/c/devkitPro/msys2/usr/bin/bash.exe -lc 'cd ... && sh tools/build_switch.sh'`), as its header says; the plain call fails on the cache path.
+
+## Console "PGO training 2" (1 December 2026, build 187 instrumented, handheld) and PGO p2
+
+- Gabriel's second training session on the instrumented build 187 (`2026-12-01_09-26-31`): 302 s, 4,020 replays, no crash; 3
+  periodic snapshots to `sdmc:/lotr/pgo/lotr_00001941BA61FB87.stream` (5.1, 6.6, 7.0 MB; 0.86-1.53 s each). Chain swap-to-swap
+  p50 by window 70-235 ms (instrumented: counters on every edge, as in gameplay 7).
+- **PGO p2:** `tools/pgo_merge.py private/logs/pgo` on both streams (gameplay 7's and this one) into a fresh `private/pp`:
+  `merge-stream` exit 0 twice, 68 `.gcda`, summaries set (runs 2). p1's profile is kept in `private/pp-p1`
+  (`private/pp-streams-p1`). Build 188 (p1) is unchanged; p2 is not built yet.
+- Logs: `private/runs/console-gameplay7pgo2-build187/` (ELF hardlink, the stream), NTFS LZX.
+
+## Dirty-page tracking (1 December 2026, build 189): the walk hashes only pages written since their last hash
+
+- **Why (Gabriel: the largest gain per step, guest threads in parallel next).** Gameplay 6's heavy band, by turn-holding
+  samples (`hwprof`): guest code 53.6 %, our native PM4 walk 31.1 %, other runtime 8.8 %, blocked 5.1 %; page hashing (XXH3
+  over 4 KB pages in `gpu_shm_track`) ~13-14 % of the turn. Moving the walk to its own thread did not help (run 232: the main
+  thread waits for it anyway, 18 -> 26-29 ms per replay), so the walk's own cost goes first.
+- **Generated code (`tools/passes/dirty_pages.py`, step 9 of `run_passes.py`, on `output_nv`):** every guest store clears its
+  page's byte in `lsw_page_clean` (1 byte per 4 KB page of the 4 GB window; 1 = unchanged since the walk hashed it). Stack stores
+  are left unmarked: 112,929 `r1 + N` stores and 40,693 `stwu` (the GPU never reads guest stacks). Marked besides the scalar
+  macros: 8,392 vector stores, 41 `dcbz`, 541 `stwcx.`/`stdcx.`. A mark is `lsr` + `strb wzr` (no branch: the PGO CFG
+  checksums still match). Static cost on two units at `-O3`: +2.5 % and +0.1 % instructions (an asm store instead: +2.6 % and
+  -0.5 %; C stores kept, `LSW_DIRTY_MARK=2` selects asm, `0` no marks).
+- **Native writers:** `lsw_guest::WriteScope` (Mesa build) clears the bytes of the pages it wrote, after the write; `NtReadFile`,
+  the native memcpy/memset, lz2k and XMA all write through it. CP writes clear the byte in `gpu_shm_invalidate`. The runtime's own
+  `PPC_STORE_*` uses the marked macros (it includes `output_nv/ppc_context.h`).
+- **Walk (`kernel_stubs.cpp gpu_shm_track`), A/B state `b`:** a valid page with its byte set is taken as unchanged without a hash,
+  except one check in 64 (`LSWTCS_DIRTYSAMPLE`). A written page is always hashed (H's and E's skips do not apply in `b`); the walk
+  sets the byte, fences, then hashes. A check that finds new bytes prints `[DIRTYMISS]` and turns `b` off for the session.
+  `LSWTCS_DIRTYVERIFY=1` (diagnostic): every clean page is still hashed and each miss printed, `b` staying on.
+- Not in the default state until measured.
+- Normal build 189 (`build/switch`): exit 0, NRO 60.4 MB; ELF kept as `private/console/keep/lotr-build189.elf`.
+- **Run 243 (`quick_test play --secs 45`, state `MPSHBIkwregdqnb` from boot, `LSWTCS_DIRTYVERIFY=1`, 222 s):** level at 167 s,
+  no crash, **0 `[DIRTYMISS]`** from boot through the level's load and 55 s of play (every clean page hashed and compared).
+  Evidence that no writer the walk depends on is unmarked in this route; not a proof for other places.
+- **Run 244 (`quick_test perf --states MPSHBIkwregdqn,MPSHBIkwregdqnb --secs 120`, 417 s):** level at 297 s, no crash, 0
+  misses in the 1-in-64 checks. By 10 s window after the level (the first window, still the load, left out):
+  - guest CPU per replay (all guest threads): without `b` 86.4 / 90.1 / 89.1 / 88.2 / 87.8 ms (mean 88.3), with `b` 84.7 /
+    83.0 / 82.6 / 81.2 / 80.2 (and 88.0 in the window right after the switch): **about -6 ms, -6.8 %**, no overlap;
+    ns per guest call 349 -> 328 (-6 %);
+  - pages hashed per frame ~4,300 -> ~530 (-88 %), skipped ~28,500 -> ~32,000; the walk's own clock 39-42 -> 34-37 ms per frame;
+  - swap-to-swap p50 80.5 -> 77.8 ms (-3.5 %, 12 windows each; the emulator's pacing, not the console's).
+  - Emulator only, relative. The marks' own cost is in both states (static estimate up to +2.5 % of guest instructions);
+    across builds it shows as ns per guest call on the console.
+- `tools/quick_test.py`: `perf` leaves out the first window after the level (it still spans the load: 178 ms in run 244); every
+  kind prints `[DIRTYMISS]` lines and, with `LSWTCS_GPUPROFLOG=1`, the last `[GPUPAGES]` lines.
+- Runs 243-244 archived under `private/runs/run243-build189`, `run244-build189` (NTFS LZX); no crash, the ELF is in `keep/`.

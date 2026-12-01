@@ -62,6 +62,7 @@ bool lsw_tex_snapshot_find(const uint32_t* f6, uint64_t serial, std::shared_ptr<
 extern "C" void lsw_ft_ring_dump();   // kernel_stubs.cpp: game frame times of the last 120 swaps ([FTRING])
 extern "C" void lsw_sched_ab_set(int audioprio, int walkoff);   // kernel_stubs.cpp: LSWTCS_ABCYCLE
 extern "C" void lsw_shm_frame_hash_set(int on);                 // kernel_stubs.cpp: H
+extern "C" void lsw_shm_dirty_set(int on);                      // kernel_stubs.cpp: b (pages hashed only once written)
 extern "C" void lsw_prep_memo_set(int on);                      // gl_bridge.cc: P
 extern "C" void lsw_xma_async_set(int on);                      // lsw_xma.cc: X
 #ifdef LSW_GAME_LOTR
@@ -3917,6 +3918,7 @@ void ab_cycle_tick() {
     lsw_guest_place_set(has('G') ? 0x2E : 0, has('C') ? 1 : 0);
     lsw_prep_memo_set(has('P'));
     lsw_shm_frame_hash_set(has('H'));
+    lsw_shm_dirty_set(has('b'));   // b (1 December 2026): the walk hashes only pages written since their last hash (tools/passes/dirty_pages.py)
     lsw_xma_async_set(has('X'));
     lsw_lz2k_off_turn_set(has('X'));
     lsw_tile_relaxed_set(has('T'));

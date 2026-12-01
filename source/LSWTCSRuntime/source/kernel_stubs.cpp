@@ -6070,8 +6070,24 @@ static constexpr uint32_t kShmSettledFrames = 8;
 static bool g_shm_frame_hash_broken = false;
 extern "C" void lsw_shm_frame_hash_set(int on) { g_shm_frame_hash.store(on != 0 && !g_shm_frame_hash_broken, std::memory_order_relaxed); }
 static inline void gpu_shm_new_epoch(int src) { ++g_shm_epoch; ++g_gpuprof[GP_N_EPOCH]; if (src == 1) ++g_gpuprof[GP_N_EPOCH_ISR]; g_shm_epoch_src = src; }
+// A/B state b (1 December 2026, tools/passes/dirty_pages.py): guest stores and native writers clear their page's byte in
+// lsw_page_clean (one byte per 4 KB page of the 4 GB guest window; physical page P is byte 0x80000 + P). A valid page whose byte
+// is still 1 has not been written since the walk hashed it, so the walk takes it as unchanged without hashing it, except one
+// check in 64 (LSWTCS_DIRTYSAMPLE, a power of two), which hashes it anyway. A check that finds new bytes on a clean page means a
+// writer that does not mark: [DIRTYMISS] names the page and b stops for the session (as H does). LSWTCS_DIRTYVERIFY=1: every
+// clean page is still hashed (no gain), and every miss is printed (the first 200), b staying on: finds unmarked writers.
+// Stack stores (r1) are not marked. Gameplay 6 (heavy band): page hashing was ~13-14 % of the guest turn.
+extern "C" { __attribute__((visibility("hidden"))) uint8_t lsw_page_clean[1u << 20] = {}; }
+static std::atomic<bool> g_shm_dirty_on{false};
+static bool g_shm_dirty_broken = false;
+static uint32_t g_shm_dirty_tick = 0;
+static std::atomic<uint64_t> g_shm_dirty_skips{0}, g_shm_dirty_misses{0};
+static constexpr uint32_t kShmCleanFirst = 0x80000000u >> kShmPageShift;
+static bool shm_dirty_verify() { static const bool on = [] { const char* e = getenv("LSWTCS_DIRTYVERIFY"); return e && e[0] == '1'; }(); return on; }
+extern "C" void lsw_shm_dirty_set(int on) { g_shm_dirty_on.store(on != 0 && !g_shm_dirty_broken, std::memory_order_relaxed); }
 static void gpu_shm_invalidate(uint32_t phys) {   // a CP write landed here: rehash before trusting the page
     if (!g_shm_pages.empty() && phys < 0x20000000u) g_shm_pages[phys >> kShmPageShift].epoch = 0;
+    if (phys < 0x20000000u) lsw_page_clean[kShmCleanFirst + (phys >> kShmPageShift)] = 0;
 }
 static void gpu_shm_reset() { for (GpuShmPage& p : g_shm_pages) p.valid = 0; }
 // LSWTCS_SHMLATE=1 (opt-in): a vertex page that changes mid-frame reaches every draw of the frame. The walk
@@ -6089,6 +6105,9 @@ static void gpu_shm_track(LswGpuFrame& f, uint32_t a, uint32_t sz) {
     static int always = -1; if (always < 0) { const char* e = getenv("LSWTCS_SHMALWAYS"); always = (e && e[0] == '1') ? 1 : 0; }
     if (g_shm_pages.empty()) g_shm_pages.assign(kShmPages, GpuShmPage{0, 0, 0, 0, 0});
     const bool frame_hash = g_shm_frame_hash.load(std::memory_order_relaxed);
+    const bool dmode = g_shm_dirty_on.load(std::memory_order_relaxed);
+    static const uint32_t dirty_mask = [] { const char* e = getenv("LSWTCS_DIRTYSAMPLE"); uint32_t v = e ? uint32_t(atoi(e)) : 64u;
+                                            return (v && !(v & (v - 1))) ? v - 1 : 63u; }();
     const uint8_t* phys = g_base + 0x80000000ull;
     uint32_t p0 = a >> kShmPageShift, p1 = (a + sz - 1) >> kShmPageShift, run = UINT32_MAX;
     const bool late = shm_late_on();
@@ -6126,17 +6145,44 @@ static void gpu_shm_track(LswGpuFrame& f, uint32_t a, uint32_t sz) {
         // LSWTCS_SHMSAMPLE=16 (any power of two) sets it back.
         static const uint32_t sample_mask = [] { const char* e = getenv("LSWTCS_SHMSAMPLE"); uint32_t v = e ? uint32_t(atoi(e)) : 128u;
                                                  return (v && !(v & (v - 1))) ? v - 1 : 127u; }();
-        if (pg.epoch != g_shm_epoch && settled && (++g_shm_hash_tick & sample_mask) != 0) {
+        // State b: the page's clean byte replaces H's and E's guesses (a written page is always hashed; a clean one only as the check).
+        uint8_t& clean = lsw_page_clean[kShmCleanFirst + p];
+        bool clean_check = false;
+        if (dmode && !always && pg.epoch != g_shm_epoch && pg.valid && clean) {
+            if (shm_dirty_verify() || (++g_shm_dirty_tick & dirty_mask) == 0) clean_check = true;
+            else {
+                pg.epoch = g_shm_epoch;
+                ++g_gpuprof[GP_N_HASH_SKIP];
+                g_shm_dirty_skips.fetch_add(1, std::memory_order_relaxed);
+                if (run != UINT32_MAX) flush(p);
+                continue;
+            }
+        }
+        if (!dmode && pg.epoch != g_shm_epoch && settled && (++g_shm_hash_tick & sample_mask) != 0) {
             pg.epoch = g_shm_epoch;
             ++g_gpuprof[GP_N_HASH_SKIP];
-        } else if (pg.epoch != g_shm_epoch && aged && pg.frame != g_shm_frame && ((g_shm_frame + p) & 3u) != 0) {
+        } else if (!dmode && pg.epoch != g_shm_epoch && aged && pg.frame != g_shm_frame && ((g_shm_frame + p) & 3u) != 0) {
             pg.epoch = g_shm_epoch;
             g_shm_aged_skips.fetch_add(1, std::memory_order_relaxed);
         } else if (pg.epoch != g_shm_epoch) {
             // XXH3 (SIMD: AVX2 here, NEON on Switch); LSWTCS_XXH3=0 = the scalar lsw_hash_bytes (A/B).
             static int xxh = -1; if (xxh < 0) { const char* e = getenv("LSWTCS_XXH3"); xxh = (e && e[0] == '0') ? 0 : 1; }
             const uint8_t* src = phys + (size_t(p) << kShmPageShift);
+            // b: clean from here on; a host thread writing during the hash clears it again after its bytes land (lsw_guest::page_written).
+            if (dmode) { clean = 1; std::atomic_thread_fence(std::memory_order_seq_cst); }
             uint64_t h = xxh ? XXH3_64bits(src, kShmPageSize) : lsw_hash_bytes(src, kShmPageSize);
+            if (clean_check && pg.hash != h) {
+                const uint64_t nm = g_shm_dirty_misses.fetch_add(1, std::memory_order_relaxed) + 1;
+                ++g_gpuprof[GP_N_HASH_MISS];
+                if (nm <= 200) printf("[DIRTYMISS] page %08X changed with its clean byte set (stable %u frames, epoch source %d, miss %llu)%s\n",
+                                      p << kShmPageShift, pg.stable, g_shm_epoch_src, (unsigned long long)nm,
+                                      shm_dirty_verify() ? "" : "; b off for this session");
+                if (!shm_dirty_verify() && !g_shm_dirty_broken) {
+                    g_shm_dirty_broken = true;
+                    g_shm_dirty_on.store(false, std::memory_order_relaxed);
+                }
+                fflush(stdout);
+            }
             ++g_gpuprof[GP_N_PAGEHASH];
             if (pg.frame == g_shm_frame) { ++g_gpuprof[GP_N_REHASH]; if (pg.valid && pg.hash != h) { ++g_gpuprof[GP_N_MIDCHANGE]; ++g_gpuprof[GP_N_MID_WALK + g_shm_epoch_src];
                 if (late) {   // LSWTCS_SHMLATE: the earlier draws of this frame get the new bytes too
@@ -6151,8 +6197,8 @@ static void gpu_shm_track(LswGpuFrame& f, uint32_t a, uint32_t sz) {
                                 p << kShmPageShift, g_shm_epoch_src, copies.size() - 1);
                 } } }
             const bool changed = !pg.valid || pg.hash != h;
-            if (changed && aged) g_shm_aged_late.fetch_add(1, std::memory_order_relaxed);
-            if (changed && settled) {
+            if (changed && aged && !dmode) g_shm_aged_late.fetch_add(1, std::memory_order_relaxed);
+            if (changed && settled && !dmode) {   // b hashes written pages that H would have skipped: not H's miss
                 ++g_gpuprof[GP_N_HASH_MISS];
                 if (!g_shm_frame_hash_broken) {
                     g_shm_frame_hash_broken = true;

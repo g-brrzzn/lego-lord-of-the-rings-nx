@@ -12,7 +12,7 @@ they can answer (console speed, the real picture end to end, long sessions).
 | `level` | Does it reach the Prologue level? How long? | about `picture` minus 15 s | time and frame of the level, crash lines |
 | `picture` | How does the level's picture look after a change? | 259 s (level at 202 s; 30 s of CPU copies) | the composite's output (`dumpps_*_1B9B267C.png`, whole picture), `post_*` scene and blur-map pictures, `[POSTALPHA]`, `[POSTCONST]` |
 | `play` | Does play crash? Does the sound keep going? | 265 s with `--secs 30` | result, `[XAWAIT]`, `[GAMEOOM]`, `[XACREDIT]` |
-| `perf --states A,B` | Is state B faster than A (relative)? | 347 s with `--secs 60`, 2 states | per state: swap-to-swap p50, guest CPU ms per replay, ns per guest call |
+| `perf --states A,B` | Is state B faster than A (relative)? | 347 s with `--secs 60`, 417 s with `--secs 120` (2 states) | per state: swap-to-swap p50, guest CPU ms per replay, ns per guest call (the first window after the level, still the load, left out) |
 
 Common options: `--env KEY=VALUE` (repeatable), `--nro`, `--timeout`. `picture --dumpps H,H` dumps other pixel shaders'
 outputs (16-hex keys from `[GLDRAWCAP]`); `perf --secs N --cycle S` sets the still view's length and the state windows.
@@ -36,6 +36,9 @@ What each does:
 - **`LSWTCS_GLDUMPPS=hash,...`**: colour 0 after the first 2 draws of those pixel shaders on capture frames. Prefer it to
   `LSWTCS_GLDUMPAT` (draw indices), which shift between runs (runs 239-240).
 - `[POSTCONST]`, `[POSTALPHA]`, `post_*_rgb/_a.png`: on capture frames (docs/progress-log.md, build 188).
+- **`LSWTCS_DIRTYVERIFY=1`** with state `b` (build 189): every page the write marks call clean is still hashed and compared;
+  each `[DIRTYMISS]` names a page some writer changed without marking it. Every kind's summary prints them; add
+  `--env LSWTCS_GPUPROFLOG=1` for the `[GPUPAGES]` lines (pages hashed and skipped per frame). Run 243: `play` with both, 0 misses.
 
 ## Not available
 

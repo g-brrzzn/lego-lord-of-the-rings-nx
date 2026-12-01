@@ -68,11 +68,30 @@ inline bool watched(const void* host, size_t bytes) noexcept {
 }
 
 #if defined(__SWITCH__) && !defined(LSW_GUEST_MEMORY_TRACKING)
-// The Mesa build binds no observer, so a scope has nothing to do, and it was still a call per access: the walker's register
-// reads, and ~11 % of the audio thread's samples in the native reverb (run 8).
+} // namespace lsw_guest
+extern uint8_t* g_base;   // main.cpp
+// LOTR (1 December 2026, tools/passes/dirty_pages.py): one byte per 4 KB page of the guest window, 1 while the page is unchanged
+// since the PM4 walk last hashed it (kernel_stubs.cpp gpu_shm_track, A/B state b). Generated stores clear it; so does this.
+extern "C" __attribute__((visibility("hidden"))) uint8_t lsw_page_clean[1u << 20];
+namespace lsw_guest {
+// A native write into guest memory clears its pages' bytes, after the bytes are written: a host thread writing during a walk
+// must not leave a page marked clean over new bytes (the walk sets the byte, fences, then hashes). Host buffers (outside the
+// 4 GB window) are skipped by the range test.
+inline void page_written(const void* host, size_t bytes) noexcept {
+  const uint64_t off = uint64_t(reinterpret_cast<uintptr_t>(host) - reinterpret_cast<uintptr_t>(g_base));
+  if (!bytes || off >= (uint64_t(1) << 32)) return;
+  const uint64_t end = off + bytes < (uint64_t(1) << 32) ? off + bytes : (uint64_t(1) << 32);
+  std::atomic_thread_fence(std::memory_order_release);
+  for (uint64_t p = off >> 12, q = (end - 1) >> 12; p <= q; ++p) lsw_page_clean[p] = 0;
+}
+// The Mesa build binds no observer. A scope was still a call per access before it was inline: the walker's register reads, and
+// ~11 % of the audio thread's samples in the native reverb (run 8). Now it only marks pages (inline; size 0 marks nothing).
 class WriteScope {
+  void* host_;
+  size_t bytes_;
 public:
-  WriteScope(void*, size_t) noexcept {}
+  WriteScope(void* host, size_t bytes) noexcept : host_(host), bytes_(bytes) {}
+  ~WriteScope() { page_written(host_, bytes_); }
   WriteScope(const WriteScope&) = delete;
   WriteScope& operator=(const WriteScope&) = delete;
 };

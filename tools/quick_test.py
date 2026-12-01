@@ -97,13 +97,22 @@ def after_level(lines):
 def perf_table(lines, states):
     """Per A/B state: [CHAIN] swap-to-swap p50 (frames of 1300+ draws) and [THREADCPU] guest CPU ms and ns per guest call per replay."""
     chain, cpu = {}, {}
+    # The first window of each kind after the level is reached still spans the load (run 244: 178 ms of guest CPU per replay
+    # against 80-90 in the later windows), so it is left out.
+    first_chain = first_cpu = True
     for l in after_level(lines):
         m = re.search(r"\[CHAIN\] \d+ frames of 1300\+ draws.*swap-to-swap ([\d.]+)/([\d.]+).*\| ab=(\S+)", l)
         if m:
+            if first_chain:
+                first_chain = False
+                continue
             chain.setdefault(m.group(3), []).append(float(m.group(1)))
             continue
         m = re.search(r"\[THREADCPU\] state (\S+): (\d+) replays, CPU ms per replay \(name/scheduler id\): (.*)\| guest calls per replay (\d+) k", l)
         if m:
+            if first_cpu:
+                first_cpu = False
+                continue
             guest = sum(float(v) for name, v in re.findall(r"(guest_[0-9A-F]+/\d+) ([\d.]+)", m.group(3)))
             calls = int(m.group(4)) * 1000
             cpu.setdefault(m.group(1), []).append((guest, guest * 1e6 / calls if calls else 0.0, int(m.group(2))))
@@ -179,10 +188,16 @@ def main():
     print("crash lines:", len(crash))
     for l in crash[:5]:
         print("  ", l[:200])
-    for tag in ("[GAMEOOM]", "[XACREDIT]"):
-        n = sum(1 for l in log if tag in l)
-        if n:
-            print(f"{tag} lines: {n}")
+    for tag in ("[GAMEOOM]", "[XACREDIT]", "[DIRTYMISS]"):
+        hits = [l for l in log if tag in l]
+        if hits:
+            print(f"{tag} lines: {len(hits)}")
+            if tag == "[DIRTYMISS]":   # A/B state b: a page changed by a writer that does not mark (kernel_stubs.cpp gpu_shm_track)
+                for l in hits[:8]:
+                    print("  ", l[:200])
+    gp = [l for l in after_level(log) if l.startswith("[GPUPAGES] per frame")]
+    for l in gp[-3:]:
+        print(l[:240])
     if a.kind == "picture":
         print("[RESOLVECPU] lines:", sum(1 for l in log if "[RESOLVECPU]" in l))
         for p in sorted(folder.glob("dumpps_*.png")) + sorted(folder.glob("post_*_rgb.png")) + sorted(folder.glob("shot_*.png")):
