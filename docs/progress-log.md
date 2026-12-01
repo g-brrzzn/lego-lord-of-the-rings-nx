@@ -1032,3 +1032,44 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   `MPSHBIkwregdqn,MPSHBIkwregdqnb,MPSHBIkwregdqnX` every 15 s (`l` dropped), toggle `a` by the script. Kept ELFs
   `keep/lotr-build189-p2.elf`, `keep/lotr-build189-r189.elf`; `LEIA-ME.md` in Portuguese (gameplay 7's moved to
   `keep/LEIA-ME-gameplay7.md`). Questions: PGO p2 vs none (ns per guest call by state, same route), `b` and `X` in-session.
+
+## Route 1, stage 1 (1 December 2026, build 190): the XAudio thread runs beside the turn (state `m`)
+
+- **Gabriel: go on with the threads in parallel (no console tests for now).**
+- **Run 246 (build 189, `quick_test play`, `LSWTCS_IMPCOUNT=1`, `LSWTCS_SPINREAL=1` + `L` from boot, 216 s):** no crash, no
+  `[SPINLOCK]` stall, sound to the end (37,506 buffers): real spinlocks work in LOTR (first time). Kernel calls per second in
+  the level by scheduler id (the census for route 1):
+  - main (0): 58,815, of which critical sections 56,000; then `MmSetAddressProtect` 796, `KeGetCurrentProcessType` 488, TLS,
+    `Ob*`, priorities, `XamInputGetState`, `XMACreateContext` 17;
+  - render worker (7): 3,510 (`KeGetCurrentProcessType` 1,168, critical sections 1,474, spinlocks 362, `VdSwap` 10 ...);
+  - walk thread (1): 517 (spinlocks 218, `KeWaitForSingleObject` 50 ...);
+  - **XAudio (10, entry 82CD4B40): 12,512: critical sections 11,926, `KeSetEvent`, `KeWaitForMultipleObjects` and
+    `XAudioGetVoiceCategoryVolume` 182 each, `MmGetPhysicalAddress` 35, 3 others;**
+  - CPU per replay (emulator, IMPCOUNT on): main 30.7, worker 29.3, walk 21.8, XAudio 16.2 ms (7.5 without the counting, run 233).
+- **Why XAudio first:** few kinds of kernel calls, all either host-locked already (critical sections are host mutexes) or a single
+  store (`KeSetEvent`); it shares state with the game only through critical sections.
+- **Build 190:**
+  - `tools/passes/parallel_guest.py` (step 10): the quantum counter is per thread (`ctx.gil_ctr`, a new `PPCContext` field;
+    the global one would bounce between cores at every guest call); the guest's 75 fences (47 `lwsync`, 15 `eieio`, 13 `sync`)
+    are `dmb ish` (`LSW_GUEST_FENCE`) instead of compiler barriers only. No branch added (PGO counts still match).
+  - `lswtcs_gil_quantum` adds 1024 to the global total (`[THREADCPU]` guest calls, hwprof). Urgent rejoins push the holder's own
+    counter (`g_sched_ctxp`, the thread body's context, registered and cleared under the scheduler mutex).
+  - Critical sections: a lock-free open-addressing table before the mutex-guarded map (70,000 lookups a second went through one
+    global mutex). `LSWTCS_CSFAST=0`: the map only.
+  - Kernel objects: taking a signal in `KeWaitForMultipleObjects` (wait-any) and releasing a semaphore are compare-and-swaps on the
+    big-endian SignalState.
+  - **State `m`:** a guest thread whose entry is in `LSWTCS_FREEENTRY` (LOTR default `82CD4B40`) leaves the turn at the start of
+    its `KeWaitForMultipleObjects` while `m` is on, moves to core 2 (`lsw_offcore_begin`, priority 0x2B) and runs its guest code
+    there. Stubs marked FREE run without the turn; any other stub takes the turn for its own duration (`LswFreeBorrow` in
+    `PPC_FUNC_PROLOGUE`) and gives it back; so does a spinlock taken while `L` is off. `[FREETHREAD]` every 5 s: switches, seconds
+    free, stubs that took the turn by name.
+- **Run 247 (build 190, `play`, `MPSHBIkwregdqnbm` from boot, 211 s):** level at 156 s, no crash, no stall; XAudio free for
+  210 s with 185 borrows (0.9 a second: `NtWaitForSingleObjectEx` 93, `NtReleaseSemaphore` 62, `KeGetCurrentProcessType` 30).
+  Sound in the level in real time (1,875 buffers per ~10 s), fewer output underruns (8 against 33 in run 246's 55 s of play).
+- **Run 248 (build 190, `perf --states MPSHBIkwregdqnb,MPSHBIkwregdqnbm --secs 120`, 334 s):** no crash. By 10 s window after
+  the level (first left out):
+  - **replays per window: 125 / 127 / 128 / 126 / 127 / 129 without `m`, 151 / 146 / 142 / 148 / 149 with: +16 %**, no overlap;
+  - guest CPU per replay 82.9-85.5 against 77.8-82.4 ms; swap-to-swap p50 75.9 against 70.8 ms (-6.7 %, 12 and 15 windows).
+  - Emulator only (x86 orders memory more strictly than the A57: an ordering fault this misses would show only on the console).
+- Runs 246-248 archived under `private/runs/run246-build189`, `run247-build190`, `run248-build190` (LZX); ELF
+  `private/console/keep/lotr-build190.elf`.

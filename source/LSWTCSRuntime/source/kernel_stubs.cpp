@@ -48,9 +48,20 @@
 // of the subtree cannot see, its indirect calls. Harmless when nothing is off the turn: one thread-local read per stub.
 extern thread_local bool g_guest_off_turn;
 static void offturn_rejoin(const char* why);
+// A/B state m (1 December 2026, route 1 of the CPU roadmap): a "free" guest thread runs beside the turn holder for good, on another
+// core. A stub it calls that is not marked FREE takes the turn for the stub's duration (LswFreeBorrow) and gives it back after.
+extern thread_local bool g_guest_free;
+static void free_borrow(const char* why);
+static void free_return();
+struct LswFreeBorrow {
+    bool on;
+    explicit LswFreeBorrow(const char* why) : on(__builtin_expect(g_guest_free, 0)) { if (on) free_borrow(why); }
+    ~LswFreeBorrow() { if (on) free_return(); }
+};
 #undef PPC_FUNC_PROLOGUE
+// parallel_guest.py: the quantum counter is per thread (ctx.gil_ctr); lswtcs_gil_ctr is the total, advanced 1024 at a time.
 #define PPC_FUNC_PROLOGUE_BODY() do { __builtin_assume(((size_t)base & 0x1F) == 0); \
-    if (__builtin_expect((((++lswtcs_gil_ctr) & 0x3FFu) == 0u), 0)) lswtcs_gil_quantum(); } while (0)
+    if (__builtin_expect((((++ctx.gil_ctr) & 0x3FFu) == 0u), 0)) lswtcs_gil_quantum(); } while (0)
 #ifdef LSW_GAME_LOTR
 // LOTR [IMPCOUNT] (LSWTCS_IMPCOUNT, default 1; 0 off): every kernel import (a PPC_FUNC named __imp__X in this file) counts its calls per
 // name and per scheduler id; a thread dumps the changed ones every 5 s. Defined after g_sched_id, below.
@@ -61,7 +72,10 @@ extern "C" void lotr_imp_count(const char* name, PPCContext& ctx);
 #define LOTR_IMP_COUNT() do {} while (0)
 #endif
 #define PPC_FUNC_PROLOGUE_TURNFREE() do { LOTR_IMP_COUNT(); PPC_FUNC_PROLOGUE_BODY(); } while (0)
-#define PPC_FUNC_PROLOGUE() do { LOTR_IMP_COUNT(); if (__builtin_expect(g_guest_off_turn, 0)) offturn_rejoin(__func__); PPC_FUNC_PROLOGUE_BODY(); } while (0)
+// FREE: safe for a free thread (state m) without the turn; otherwise as PPC_FUNC_PROLOGUE.
+#define PPC_FUNC_PROLOGUE_FREE() do { LOTR_IMP_COUNT(); if (__builtin_expect(g_guest_off_turn, 0)) offturn_rejoin(__func__); PPC_FUNC_PROLOGUE_BODY(); } while (0)
+#define PPC_FUNC_PROLOGUE() LswFreeBorrow lsw_free_borrow_(__func__); \
+    do { LOTR_IMP_COUNT(); if (__builtin_expect(g_guest_off_turn, 0)) offturn_rejoin(__func__); PPC_FUNC_PROLOGUE_BODY(); } while (0)
 static uint32_t g_kernel_arena = 0;
 static uint64_t g_kernel_epoch_ms = 0;
 static size_t g_kernel_header_bytes = 0;
@@ -1028,6 +1042,7 @@ static uint8_t                                     g_next_cpu_id = 1;
 // Cooperative scheduler hooks (defined below, near critical sections):
 static thread_local int g_sched_id = -1;   // this thread's scheduler id (main=0)
 static void sched_register(int id);        // register + wait for first turn
+static void sched_ctx_note(int id, PPCContext* c);   // the thread's context, for its quantum counter
 static void sched_leave(int id);           // thread exiting: drop from rotation
 
 // log85: guest thread starts and exits, in stdout and on the card at once ([GTHREAD]). Run 87: skipping the title-idle movie ended
@@ -1056,6 +1071,7 @@ static void guest_thread_body(GuestThread* gt) {
     sched_register(g_sched_id);    // join the cooperative scheduler, wait for our turn
     lswtcs_set_vtable_watch();  // arm vtable watchpoint on this guest thread
     PPCContext tctx{};
+    sched_ctx_note(g_sched_id, &tctx);
     tctx.r1.u32       = gt->stack_ptr;
 #ifndef PPC_CONFIG_NON_ARGUMENT_AS_LOCAL  // r2 is a per-function local in locals mode (TOC unused)
     tctx.r2.u32       = gt->toc;
@@ -1081,6 +1097,7 @@ static void guest_thread_body(GuestThread* gt) {
         tctx.r3.u32 = gt->arg;
         fn(tctx, g_base);
     }
+    sched_ctx_note(g_sched_id, nullptr);   // tctx dies with this frame
     sched_leave(g_sched_id);   // drop out of the scheduler rotation so it doesn't wait on us
     dbg_ram("[Thread 0x%08X] returned\n", gt->entry);
     gthread_note("exit", gt->sched_id, gt->entry);
@@ -1104,6 +1121,15 @@ static int   g_sched_turn  = -1;          // id whose turn it is, or -1 = idle (
 static int   g_sched_count = 0;           // highest registered id + 1
 static bool  g_sched_runnable[LSW_SCHED_MAX] = {};
 static bool  g_sched_alive[LSW_SCHED_MAX]    = {};
+// Each id's long-lived guest context (the thread body's), for its per-thread quantum counter (ctx.gil_ctr, parallel_guest.py):
+// an urgent rejoin pushes the holder's counter to its next quantum. Guarded by g_sched_mtx; cleared before the context dies.
+static PPCContext* g_sched_ctxp[LSW_SCHED_MAX] = {};
+static void sched_ctx_note(int id, PPCContext* c) {
+    if (id < 0 || id >= LSW_SCHED_MAX) return;
+    std::lock_guard<std::mutex> lk(g_sched_mtx);
+    g_sched_ctxp[id] = c;
+}
+extern "C" void lsw_sched_ctx_note_main(PPCContext* c) { sched_ctx_note(0, c); }   // main.cpp: the main thread is id 0
 static std::atomic<int> g_sched_next_id{1};   // 0 reserved for the main thread
 // LSWTCS_SCHEDWAKE1=1 (opt-in): wake only the thread whose turn it is instead of notify_all on one condition variable.
 // Same schedule. Eden hub 2026-10-11: no measurable change (p50 18.2 vs 18.3 ms; most guest threads block in host
@@ -1639,7 +1665,8 @@ static void sched_rejoin_urgent(int id) {
     if (g_sched_turn == -1) sched_turn_set(id);
     else if (g_sched_turn != id) {
         g_sched_urgent = id;
-        lswtcs_gil_ctr |= 0x3FFu;   // racy on purpose: losing it to the holder's own increment only costs one quantum
+        if (holder >= 0 && holder < LSW_SCHED_MAX && g_sched_ctxp[holder])
+            g_sched_ctxp[holder]->gil_ctr |= 0x3FFu;   // racy on purpose: losing it to the holder's own increment only costs one quantum
     }
     sched_wait_turn(lk, id);
     if (g_sched_urgent == id) g_sched_urgent = -1;   // got the turn another way
@@ -1877,6 +1904,8 @@ thread_local int g_spinlock_depth = 0;
 // This thread runs guest code without the turn (audio_offturn.cpp, state U): its function entries skip the quantum entirely,
 // including the clock and tick updates at its start, which belong to the turn holder.
 thread_local bool g_guest_off_turn = false;
+thread_local bool g_guest_free = false;   // state m: this thread runs beside the turn holder (free_switch below)
+static thread_local int t_free_spin_borrow = 0;   // state m: a borrowed turn held open by a spinlock taken through the turn (L off)
 thread_local unsigned g_spin_dbg[8];   // DIAG: calls per site (0 KfAcq 1 KfRel 2 AcqRaised 3 Raise 4 RelRaised 5 TryAcq 6 Lower)
 static int spinguard_on() { static int s=-1; if(s<0){ const char* e=getenv("LSWTCS_SPINGUARD"); s=(e&&e[0]=='0')?0:1; } return s; }
 extern "C" void lswtcs_spin_enter() { if (spinguard_on()) g_spinlock_depth++; }
@@ -1949,6 +1978,7 @@ static void sched_yield_to(int h);
 static inline uint32_t spin_tag() { return 0x4C535700u | uint32_t(g_sched_id + 2); }   // nonzero, any byte order
 static bool spin_lock_ok(uint32_t lock) { return (lsw_vext_ptr(lock) || (lock >= 0x80000000u && lock < 0xC0000000u)) && !(lock & 3); }
 static void spin_acquire(uint8_t* base, uint32_t lock, uint32_t lr) {
+    if (g_guest_free && (!spin_real() || !spin_lock_ok(lock))) { free_borrow("spinlock (L off)"); t_free_spin_borrow = 1; }   // state m: its exclusion is the turn's
     lswtcs_spin_enter();
     spin_depth_publish();
     g_spin_base = base;
@@ -2013,7 +2043,10 @@ static void spin_acquire(uint8_t* base, uint32_t lock, uint32_t lr) {
     if (waited) ++g_spin_real_waits;
 }
 static bool spin_try(uint8_t* base, uint32_t lock, uint32_t lr) {
-    if (!spin_real() || !spin_lock_ok(lock)) { lswtcs_spin_enter(); spin_depth_publish(); ++g_spin_turn_depth; return true; }
+    if (!spin_real() || !spin_lock_ok(lock)) {
+        if (g_guest_free) { free_borrow("spinlock try (L off)"); t_free_spin_borrow = 1; }   // state m: the lock is the turn's
+        lswtcs_spin_enter(); spin_depth_publish(); ++g_spin_turn_depth; return true;
+    }
     volatile uint32_t* w = reinterpret_cast<volatile uint32_t*>(PPC_HOST(lock));
     if (!__sync_bool_compare_and_swap(w, 0u, spin_tag())) return false;
     lswtcs_spin_enter();
@@ -2045,6 +2078,7 @@ static void spin_release(uint8_t* base, uint32_t lock, uint32_t lr) {
         if (!was_ours && spin_real()) __atomic_store_n(w, 0u, __ATOMIC_RELEASE);
     }
     if (!was_ours && g_spin_turn_depth > 0) --g_spin_turn_depth;
+    if (t_free_spin_borrow && g_spin_turn_depth == 0 && g_spinlock_depth == 0) { t_free_spin_borrow = 0; free_return(); }   // state m
 }
 static constexpr uint32_t kShmAgedChecks = 30;
 static std::atomic<bool> g_shm_age_on{false};   // A/B state E, gpu_shm_track
@@ -2125,7 +2159,9 @@ extern "C" void lsw_spin_report2(uint64_t* forced, uint64_t* yield_to) { *forced
 static std::atomic<int> g_qdiv_ab{0};
 extern "C" void lsw_quantum_div_set(int n) { g_qdiv_ab.store(n, std::memory_order_relaxed); }
 extern "C" void lswtcs_gil_quantum() {
-    if (g_guest_off_turn) return;
+    // The counter itself is per thread now (ctx.gil_ctr); this total (guest calls, [THREADCPU] and hwprof) moves 1024 at a time.
+    __atomic_fetch_add(&lswtcs_gil_ctr, 1024u, __ATOMIC_RELAXED);
+    if (g_guest_off_turn || g_guest_free) return;
     // Advance the deterministic virtual clock (no-op unless LSWTCS_VCLOCK). Done FIRST, before
     // any early-return, so guest time tracks fn-entry count purely (1024 entries / boundary).
     vclock_advance_quantum();
@@ -2189,6 +2225,107 @@ extern "C" void lswtcs_gil_quantum() {
     sched_yield_turn();
 }
 
+// ── State m: free guest threads (route 1 of docs/reviews/CPU_ROADMAP.md in TCS, stage 1) ─────────────────────────────────────
+// A guest thread whose entry is listed in LSWTCS_FREEENTRY (LOTR default 82CD4B40: the XAudio thread, scheduler id 10) leaves the turn
+// for good while m is on and runs its guest code on core 2 beside the turn holder, as the 360 ran it on a hardware thread of its own.
+// It switches only at the start of its KeWaitForMultipleObjects (its loop's wait, ~190 a second), never holding a spinlock.
+// Kernel stubs marked FREE run without the turn: critical sections (real host mutexes), KeSetEvent (one store), the wait itself
+// (atomic consume, host condition variable), XAudioGetVoiceCategoryVolume. Any other stub takes the turn for its own duration
+// (free_borrow) and gives it back (free_return); so does a spinlock while L is off (its exclusion is the turn's).
+// Emulator run 246 ([IMPCOUNT], level): the XAudio thread made 11,900 critical-section calls a second, 182 each of KeSetEvent,
+// KeWaitForMultipleObjects and XAudioGetVoiceCategoryVolume, 35 MmGetPhysicalAddress (turn-free already) and 3 others.
+// Also needed, and built in: hardware fences at the guest's sync/lwsync/eieio and a per-thread quantum counter (parallel_guest.py).
+static std::atomic<bool> g_free_ab{false};
+extern "C" void lsw_free_ab_set(int on) { g_free_ab.store(on != 0, std::memory_order_relaxed); }
+static thread_local int t_free_candidate = -1;   // -1 not decided yet, 0 no, 1 yes
+static thread_local uint64_t t_free_since = 0;
+static std::atomic<uint64_t> g_free_on{0}, g_free_off{0}, g_free_borrows{0}, g_free_ns{0};
+struct FreeBorrowStat { std::atomic<const char*> name{nullptr}; std::atomic<uint64_t> n{0}; };
+static FreeBorrowStat g_free_bstat[24];
+static inline uint64_t free_now_ns() {
+    return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+static bool free_entry_listed(uint32_t entry) {
+    static const std::vector<uint32_t> list = [] {
+        std::vector<uint32_t> v;
+#ifdef LSW_GAME_LOTR
+        const char* e = getenv("LSWTCS_FREEENTRY"); if (!e) e = "82CD4B40";
+#else
+        const char* e = getenv("LSWTCS_FREEENTRY"); if (!e) e = "";
+#endif
+        for (const char* s = e; *s;) { char* end = nullptr; const unsigned long x = strtoul(s, &end, 16); if (end == s) break; v.push_back(uint32_t(x)); s = *end ? end + 1 : end; }
+        return v;
+    }();
+    for (uint32_t x : list) if (x == entry) return true;
+    return false;
+}
+static bool free_candidate_here() {
+    if (t_free_candidate < 0) {
+        const int id = g_sched_id;
+        t_free_candidate = (gil_on() && id > 0 && id < LSW_SCHED_MAX && free_entry_listed(g_sp_entry[id])) ? 1 : 0;
+        if (t_free_candidate) { printf("[FREETHREAD] guest thread %d (entry %08X) is a candidate for state m\n", id, g_sp_entry[id]); fflush(stdout); }
+    }
+    return t_free_candidate == 1;
+}
+static void free_report() {
+    static std::atomic<uint64_t> last{0};
+    const uint64_t now = free_now_ns();
+    uint64_t l = last.load(std::memory_order_relaxed);
+    if (now - l < 5000000000ull || !last.compare_exchange_strong(l, now)) return;
+    char b[900];
+    int k = snprintf(b, sizeof b, "[FREETHREAD] state m %s: switches on %llu, off %llu, free %.1f s so far, stubs that took the turn %llu:",
+                     g_free_ab.load() ? "on" : "off", (unsigned long long)g_free_on.load(), (unsigned long long)g_free_off.load(),
+                     (g_free_ns.load() + (g_guest_free ? now - t_free_since : 0)) / 1e9, (unsigned long long)g_free_borrows.load());
+    for (FreeBorrowStat& s : g_free_bstat) {
+        const char* nm = s.name.load();
+        if (nm && k < 860) k += snprintf(b + k, sizeof b - k, " %s %llu", strncmp(nm, "__imp__", 7) ? nm : nm + 7, (unsigned long long)s.n.load());
+    }
+    puts(b);
+    fflush(stdout);
+}
+static int blockwait_on();   // below: the wait stubs block on a host condition variable (a free thread has no turn to poll with)
+// Called by a candidate at the start of its KeWaitForMultipleObjects: follows state m.
+static void free_switch() {
+    if (!free_candidate_here()) return;
+    free_report();
+    const bool want = g_free_ab.load(std::memory_order_relaxed) && blockwait_on() && !g_guest_off_turn &&
+                      g_spinlock_depth == 0 && g_spin_turn_depth == 0 && t_free_spin_borrow == 0;
+    if (want == g_guest_free) return;
+    const int id = g_sched_id;
+    if (want) {
+        sched_leave_turn(id);
+        lsw_offcore_begin();
+        t_free_since = free_now_ns();
+        g_guest_free = true;
+        g_free_on.fetch_add(1, std::memory_order_relaxed);
+    } else {
+        g_guest_free = false;
+        g_free_ns.fetch_add(free_now_ns() - t_free_since, std::memory_order_relaxed);
+        lsw_offcore_end();
+        sched_rejoin_urgent(id);
+        g_free_off.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+static void free_borrow(const char* why) {
+    g_free_borrows.fetch_add(1, std::memory_order_relaxed);
+    for (FreeBorrowStat& s : g_free_bstat) {
+        const char* nm = s.name.load(std::memory_order_relaxed);
+        if (nm == why) { s.n.fetch_add(1, std::memory_order_relaxed); break; }
+        if (!nm) {
+            const char* expect = nullptr;
+            if (s.name.compare_exchange_strong(expect, why) || expect == why) { s.n.fetch_add(1, std::memory_order_relaxed); break; }
+        }
+    }
+    g_guest_free = false;   // the stub runs as an ordinary turn holder: it may yield, block or run guest callbacks
+    sched_rejoin_urgent(g_sched_id);
+}
+static void free_return() {
+    // A spinlock taken through the turn (L off) keeps its section on the turn until its release (spin_release returns then).
+    if (g_spin_turn_depth > 0 || g_spinlock_depth > 0) { t_free_spin_borrow = 1; return; }
+    sched_leave_turn(g_sched_id);
+    g_guest_free = true;
+}
+
 // ── Critical Sections ─────────────────────────────────────────────────────────
 // Each guest RTL_CRITICAL_SECTION address maps to a real recursive_mutex.
 // recursive_mutex lets the same thread re-enter (Xbox 360 CS are recursive).
@@ -2202,12 +2339,36 @@ struct LswCs : std::recursive_mutex {
 };
 static std::mutex             g_cs_registry_lock;
 static std::unordered_map<uint32_t, LswCs*> g_cs_registry;
+// 1 December 2026 (emulator run 246, [IMPCOUNT] in the level): 70,000 Enter/Leave a second, 56,000 on the main thread, each a
+// global mutex and a hash-map lookup. Now a lock-free open-addressing table read first (entries are never removed; a slot's key
+// is published after its pointer); the map under the lock only fills it. With threads running beside the turn (state m) the global
+// mutex would also be a point of contention. LSWTCS_CSFAST=0: the map every time.
+static constexpr uint32_t kCsFastSlots = 1u << 14;
+static std::atomic<uint32_t> g_cs_fast_key[kCsFastSlots];
+static LswCs* g_cs_fast_val[kCsFastSlots];
+static bool cs_fast_on() { static const bool on = [] { const char* e = getenv("LSWTCS_CSFAST"); return !(e && e[0] == '0'); }(); return on; }
+static inline uint32_t cs_fast_slot(uint32_t addr) { return ((addr >> 2) * 2654435761u) >> 18; }
 
 static LswCs* cs_get(uint32_t addr) {
     if (!lsw_gptr80(addr)) return nullptr;
+    const bool fast = cs_fast_on();
+    if (fast) {
+        for (uint32_t i = cs_fast_slot(addr), n = 0; n < 32; ++n, i = (i + 1) & (kCsFastSlots - 1)) {
+            const uint32_t k = g_cs_fast_key[i].load(std::memory_order_acquire);
+            if (k == addr) return g_cs_fast_val[i];
+            if (k == 0) break;
+        }
+    }
     std::lock_guard<std::mutex> lk(g_cs_registry_lock);
     auto& slot = g_cs_registry[addr];
     if (!slot) slot = new LswCs();
+    if (fast) {   // publish: value first, then the key (release); a probe chain longer than 32 just stays on the map
+        for (uint32_t i = cs_fast_slot(addr), n = 0; n < 32; ++n, i = (i + 1) & (kCsFastSlots - 1)) {
+            const uint32_t k = g_cs_fast_key[i].load(std::memory_order_relaxed);
+            if (k == addr) break;
+            if (k == 0) { g_cs_fast_val[i] = slot; g_cs_fast_key[i].store(addr, std::memory_order_release); break; }
+        }
+    }
     return slot;
 }
 static inline void cs_took(LswCs* m, uint32_t lr) {
@@ -2238,11 +2399,12 @@ PPC_FUNC(__imp__RtlInitializeCriticalSection) {
     }
 }
 PPC_FUNC(__imp__RtlEnterCriticalSection) {
-    PPC_FUNC_PROLOGUE();
+    PPC_FUNC_PROLOGUE_FREE();
     auto* m = cs_get(ctx.r3.u32);
     if (m) {
         const uint32_t lr = (uint32_t)ctx.lr;
         if (m->try_lock()) { cs_took(m, lr); return; }   // uncontended: keep the turn, fast path
+        if (g_guest_free) { m->lock(); cs_took(m, lr); return; }   // state m: no turn to pass; the holder runs on its own core
         if (gil_on()) {
             // Cooperative: yield the turn to the holder (so it runs + releases), retry try_lock.
             // No host m->lock() block → acquisition order is guest-driven, not host-timed.
@@ -2298,12 +2460,12 @@ PPC_FUNC(__imp__RtlEnterCriticalSection) {
     }
 }
 PPC_FUNC(__imp__RtlLeaveCriticalSection) {
-    PPC_FUNC_PROLOGUE();
+    PPC_FUNC_PROLOGUE_FREE();
     auto* m = cs_get(ctx.r3.u32);
     if (m) { cs_left(m); m->unlock(); }
 }
 PPC_FUNC(__imp__RtlTryEnterCriticalSection) {
-    PPC_FUNC_PROLOGUE();
+    PPC_FUNC_PROLOGUE_FREE();
     auto* m = cs_get(ctx.r3.u32);
     if (!m) { ctx.r3.u32 = 1; return; }
     if (m->try_lock()) { cs_took(m, (uint32_t)ctx.lr); ctx.r3.u32 = 1; } else ctx.r3.u32 = 0;
@@ -4231,7 +4393,7 @@ PPC_FUNC(__imp__NtSetTimerEx) {
 // views (0xA0000000+) are valid memory; host-created guest threads (e.g. the XAudio render-driver
 // client) have stacks there, and their wait arrays/events used to be rejected (instant 258).
 PPC_FUNC(__imp__KeSetEvent) {
-    PPC_FUNC_PROLOGUE();
+    PPC_FUNC_PROLOGUE_FREE();   // a set is one store (idempotent); kewake_set and kw_notify have their own locks
     // r3=*KEVENT (DISPATCHER_HEADER+...), r4=increment, r5=wait
     // SignalState is at +4 in DISPATCHER_HEADER (big-endian int32)
     uint32_t ptr = ctx.r3.u32;
@@ -4353,13 +4515,29 @@ PPC_FUNC(__imp__KeWaitForSingleObject) {
 // Types: 0 NotificationEvent (stays set), 1 SynchronizationEvent (auto-reset), 2 Mutant and
 // 5 Semaphore (count-down), 8/9 timers (9 = synchronization, auto-reset).
 static bool kobj_is_signaled(uint8_t* base, uint32_t o) { return (int32_t)PPC_LOAD_U32(o + 4) > 0; }
+// State m: a thread beside the turn may wait on the same object as a turn holder, so taking one signal is a compare-and-swap on
+// SignalState (big-endian): an auto-reset event or timer goes to 0, a semaphore or mutant down by one, a notification event stays.
+static bool kobj_try_consume(uint8_t* base, uint32_t o) {
+    const uint8_t type = PPC_LOAD_U8(o);
+    volatile uint32_t* w = reinterpret_cast<volatile uint32_t*>(PPC_HOST(o + 4));
+    for (;;) {
+        const uint32_t raw = *w;
+        const int32_t v = int32_t(__builtin_bswap32(raw));
+        if (v <= 0) return false;
+        uint32_t nv;
+        if (type == 1 || type == 9) nv = 0;
+        else if (type == 2 || type == 5) nv = __builtin_bswap32(uint32_t(v - 1));
+        else return true;
+        if (__sync_bool_compare_and_swap(w, raw, nv)) return true;
+    }
+}
 static void kobj_acquire(uint8_t* base, uint32_t o) {
     uint8_t type = PPC_LOAD_U8(o);
     if (type == 1 || type == 9) PPC_STORE_U32(o + 4, 0);
     else if (type == 2 || type == 5) PPC_STORE_U32(o + 4, PPC_LOAD_U32(o + 4) - 1);
 }
 PPC_FUNC(__imp__KeWaitForMultipleObjects) {
-    PPC_FUNC_PROLOGUE(); LOTR_WAIT_NOTE(4, ctx.r4.u32, (uint32_t)ctx.lr);
+    PPC_FUNC_PROLOGUE_FREE(); free_switch(); LOTR_WAIT_NOTE(4, ctx.r4.u32, (uint32_t)ctx.lr);   // free_switch: state m
     // r3=Count, r4=Object[] (guest ptrs), r5=WaitType (0=WaitAll, 1=WaitAny), r6=reason,
     // r7=mode, r8=alertable, r9=*timeout (0=infinite), r10=WaitBlockArray.
     // Was a stub returning 0 ("object 0 signaled") instantly. The NuSound stream workers
@@ -4398,7 +4576,7 @@ PPC_FUNC(__imp__KeWaitForMultipleObjects) {
                 return 0;
             }
             for (uint32_t i = 0; i < count; ++i)
-                if (valid(objs[i]) && kobj_is_signaled(base, objs[i])) { kobj_acquire(base, objs[i]); return int(i); }
+                if (valid(objs[i]) && kobj_try_consume(base, objs[i])) return int(i);
             return -1;
         };
         auto peek = [&]() -> bool {
@@ -9950,9 +10128,9 @@ PPC_FUNC(__imp__KeReleaseSemaphore) {
     // r3=*KSEMAPHORE, r4=increment (priority boost), r5=adjustment, r6=wait. Returns the
     // previous count (Xenia xeKeReleaseSemaphore). Was a no-op → releases were lost.
     uint32_t s = ctx.r3.u32, prev = 0;
-    if (lsw_gptr80(s)) {
-        prev = PPC_LOAD_U32(s + 4);
-        PPC_STORE_U32(s + 4, prev + ctx.r5.u32);
+    if (lsw_gptr80(s)) {   // compare-and-swap: a waiter beside the turn (state m) may take a count at the same moment
+        volatile uint32_t* w = reinterpret_cast<volatile uint32_t*>(PPC_HOST(s + 4));
+        for (;;) { const uint32_t raw = *w; prev = __builtin_bswap32(raw); if (__sync_bool_compare_and_swap(w, raw, __builtin_bswap32(prev + ctx.r5.u32))) break; }
     }
     kw_notify();
     ctx.r3.u32 = prev;
@@ -9962,7 +10140,7 @@ PPC_FUNC(__imp__KeTryToAcquireSpinLockAtRaisedIrql) { PPC_FUNC_PROLOGUE_TURNFREE
 PPC_FUNC(__imp__KfLowerIrql) { PPC_FUNC_PROLOGUE_TURNFREE(); ++g_spin_dbg[6]; ctx.r3.u32 = 0; }  // not counted (see KeRaiseIrqlToDpcLevel)
 PPC_FUNC(__imp__MmGetPhysicalAddress) { PPC_FUNC_PROLOGUE_TURNFREE(); /* virt == phys in our port */ }
 PPC_FUNC(__imp__XAudioGetVoiceCategoryVolume) {
-    PPC_FUNC_PROLOGUE();
+    PPC_FUNC_PROLOGUE_FREE();   // writes the caller's slot only
 #ifdef LSW_GAME_LOTR
     // Run 158: LOTR's sub_82C9F2E0 passes r4 = a stack slot and reads a float from it afterwards; the stub left it unset (peak 0.0000 in
     // every run). Xenia writes 1.0f (xeXAudioGetVoiceCategoryVolume). LSWTCS_LOTR_CATVOL=0 restores the old behaviour.

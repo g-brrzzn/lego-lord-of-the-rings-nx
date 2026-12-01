@@ -79,6 +79,7 @@ static std::mutex lswtcs_pool_mtx;
 static std::unordered_map<uint32_t,uint32_t> lswtcs_pool_live;            // addr -> rounded size
 static std::unordered_map<uint32_t,std::vector<uint32_t>> lswtcs_pool_fl; // rounded size -> free addrs
 extern uint8_t* g_base;                                                   // guest base (defined below)
+extern "C" void lsw_sched_ctx_note_main(PPCContext* c);                   // kernel_stubs.cpp: the main thread's quantum counter
 static bool lswtcs_bypass_on() {
     static int v = -1;
     if (v < 0) {
@@ -1757,6 +1758,7 @@ int main() {
     // Initialize fpscr.csr from the host MXCSR so disableFlushMode/enableFlushMode
     // don't zero out exception-mask bits (which would unmask all SSE FP exceptions).
     ctx.fpscr.csr = ctx.fpscr.getcsr();
+    lsw_sched_ctx_note_main(&ctx);   // per-thread quantum counter (kernel_stubs.cpp)
     printf("[INIT] Stack: 0x%08X\n", ctx.r1.u32);
 
     // Initialize D3D12 rendering window before entering the game loop.
