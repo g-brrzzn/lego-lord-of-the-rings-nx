@@ -579,7 +579,14 @@ void do_resolve(const LswGpuDrawRec& r, bool copy = true, bool clears = true) {
                 const uint32_t row = stitch_row(r.rs_dest, dfmt, r.rs_dest_x, r.rs_dest_y, w, h, composite);
                 // log123: hand the storage over instead of copying when the copy is the whole target, 1:1, from the origin into the
                 // origin of a destination exactly that size and format, and the target is cleared right after (in this call).
-                const bool hand = handover_on() && !composite && clears && r.rs_clear_color && !depth_src && mode == 0 && x0 == 0 &&
+                // Emulator only (LSWTCS_GLRESOLVECPU=1, off by default; 30 Nov 2026). On Ryubing, GPU-side reads of a render target
+                // (shader sampling, framebuffer blits) see a stale, cropped picture while glReadPixels of its framebuffer sees the right
+                // one (runs 99-120, open problem 2), so every post chain and the level's final picture are wrong there. This copies
+                // the resolve through the CPU instead: glReadPixels of the source, the copy's multiplier, glTexSubImage3D into the
+                // destination (as texture uploads, which the emulator shows right). 1x sources only (MSAA copies keep the blit); no
+                // hand-over. Slow; for judging pictures in the emulator, not for the console.
+                static const bool cpu_resolve = [] { const char* e = getenv("LSWTCS_GLRESOLVECPU"); return e && e[0] == '1'; }();
+                const bool hand = !cpu_resolve && handover_on() && !composite && clears && r.rs_clear_color && !depth_src && mode == 0 && x0 == 0 &&
                                   y0 == 0 && r.rs_dest_x == 0 && r.rs_dest_y == 0 && uint32_t(w) == dw && uint32_t(h) == dh &&
                                   dw == src->t.w && dh < kRtH && dfmt == src->t.fmt && !dst->composite &&
                                   !g_bench_copy_quarter;
@@ -605,11 +612,38 @@ void do_resolve(const LswGpuDrawRec& r, bool copy = true, bool clears = true) {
                     copy_mul = std::ldexp(1.0f, int32_t(r.rs_dest_info << 10) >> 26);
                     if (rgba16_range_on && (src->t.fmt == kDxgiRGBA16Snorm || src->t.fmt == kDxgiRG16Snorm)) copy_mul *= 32.0f;
                 }
+                const HostTex& cpu_dst = composite ? *composite : dst->t;
+                const int32_t cpu_dx = r.rs_dest_x, cpu_dy = r.rs_dest_y + (composite ? int(row) : 0);
+                if (cpu_resolve && mode == 0 && x0 >= 0 && y0 >= 0 && uint32_t(x1) <= src->t.w && uint32_t(y1) <= src->t.h && cpu_dx >= 0 && cpu_dy >= 0 &&
+                    uint32_t(cpu_dx + w) <= cpu_dst.w && uint32_t(cpu_dy + h) <= cpu_dst.h && cpu_dst.tex && src->t.tex) {
+                    static std::vector<float> buf;
+                    const size_t comps = depth_src ? 1 : 4;
+                    buf.resize(size_t(w) * size_t(h) * comps);
+                    GLint prev_read = 0; glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prev_read);
+                    glBindFramebuffer(GL_READ_FRAMEBUFFER, single_fbo(src->t));
+                    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+                    const GLenum rfmt = depth_src ? GL_DEPTH_COMPONENT : GL_RGBA;
+                    // Twice after a finish: under Mesa's glthread a read can return the previous read's data (run 206, [POSTDBG]).
+                    glFinish();
+                    glReadPixels(x0, y0, w, h, rfmt, GL_FLOAT, buf.data());
+                    glFinish();
+                    glReadPixels(x0, y0, w, h, rfmt, GL_FLOAT, buf.data());
+                    if (copy_mul != 1.0f) for (float& v : buf) v *= copy_mul;
+                    glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(prev_read));
+                    glActiveTexture(GL_TEXTURE0);
+                    glBindTexture(GL_TEXTURE_2D_ARRAY, cpu_dst.tex);
+                    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+                    glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, cpu_dx, cpu_dy, 0, w, h, 1, depth_src ? GL_RED : GL_RGBA, GL_FLOAT, buf.data());
+                    ++g_gl_epoch;   // read framebuffer and texture unit 0 changed: the draw loop's state cache starts over
+                    static uint32_t n = 0;
+                    if (++n <= 8 || (n & (n - 1)) == 0) { printf("[RESOLVECPU] %u copies through the CPU (last: %08X %dx%d %s, x%g)%c", n, r.rs_dest, w, h, depth_src ? "depth" : "colour", copy_mul, 10); fflush(stdout); }
+                } else {
                 g_blit_mul = copy_mul;
                 if (composite) blit(src->t, *composite, r.rs_dest_x, r.rs_dest_y + int(row), w, h, x0 - r.rs_dest_x, y0 - (r.rs_dest_y + int(row)), mode, int32_t(sx), int32_t(sy));
                 else if (hand && copy_mul == 1.0f) resolve_hand_over(*src, *dst, r.rs_dest, dh);
                 else blit(src->t, dst->t, r.rs_dest_x, r.rs_dest_y, w, h, x0 - r.rs_dest_x, y0 - r.rs_dest_y, mode, int32_t(sx), int32_t(sy));
                 g_blit_mul = 1.0f;
+                }
                 {   // DIAG: the scaled copies, once per (bias, source format) pair
                     static std::set<uint64_t> seen;
                     if (copy_mul != 1.0f && seen.size() < 32 && seen.insert((uint64_t(r.rs_dest_info >> 16 & 0x3F) << 32) | src->t.fmt).second) {

@@ -69,7 +69,7 @@ const char* op_name(LswInputScript::Op op) {
     case O::Repeat: return "repeat"; case O::End: return "end"; case O::Mark: return "mark"; case O::Capture: return "capture";
     case O::CaptureFull: return "capturefull"; case O::Log: return "log"; case O::Done: return "done";
     case O::FrameSet: return "frameset"; case O::WaitFrame: return "waitframe"; case O::Pad: return "pad";
-    case O::Speed: return "speed";
+    case O::Speed: return "speed"; case O::AbToggle: return "abtoggle";
     }
     return "?";
 }
@@ -171,8 +171,9 @@ bool LswInputScript::load(const std::string& text) {
             st.match = int(open.back());
             steps_[open.back()].match = int(steps_.size());
             open.pop_back();
-        } else if (cmd == "MARK" || cmd == "CAPTURE" || cmd == "CAPTUREFULL" || cmd == "DONE") {
-            st.op = cmd == "MARK" ? Op::Mark : cmd == "CAPTURE" ? Op::Capture : cmd == "CAPTUREFULL" ? Op::CaptureFull : Op::Done;
+        } else if (cmd == "MARK" || cmd == "CAPTURE" || cmd == "CAPTUREFULL" || cmd == "DONE" || cmd == "ABTOGGLE") {
+            st.op = cmd == "MARK" ? Op::Mark : cmd == "CAPTURE" ? Op::Capture : cmd == "CAPTUREFULL" ? Op::CaptureFull
+                  : cmd == "ABTOGGLE" ? Op::AbToggle : Op::Done;
             if (w.size() != 1) return err(w[0] + " takes nothing");
         } else if (cmd == "LOG") {
             st.op = Op::Log;
@@ -347,6 +348,7 @@ void LswInputScript::poll(const LswScriptWorld& w, LswPadOut* pad, LswScriptActi
         case Op::Mark: ++act->marks; break;
         case Op::Capture: act->capture = 1; break;
         case Op::CaptureFull: act->capture = 2; break;
+        case Op::AbToggle: ++act->ab_toggles; break;
         case Op::Log: break;
         case Op::Done: {
             state_ = State::Done;

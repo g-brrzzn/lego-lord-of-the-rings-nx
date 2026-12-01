@@ -858,6 +858,8 @@ void script_poll(XiState& st) {
         printf("[MARK] %u at %llu ms (script)\n", n, (unsigned long long)w.now_ms);
     }
     if (act.capture) g_capture_request.store(uint32_t(act.capture), std::memory_order_relaxed);
+    // abtoggle (LOTR gameplay 8): as the L + R + left stick combo; gl_backend.cpp prints [ABTOGGLE] when it takes it
+    if (act.ab_toggles) g_ab_toggle_request.fetch_add(uint32_t(act.ab_toggles), std::memory_order_relaxed);
     static bool speed_changed = false;
     if (act.fps_cap != -2) { lsw_set_fps_cap(act.fps_cap); speed_changed = act.fps_cap != -1; }
     if (g_script.finished() && speed_changed) { lsw_set_fps_cap(-1); speed_changed = false; }   // a test never leaves the game fast

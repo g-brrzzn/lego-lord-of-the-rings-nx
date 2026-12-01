@@ -2276,12 +2276,37 @@ void postdbg_resolve(const LswGpuFrame& f, const LswGpuDrawRec& r, uint32_t rec_
         k = snprintf(b, sizeof b, "[POSTDBG] resolve to %08X: src RT fmt %u (host %u) bias %d -> dest tfmt %u bias %d swap %u | src px:", r.rs_dest,
                      (r.color_info >> 16) & 0xF, src ? src->t.fmt : 0u, cbias, (info >> 7) & 0x3F, dbias, (info >> 24) & 1);
         for (int i = 0; i < 5 && src; ++i) { float v[4]; postdbg_read(src->t, px[i], py[i], v); k += snprintf(b + k, sizeof b - k, " (%.4g %.4g %.4g %.4g)", v[0], v[1], v[2], v[3]); }
+        // Console gameplay 7 (the grey band): the pixel shader float constants of the last draw before this resolve (for 1B9B267C, the
+        // composite: blur factor sat(2 (A.a c0.x + c0.y) - c2.z), tone map c1-c4), so its maths can be redone offline. Here rather than
+        // in replay(): a PGO build drops the profile of a function whose control flow changed, and replay() is hot.
+        for (uint32_t j = rec_i; j-- > 0 && rec_i - j <= 4;) {
+            const LswGpuDrawRec& d = f.draws[j];
+            if (d.kind != 0) continue;
+            if (d.ps_key && d.cb_psf_size >= 16 && size_t(d.cb_psf_off) + d.cb_psf_size <= f.arena.size()) {
+                const float* c = reinterpret_cast<const float*>(f.arena.data() + d.cb_psf_off);
+                const uint32_t nc = std::min<uint32_t>(d.cb_psf_size / 16, 8);
+                printf("[POSTCONST] resolve to %08X after draw #%u ps %016llX, %u bytes:", r.rs_dest, j, (unsigned long long)d.ps_key, d.cb_psf_size);
+                for (uint32_t q = 0; q < nc; ++q) printf(" c%u=(%.5g %.5g %.5g %.5g)", q, c[q * 4], c[q * 4 + 1], c[q * 4 + 2], c[q * 4 + 3]);
+                // The vertex shader's too: 63ADE09F's blur amount sat(depth k + b) takes k and b from an interpolator the VS writes.
+                if (d.cb_vsf_size >= 16 && size_t(d.cb_vsf_off) + d.cb_vsf_size <= f.arena.size()) {
+                    const float* v = reinterpret_cast<const float*>(f.arena.data() + d.cb_vsf_off);
+                    const uint32_t nv = std::min<uint32_t>(d.cb_vsf_size / 16, 8);
+                    printf(" | vs %016llX, %u bytes:", (unsigned long long)d.vs_key, d.cb_vsf_size);
+                    for (uint32_t q = 0; q < nv; ++q) printf(" c%u=(%.5g %.5g %.5g %.5g)", q, v[q * 4], v[q * 4 + 1], v[q * 4 + 2], v[q * 4 + 3]);
+                }
+                putchar(10);
+            }
+            break;
+        }
         // [POSTALPHA] (console gameplay 6: the grey band between sky and ground). The level's composite (pixel shader 1B9B267C) blends the
         // sharp scene with a blurred copy by the HDR scene's ALPHA. On the 360 that target is k_2_10_10_10_FLOAT (format 3): 2-bit UNORM alpha,
         // clamped to 0...1 after the target's exponent bias (+2, x4). Our host target is RGBA16F, which neither clamps nor quantizes.
         // For a float source: alpha histogram and the mean alpha in 9 horizontal bands, read every 8th row (one row of floats at a time).
+        // Console gameplay 7: the composite's blur factor reads the ALPHA of the 640x360 copy 0EDD5000, whose source is a format-5
+        // target (k_16_16_16_16, -32...32; the host RGBA16 SNORM holds the value / 32): those are measured too, in Xenos units (x 32).
         const uint32_t sfmt = (r.color_info >> 16) & 0xF;
-        if (src && src->t.tex && (sfmt == 3 || sfmt == 6 || sfmt == 7) && x1 > x0 && y1 > y0) {
+        const float aunit = sfmt == 5 && (src && src->t.fmt == 13) ? 32.0f : 1.0f;
+        if (src && src->t.tex && (sfmt == 3 || sfmt == 5 || sfmt == 6 || sfmt == 7) && x1 > x0 && y1 > y0) {
             const int w = x1 - x0;
             std::vector<float> row(size_t(w) * 4);
             uint32_t hist[9] = {}; double band_sum[9] = {}; uint32_t band_n[9] = {};
@@ -2296,10 +2321,45 @@ void postdbg_resolve(const LswGpuFrame& f, const LswGpuDrawRec& r, uint32_t rec_
                 glReadPixels(x0, y, w, 1, GL_RGBA, GL_FLOAT, row.data());
                 const int bnd = std::min(8, (y - y0) * 9 / (y1 - y0));
                 for (int x = 0; x < w; ++x) {
-                    const float a = row[size_t(x) * 4 + 3];
+                    const float a = row[size_t(x) * 4 + 3] * aunit;
                     const int h = !(a >= 0.0f) ? 0 : a < 0.01f ? 1 : a < 1.0f / 3 ? 2 : a < 2.0f / 3 ? 3 : a < 0.999f ? 4 : a <= 1.001f ? 5 : a <= 2.0f ? 6 : a <= 4.0f ? 7 : 8;
                     ++hist[h]; band_sum[bnd] += a; ++band_n[bnd];
                 }
+            }
+            // Console gameplay 7: the composite's blur factor comes from DEPTH (shader 63ADE09F writes the 640x360 copy's alpha as
+            // sat(depth k + b)), not from the scene's alpha. Pictures of the float source, at most 640x360, show whether the band is
+            // already in the HDR scene (format 3) or in the half-size copies (format 5): post_<dest>_r<replay>_rgb.png (v / (1 + v),
+            // Xenos units) and _a.png (alpha: grey 0...1, orange 1...2, red > 2, blue < 0, magenta NaN). Capture frames only.
+            if (w >= 640 && y1 - y0 >= 360) {
+                const int step = w >= 1280 ? 2 : 1, ow = w / step, oh = (y1 - y0) / step;
+                std::vector<uint8_t> rgb(size_t(ow) * oh * 4), am(size_t(ow) * oh * 4);
+                for (int oy = 0; oy < oh; ++oy) {
+                    const int y = y0 + oy * step;
+                    glReadPixels(x0, y, w, 1, GL_RGBA, GL_FLOAT, row.data());
+                    glFinish();
+                    glReadPixels(x0, y, w, 1, GL_RGBA, GL_FLOAT, row.data());
+                    for (int ox = 0; ox < ow; ++ox) {
+                        const float* p = &row[size_t(ox) * step * 4];
+                        uint8_t* o = &rgb[(size_t(oy) * ow + ox) * 4];
+                        for (int c = 0; c < 3; ++c) { const float v = p[c] * aunit; o[c] = !(v > 0.0f) ? 0 : uint8_t(255.0f * (v / (1.0f + v)) + 0.5f); }
+                        o[3] = 255;
+                        const float a = p[3] * aunit;
+                        uint8_t* q = &am[(size_t(oy) * ow + ox) * 4];
+                        if (!(a == a)) { q[0] = 255; q[1] = 0; q[2] = 255; }
+                        else if (a < 0.0f) { q[0] = 0; q[1] = 0; q[2] = 255; }
+                        else if (a <= 1.0f) { q[0] = q[1] = q[2] = uint8_t(255.0f * a + 0.5f); }
+                        else if (a <= 2.0f) { q[0] = 255; q[1] = 140; q[2] = 0; }
+                        else { q[0] = 255; q[1] = 0; q[2] = 0; }
+                        q[3] = 255;
+                    }
+                }
+                char nm[64], path[160];
+                snprintf(nm, sizeof nm, "post_%08X_r%llu_rgb.png", r.rs_dest, (unsigned long long)g_replay_serial);
+                lsw_log_path(path, sizeof path, nm);
+                save_png(path, std::move(rgb), ow, oh);
+                snprintf(nm, sizeof nm, "post_%08X_r%llu_a.png", r.rs_dest, (unsigned long long)g_replay_serial);
+                lsw_log_path(path, sizeof path, nm);
+                save_png(path, std::move(am), ow, oh);
             }
             glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(prev_read));
             ++g_gl_epoch;
@@ -2770,6 +2830,97 @@ struct GlStateCache {
     }
 };
 GlStateCache g_sc;
+
+// ---- EDRAM depth restore (LOTR, 30 Nov 2026; LSWTCS_GLDEPTHRESTORE=0: off) --------------------------------------------------
+// The grey band between sky and ground (console gameplay 5-7). Emulator runs 238-240 (LSWTCS_GLRESOLVECPU=1): the scene is right after
+// the fog pass (mountains, the distant army, the towers), and the distant-mist ring (pixel shader 4AC0A42C, a 2048x256 DXT5 texture,
+// depth LEQUAL) then covers it all, the elves' helmets included. The level draws its G-buffer in two predicated tiles, resolves the depth
+// to memory (0x121D3000 rows 0-512, 0x12453000 the rest), and puts it back into EDRAM by drawing it as 32-bit COLOUR at the depth
+// buffer's own EDRAM base: #1721 full screen, and #3154 the first 112 rows again after the shadow map (EDRAM base 720, pitch 960)
+// overwrote them. On the 360 colour and depth share that memory, so that restores the depth. Here colour and depth are different host
+// textures (gl_rt.inc rt_get), so the depth buffer kept only the last tile and "far" above it.
+// Such a draw (32-bit colour at the depth's EDRAM base, sampling a depth resolve) now also writes that depth into the host depth buffer,
+// within its scissor, from the resolve's host texture (R32F, the depth as the host had it). The colour draw still runs (into a colour
+// texture nothing reads). D24S8 only; stencil left as it is. noinline and noexcept, called from an existing block of the draw loop: a
+// call that cannot throw adds no block, so the PGO profile of the draw loop keeps matching.
+uint64_t g_depth_restores = 0, g_depth_restore_px = 0;
+const Resolved* depth_resolve_at(uint32_t base) {
+    auto it = g_resolved.find(base);
+    if (it == g_resolved.end() || it->second.tfmt != 22 || !it->second.t.tex || it->second.t.fmt != kDxgiR32F) return nullptr;
+    return &it->second;
+}
+__attribute__((noinline)) void depth_restore_maybe(const LswGpuFrame& f, const LswGpuDrawRec& r, Rt* drt, GLuint draw_fbo_name) noexcept {
+    static const bool on = env_on("LSWTCS_GLDEPTHRESTORE", true);
+    if (!on || !drt || !drt->t.tex || r.edram_mode != 4 || !r.ps_dxbc || !r.ps_tex_count) return;
+    const uint32_t cfmt = (r.color_info >> 16) & 0xF;
+    if ((r.color_info & 0xFFF) != (r.depth_info & 0xFFF) || (cfmt != 0 && cfmt != 1) || ((r.depth_info >> 16) & 1)) return;
+    if (!(r.color_mask & 0xF) || ((r.surf_info >> 16) & 3)) return;   // colour written, 1x surface
+    if (size_t(r.cb_fetch_off) + 32 * 6 * 4 > f.arena.size()) return;
+    const uint32_t* f6 = reinterpret_cast<const uint32_t*>(f.arena.data() + r.cb_fetch_off) + size_t(r.ps_tex_fetch[0] & 31) * 6;
+    uint32_t base = 0, tfmt = 0, gswz = 0, tw = 0, th = 0, dim = 0;
+    if (!lsw_gpu_texture_info(f6, &base, &tfmt, &gswz, &tw, &th, &dim)) return;
+    base &= 0x1FFFFFFFu;
+    const Resolved* part = depth_resolve_at(base);
+    if (!part) return;
+    static GLuint prog = 0;
+    static GLint u_off = -1;
+    if (!prog) {
+        static const char* const kVs =
+            "#version 430\nvoid main() { vec2 t = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);\n"
+            "  gl_Position = vec4(t * 2.0 - 1.0, 0.0, 1.0); }\n";
+        static const char* const kFs =
+            "#version 430\nlayout(binding = 0) uniform sampler2DArray src;\nuniform ivec2 off;\n"
+            "void main() { gl_FragDepth = texelFetch(src, ivec3(ivec2(gl_FragCoord.xy) + off, 0), 0).r; }\n";
+        GLuint v = glCreateShader(GL_VERTEX_SHADER), fs = glCreateShader(GL_FRAGMENT_SHADER);
+        glShaderSource(v, 1, &kVs, nullptr); glCompileShader(v);
+        glShaderSource(fs, 1, &kFs, nullptr); glCompileShader(fs);
+        prog = glCreateProgram();
+        glAttachShader(prog, v); glAttachShader(prog, fs); glLinkProgram(prog);
+        GLint ok = 0; glGetProgramiv(prog, GL_LINK_STATUS, &ok);
+        if (!ok) { char log[512] = {}; glGetProgramInfoLog(prog, sizeof log, nullptr, log); printf("[DEPTHRESTORE] link failed: %s\n", log); fflush(stdout); }
+        u_off = glGetUniformLocation(prog, "off");
+    }
+    // The draw's scissor (x, y, w, h), else the whole target.
+    const int sx0 = r.scissor[2] && r.scissor[3] ? int(r.scissor[0]) : 0, sy0 = r.scissor[2] && r.scissor[3] ? int(r.scissor[1]) : 0;
+    const int sx1 = r.scissor[2] && r.scissor[3] ? sx0 + int(r.scissor[2]) : int(drt->t.w), sy1 = r.scissor[2] && r.scissor[3] ? sy0 + int(r.scissor[3]) : int(th ? th : 720);
+    ++g_gl_epoch;
+    glBindFramebuffer(GL_FRAMEBUFFER, single_fbo(drt->t));
+    glUseProgram(prog);
+    glActiveTexture(GL_TEXTURE0);
+    glBindSampler(0, 0);
+    glDisable(GL_BLEND); glDisable(GL_STENCIL_TEST); glDisable(GL_CULL_FACE); glDisable(GL_POLYGON_OFFSET_FILL);
+    glEnable(GL_DEPTH_TEST); glDepthFunc(GL_ALWAYS); glDepthMask(GL_TRUE);
+    glEnable(GL_SCISSOR_TEST);
+    glViewport(0, 0, GLsizei(drt->t.w), GLsizei(kRtH));
+    // The resolve may be in parts, one predicated tile each, the next at the row its predecessor ends (0x12453000 = 0x121D3000 + 512 rows).
+    int y = 0;
+    uint32_t pbase = base;
+    uint64_t px = 0;
+    for (int k = 0; k < 4 && part && y < sy1; ++k) {
+        const int rows = int(part->vy1 > part->vy0 && part->vy0 != 0xFFFFFFFFu ? part->vy1 : part->t.h);
+        const int y0 = std::max(y, sy0), y1 = std::min(y + rows, sy1);
+        if (y1 > y0 && sx1 > sx0) {
+            glBindTexture(GL_TEXTURE_2D_ARRAY, part->t.tex);
+            glUniform2i(u_off, 0, -y);
+            glScissor(sx0, y0, sx1 - sx0, y1 - y0);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            px += uint64_t(sx1 - sx0) * uint64_t(y1 - y0);
+        }
+        y += rows;
+        pbase += uint32_t(rows) * part->t.w * 4u;
+        part = depth_resolve_at(pbase);
+    }
+    ++g_depth_restores;
+    g_depth_restore_px += px;
+    if (g_depth_restores <= 4 || (g_depth_restores & (g_depth_restores - 1)) == 0) {
+        printf("[DEPTHRESTORE] %llu restores (last: EDRAM base %u from %08X, scissor %d,%d..%d,%d, %llu px; total %llu Mpx)%c", (unsigned long long)g_depth_restores,
+               r.depth_info & 0xFFF, base, sx0, sy0, sx1, sy1, (unsigned long long)px, (unsigned long long)(g_depth_restore_px >> 20), 10);
+        fflush(stdout);
+    }
+    // The draw goes on with its own framebuffer; the state cache starts over, so its program, textures and state are set again.
+    g_sc.sync();
+    g_sc.bind_fbo(draw_fbo_name);
+}
 
 GLenum topology(uint32_t d3d) {
     switch (d3d) {
@@ -4624,6 +4775,7 @@ PresentSrc replay() {
             const GLuint fbo = draw_fbo(crts, nrt, drt);
             g_sc.sync();
             g_sc.bind_fbo(fbo);
+            depth_restore_maybe(f, r, drt, fbo);   // the EDRAM depth restore drawn as colour (the grey band); noexcept, no new block
         } else {
             g_sc.sync();
             g_sc.bind_fbo(g_scene_fbo);

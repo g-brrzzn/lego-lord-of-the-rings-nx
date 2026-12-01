@@ -23,7 +23,9 @@
 //   speed max | normal | FPS         the frame limiter: off, back to its target, or FPS; with LSWTCS_FIXEDDT=1 the game
 //                                    simulates the same frames faster than real time (tests only; back to normal at the end)
 //   mark | capture | capturefull     the tester's mark ([MARK]), a light or full capture, as the pad combos do
-//   log TEXT                         a [SCRIPT] line in stdout.log
+//   abtoggle                         LOTR (gameplay 8): the A/B toggle combo (L + R + left stick): the next LSWTCS_ABTOGGLE state,
+//                                    held until the next abtoggle or press; for an A/B of one view without the tester's timing
+//   log TEXT                        a [SCRIPT] line in stdout.log
 //   done                             end: "[SCRIPT] done", the pad goes back to the player
 // BUTTONS: 360 names joined by '+': A B X Y START BACK LB RB LT RT LS RS UP DOWN LEFT RIGHT. They are the 360 pad's buttons,
 // so a script does not depend on the face-button layout (LSWTCS_PADLAYOUT).
@@ -55,6 +57,7 @@ struct LswScriptActions {
     int marks = 0;
     int capture = 0;           // 1 light, 2 full
     int fps_cap = -2;          // speed step: -2 no change, -1 back to the limiter's target, 0 uncapped, N fps
+    int ab_toggles = 0;        // abtoggle steps (the L + R + left stick combo)
 };
 
 class LswInputScript {
@@ -71,7 +74,7 @@ public:
     size_t steps() const { return steps_.size(); }
 
     enum class Op { Wait, WaitLevel, WaitPlay, WaitLight, WaitLoads, Press, Hold, Stick, Repeat, End, Mark, Capture, CaptureFull, Log, Done,
-                    FrameSet, WaitFrame, Pad, Speed, WaitDraws };
+                    FrameSet, WaitFrame, Pad, Speed, WaitDraws, AbToggle };
     struct Step {
         Op op;
         int line = 0;

@@ -1,0 +1,13 @@
+# LOTR grey band probe (30 November 2026, emulator): the level's first still view, one full capture, then done. With
+# LSWTCS_GLRESOLVECPU=1 (emulator: resolves through the CPU, so the post chain is right there) and LSWTCS_GLDUMPAT=<draws> it
+# shows which draw of the scene pass paints the band.
+log start
+waitframe 400 300
+log to the level: Start, A, Y in turn until the frames draw 3000+ for 8 s
+waitdraws 3000 8000 600 START A Y
+log in the level (draws 3000+ for 8 s)
+waitdraws 3000 3000 30
+log capture
+capturefull
+wait 8000
+done
