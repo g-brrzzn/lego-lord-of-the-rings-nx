@@ -14,7 +14,9 @@ ROOT=$(cygpath -u "$(cd "$(dirname "$0")/.." && pwd)")   # /c/... form, as in CM
 . "$ROOT/private/paths.env"
 TARGET=${1:-lotr_nro}
 [ $# -gt 0 ] && shift
-BUILD="$ROOT/build/switch"
+# LSW_BUILD_DIR (relative to the repository): another build folder, e.g. build/switch-pgo for the PGO builds (generate and use must
+# share one folder: the .gcda names hold the object paths). Extra -D options only apply when that folder is configured the first time.
+BUILD="$ROOT/${LSW_BUILD_DIR:-build/switch}"
 if [ ! -f "$BUILD/CMakeCache.txt" ]; then
   "$DEVKITPRO/portlibs/switch/bin/aarch64-none-elf-cmake" -G "Unix Makefiles" -S "$ROOT/source/switch" -B "$BUILD" \
     -DCMAKE_BUILD_TYPE=Release -DLSW_DEPS_ROOT="$TCS_ROOT/source" -DLSW_DEKO_BACKEND=OFF \

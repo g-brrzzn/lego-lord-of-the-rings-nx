@@ -90,6 +90,20 @@ static void lotr_kick_walk(PPCContext& ctx) {
     if (g_rb_rptr_dwords % (g_rb_size >> 2) == PPC_LOAD_U32(0x7FC80714u) % (g_rb_size >> 2)) return;
     static std::atomic<uint64_t> n{0};
     if (++n == 1 || (n % 20000) == 0) { printf("[LOTRKICK] kick walk #%llu (sid %d)\n", (unsigned long long)n.load(), g_sched_id); fflush(stdout); }
+    // 30 Nov 2026 (console gameplay 6, hwprof): this walk ran on the kicking guest thread while it held the turn, ~37 ms of a ~150 ms
+    // frame between the D3D thread (sched 1) and the render worker (sched 7), mostly page hashes and draw records. TCS's states I + k
+    // (in LOTR's default state) hand the ring to a walker thread at each kick, which leaves the turn for each large IB, but they hook
+    // TCS's kick (sub_822AE048), so in LOTR they never ran ([ASYNCWALK] "handed to the walker 0"). With I + k the LOTR kick now hands
+    // the ring over the same way; the waits (fence, phase, ring, query) join that walker before they walk what is left
+    // (pm4_walk_site -> async_walk_join).
+    // Emulator run 232 (in-run A/B, build 185): it works (9,383 hand-offs, 8.8 s of IB work off the turn), but the game waits for the walk
+    // anyway at its phase wait (9.3 s) and ring wait (5.8 s); the main thread went from 18 to 26-29 ms per replay, and frames/s fell
+    // (1900+ draws 11.8 against 12.5, 1300+ 16.8 against 20.4), as TCS's W did. Off by default: LSWTCS_LOTR_ASYNCKICK=1 on.
+    static const bool async_kick = [] { const char* e = getenv("LSWTCS_LOTR_ASYNCKICK"); return e && e[0] == '1'; }();
+    if (async_kick && g_async_walk_on.load(std::memory_order_relaxed) && g_kick_walk_on.load(std::memory_order_relaxed) && g_fence_dev) {
+        async_walk_kick();
+        return;
+    }
     pm4_walk_site(&ctx, 1);
 }
 PPC_FUNC(sub_82D0E5D8) {
@@ -818,7 +832,9 @@ static std::mutex g_xmem_mx;
 static std::unordered_map<uint32_t, LotrXmemRec> g_xmem_live;
 static std::map<uint32_t, std::pair<uint64_t, uint64_t>> g_xmem_bykey;   // key = id << 24 ^ caller: live blocks, live bytes
 static uint64_t g_xmem_allocs = 0, g_xmem_frees = 0, g_xmem_unknown_frees = 0;
-static bool xmem_census_on() { static const bool on = [] { const char* e = getenv("LSWTCS_XMEMCENSUS"); return !(e && e[0] == '0'); }(); return on; }
+// Off by default since build 186: the question it answered is closed (gameplay 6: no [GAMEOOM] in 687 s), and every XMemAlloc / XMemFree
+// took a mutex and a map update on the guest turn. LSWTCS_XMEMCENSUS=1 on. [GAMEOOM] still reports a full heap.
+static bool xmem_census_on() { static const bool on = [] { const char* e = getenv("LSWTCS_XMEMCENSUS"); return e && e[0] == '1'; }(); return on; }
 static void xmem_census_report() {
     static auto last = std::chrono::steady_clock::now();
     const auto now = std::chrono::steady_clock::now();

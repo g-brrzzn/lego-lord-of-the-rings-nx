@@ -63,6 +63,9 @@ extern "C" void lsw_sched_ab_set(int audioprio, int walkoff);   // kernel_stubs.
 extern "C" void lsw_shm_frame_hash_set(int on);                 // kernel_stubs.cpp: H
 extern "C" void lsw_prep_memo_set(int on);                      // gl_bridge.cc: P
 extern "C" void lsw_xma_async_set(int on);                      // lsw_xma.cc: X
+#ifdef LSW_GAME_LOTR
+extern "C" void lsw_fncount_ab_set(int on);                     // lotr_fn_counts.inc (generated): l
+#endif
 extern "C" void lsw_lz2k_off_turn_set(int on);                  // native_lz2k.cpp: X
 extern "C" void lsw_tile_relaxed_set(int on);                  // kernel_stubs.cpp: T
 extern "C" void lsw_native_mix_set(int on);                    // native_mixer.cpp: N
@@ -3756,6 +3759,9 @@ void ab_cycle_tick() {
     g_early_force_ab = false;   // z is out after run 55: the tester saw transparency broken nearly everywhere (alpha references are about 0.5)
     g_epi_ab = has('e');   // e: pixel shader epilogues specialised for the draw (epilogue_ps); exact
     g_clamp7e3_ab = has('a');   // a (console gameplay 6): with e, 7e3 colour targets clamped and their alpha rounded to 2 bits as on the 360
+#ifdef LSW_GAME_LOTR
+    lsw_fncount_ab_set(has('l'));   // l: LOTR's per-call function counters on ([FNCOUNT]/[LASTFN]; off by default since build 186)
+#endif
     g_epi_ext = has('g');   // g: with e, also depth-writing shaders and an exponent bias of 1 (g_epi_ext)
     g_prepass_ab = has('p');   // p: depth pre-pass (prepass_ps); out after run 59 (-5.6 %), kept for the bench
     g_epi_derived = has('d');   // d: with e, fetch exponent scales of 1 and LOD biases of 0 as constants (epi_derived_bits)

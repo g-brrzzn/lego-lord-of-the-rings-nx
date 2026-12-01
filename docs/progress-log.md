@@ -858,3 +858,50 @@ Every run and decision, in order. Append; never shorten (the full history is par
   - The emulator cannot judge the picture; the console A/B decides.
 - Runs 226-229 archived under `private/runs/run226` ... `run229` with their ELF (builds 181-184), NTFS LZX.
 - **Console test "gameplay 7" staged** (build 184, handheld, same script; no cycle). `LSWTCS_ABTOGGLE=MPSHBIkwregdqna`: the tester captures a view with the grey band, toggles state `a` (hold L + R, click the left stick), waits ~10 s, captures again, and toggles back. At least 8 minutes of free play (the sound must last). `LSWTCS_GLDUMPPS=auto`; `GLDUMPAT` off. Package: NRO `24991004`, env `652857b7`, ELF `private/console/keep/lotr-build184-m0.elf`.
+
+## Runs 230-233 (30 November 2026, emulator, builds 184-186): performance candidates before gameplay 7
+Gabriel asked to try performance before the console test. He accepts the emulator's relative performance as a screen, as an in-run A/B (states alternating every 15 s in one run); the console confirms.
+- **What LOTR already has of TCS's measured gains:** the fast address fold (`LSW_ADDR_FOLD_FAST` in `output_nv`), guest memory without volatile with `-fno-strict-aliasing`, game code at `-O3`, saved shader caches, resolve hand-over, the measured A/B state. **Missing: PGO** (TCS: main thread about 11 % faster). The PGO build and streaming code are here (`LSW_PGO`, `lsw_pgo.cpp`); `tools/pgo_merge.py` copied from TCS; `tools/build_switch.sh` takes `LSW_BUILD_DIR` (PGO in `build/switch-pgo`). A first instrumented build was stopped at 2 %: PGO goes last, after the code it trains on stops changing.
+- **Run 230 (build 184, A/B `W`, the walk off the turn for large IBs):** frames stopped at 15 s, right after `W` came on (replay 477). `[WALKOFF]`: a walk never ended, its walker off the turn, and the tile backlog showed a garbage value (`W` leans on TCS's tile worker). The run was cut. `W` rejected for LOTR.
+- **TCS state `E`** (aged pages hashed one frame in 4) not tried: it caused shimmer in TCS for a gain within noise.
+- **Run 231 (build 184, A/B `X`, XMA decode and LZ2K off the turn):**
+  - XAudio's thread (sched 10) CPU per replay: 7.5 ms without, 4.5-4.9 ms with (-35 to -40 %).
+  - 1300+ draws: 25.9 against 23.6 frames/s (small sample). Sound to the end.
+  - Candidate for the console.
+- **Console gameplay 6's profile, again:** the render worker (sched 7) also spends ~35 % of its turn recording and hashing (XXH3 7.9 %, `gpu_shm_track` 7.2 %, `gpu_record_draw_impl` 6.3 %): LOTR's kick walk (`lotr_kick_walk`) runs on the kicking thread. With the D3D thread, ~37 ms of a ~150 ms frame. `[ASYNCWALK]` "handed to the walker 0": TCS's `I` + `k` hook TCS's kick, so they never ran here.
+- **Build 185:** with `I` + `k`, LOTR's kick hands the ring to TCS's async walker (`LSWTCS_LOTR_ASYNCKICK`). The device "put" offset is LOTR's (dev+11036, `kDevPutOff`) in the walker's bookkeeping.
+- **Run 232 (build 185, A/B without / with `I` + `k`):** the hand-off works (9,383 hand-offs, 9.25 s of IB work on the walker, 8.8 s of it off the turn), but **slower**.
+  - The game waits for the walk anyway: phase waits 9.3 s, ring waits 5.8 s.
+  - The main thread went from 18 to 26-29 ms per replay; the D3D thread from 15.3 to 3.8; the render worker from 19.2 to 12.9.
+  - Frames/s: 1900+ draws 11.8 against 12.5, 1300+ 16.8 against 20.4. As TCS's `W`.
+  - Off by default (`LSWTCS_LOTR_ASYNCKICK=1` on).
+- **Build 186, our own overhead off by default:**
+  - The generated call counters on 9,057 game functions (82480000-82640000 and the XMA library): each call paid an atomic add and three stores (an LL/SC loop on the A57) in the turn. Now behind a late-read switch (`LSWTCS_FNCOUNT=1` or A/B state `l`).
+  - The old dump thread read the environment in a static initializer (before `env.txt`), so `LSWTCS_FNCOUNT=0` never worked on the console.
+  - `[IMPCOUNT]` (1.1 % of gameplay 6's main-thread turn) is off by default (`LSWTCS_IMPCOUNT=1`).
+  - `[XMEMCENSUS]` is off by default (`LSWTCS_XMEMCENSUS=1`).
+- **Run 233 (build 186, 480 s, in-run A/B every 15 s: default / default + `X` / default + `l`):**
+
+  | State | fps 1900+ | fps 1300+ | XAudio (ms per replay) |
+  |---|---|---|---|
+  | `l` (counters on) | 13.0 (82 s) | 21.6 | 7.4 |
+  | default (counters off) | 12.1 (59 s) | 20.3 | 7.5 |
+  | `X` | 13.8 (68 s) | 21.3 | 4.4-4.5 |
+
+  - `X` is best in the heaviest band and cuts XAudio's turn by ~40 % in every window. Suggestive (emulator, one run).
+  - The counters show no difference on the PC, where an atomic add is cheap; the A57 decides.
+  - Sound to the end (56,011 buffers), no crash.
+- **Run 234 (build 186, `LSWTCS_GPUPROFLOG=1`, `[GPUPAGES]`), 62 level windows:** per frame:
+  - 3,483 page hashes (4 KB each), 1,286 of them re-hashes in the same frame;
+  - 209 epochs (a new one at every walk; LOTR walks at every kick); 15,491 skipped by `H`;
+  - changed mid-frame < 1 page; sampled misses 0.
+  - `H`'s 1-in-16 check sample alone was ~1,000 hashes per frame.
+- **Build 187:** `H`'s check sample is 1 in 128 (`LSWTCS_SHMSAMPLE=16` sets it back); the rule is unchanged.
+- **Run 235 (build 187, same):** re-hashes 1,286 -> 418 per frame (-67 %), page hashes 3,483 -> 3,185 (the first hash of each page per frame is the rest, ~2,800); sampled misses 0. About 3.5 MB less hashing per frame. The rest would need write tracking on guest stores (not tried).
+- Runs 230-235 archived under `private/runs/run230` ... `run235` with their ELF (builds 184-187).
+- **Console test "gameplay 7" re-staged with build 187** (handheld):
+  - The sound over 8+ minutes.
+  - The grey band, with the state-`a` toggle and the composite dumps.
+  - In-session A/B every 15 s: `MPSHBIkwregdqn` / `+X` / `+l`.
+  - Package: NRO `4d9d9f67`, env `28a4901b`, ELF `private/console/keep/lotr-build187-m0.elf`.
+- **PGO:** the instrumented build of 187 (`build/switch-pgo`, `-DLSW_PGO=generate`, NACP `0.0.1-pgo`) is building. Its training package (`private/console/sd-pgo`, `stage-pgo.json`, `profiles/lotr-console-pgo.env`: the scripted route then 8+ minutes of play, no captures or A/B) goes to the console after gameplay 7.

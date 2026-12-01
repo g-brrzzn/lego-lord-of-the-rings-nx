@@ -481,6 +481,12 @@ static void async_walk_join(int site, PPCContext* isr_ctx = nullptr);
 // The D3D device seen at fence waits, and its put (next segment fence) when the last walk with work ended: a fence below it had its
 // segment in the ring then, so that walk already read it.
 static uint32_t g_fence_dev = 0, g_put_at_walk = 0;
+// The D3D device's "put" (the next segment's fence): TCS dev+10908; LOTR's later D3D keeps it at dev+11036 (sub_82D0E980's BlockOnFence).
+#ifdef LSW_GAME_LOTR
+static constexpr uint32_t kDevPutOff = 11036;
+#else
+static constexpr uint32_t kDevPutOff = 10908;
+#endif
 // State I: put when the last finished walk started (main thread or walker): every fence below it has its segment fully read. Run 44 used
 // the put of the last hand-off instead, which counts a segment the walker is still reading, so the game's second fence wait of a frame
 // waited for the walker.
@@ -6114,7 +6120,13 @@ static void gpu_shm_track(LswGpuFrame& f, uint32_t a, uint32_t sz) {
         // A/B state E: a page unchanged for 30 checks is hashed on one frame in 4. Page hashes were 7.6 % of the main thread's turn in run 33's heavy
         // frames. A page that does change then reaches the GPU up to 3 frames late; the hash that finds it counts in [ABSTAT] (agedlate).
         const bool aged = g_shm_age_on.load(std::memory_order_relaxed) && pg.valid && pg.stable >= kShmAgedChecks;
-        if (pg.epoch != g_shm_epoch && settled && (++g_shm_hash_tick & 15u) != 0) {
+        // 30 Nov 2026 (LOTR emulator run 234, [GPUPAGES] in the level): 4,000-6,000 page hashes per frame, 1,000-2,300 of them re-hashes in
+        // the same frame, while fewer than 1 page per frame changed mid-frame; H skipped 15,000-26,000, so its 1-in-16 check sample alone
+        // was ~1,000-1,700 hashes per frame, and it never found a miss (every LOTR run). The sample is now 1 in 128; the rule is unchanged.
+        // LSWTCS_SHMSAMPLE=16 (any power of two) sets it back.
+        static const uint32_t sample_mask = [] { const char* e = getenv("LSWTCS_SHMSAMPLE"); uint32_t v = e ? uint32_t(atoi(e)) : 128u;
+                                                 return (v && !(v & (v - 1))) ? v - 1 : 127u; }();
+        if (pg.epoch != g_shm_epoch && settled && (++g_shm_hash_tick & sample_mask) != 0) {
             pg.epoch = g_shm_epoch;
             ++g_gpuprof[GP_N_HASH_SKIP];
         } else if (pg.epoch != g_shm_epoch && aged && pg.frame != g_shm_frame && ((g_shm_frame + p) & 3u) != 0) {
@@ -8438,7 +8450,7 @@ PPC_FUNC(sub_822AE048) {
         if (!g_kick_wptr_set) { g_kick_wptr = w; g_kick_wptr_set = true; }
         g_kick_written += (w + rbd - g_kick_wptr) % rbd;
         g_kick_wptr = w;
-        g_kick_marks[g_kick_mark_n++ & 63] = {PPC_LOAD_U32(g_fence_dev + 10908), g_kick_written, gp_now()};
+        g_kick_marks[g_kick_mark_n++ & 63] = {PPC_LOAD_U32(g_fence_dev + kDevPutOff), g_kick_written, gp_now()};
     }
     async_walk_kick();
     ++g_kicks;
@@ -8476,7 +8488,7 @@ static void walk_site_note(int site, uint64_t t0, uint32_t rptr0) {
     }
     if (!d) { ++w.empty; return; }
     if (site == WALK_FENCE) g_fence_walk_end = t1;
-    if (g_fence_dev) { uint8_t* base = g_base; g_put_at_walk = PPC_LOAD_U32(g_fence_dev + 10908); g_put_done = g_put_at_walk; }
+    if (g_fence_dev) { uint8_t* base = g_base; g_put_at_walk = PPC_LOAD_U32(g_fence_dev + kDevPutOff); g_put_done = g_put_at_walk; }
     if (g_kick_first) { g_kick_wait_ns += t0 > g_kick_first ? t0 - g_kick_first : 0; ++g_kick_waits; g_kick_first = 0; }
     if (g_walk_last_end) { const uint64_t gap = t0 - g_walk_last_end; g_walk_gap_ns += gap; if (gap > g_walk_gap_max) g_walk_gap_max = gap; }
     g_walk_last_end = t1;
@@ -8714,7 +8726,7 @@ static void async_walk_kick() {
         std::thread(async_walker_body, g_aw_sid).detach();
     }
     uint8_t* base = g_base;
-    g_aw_target = PPC_LOAD_U32(g_fence_dev + 10908);   // as walk_site_note reads it: every segment below is in the ring
+    g_aw_target = PPC_LOAD_U32(g_fence_dev + kDevPutOff);   // as walk_site_note reads it: every segment below is in the ring
     { uint64_t z = 0; g_aw_handoff_t.compare_exchange_strong(z, gp_now()); }
     {
         std::lock_guard<std::mutex> lk(g_aw_mtx);
@@ -11258,8 +11270,9 @@ void imp_dump_thread() {
 }
 extern "C" void lotr_imp_count(const char* name, PPCContext& ctx) {
     if (g_lotr_impcount_on < 0) {
+        // 30 Nov 2026 (console gameplay 6: lotr_imp_count was 1.1 % of the main thread's turn): off by default; LSWTCS_IMPCOUNT=1 on.
         const char* e = getenv("LSWTCS_IMPCOUNT");
-        const int on = (e && e[0] == '0') ? 0 : 1;
+        const int on = (e && e[0] == '1') ? 1 : 0;
         if (on) std::thread(imp_dump_thread).detach();
         g_lotr_impcount_on = on;
         if (!on) return;
