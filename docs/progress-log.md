@@ -1310,3 +1310,12 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   A guest thread spins on the turn for something a free worker should do, or the reverse; not located. **j is left out of the
   console tests until that is understood** (the code stays; nothing turns it on).
 - Runs archived under `private/runs/run271-build198` ... `run274-build199` (LZX, ELF hardlinks).
+- **Run 275 (training build pgo3 = build 199's code instrumented, `build/switch-pgo3`, `LSW_PGO_DIR=private/pq`, `quick_test
+  level`):** level at 199 s, no crash, `[PGO]` snapshot written (68 objects, 4.1 MB). **Run 276 (build 199, `play`, bm and bmyz
+  every 10 s):** level at 290 s, no crash, no `[SCHEDWATCH]`: the stall of run 274 came with j, not with the FREE
+  `NtWaitForSingleObjectEx`.
+- **Gameplay 10 staged (one session, handheld): PGO training of the new code** (`switch/lotr/lotr.nro` = pgo3, NACP `0.0.1-pgo3`,
+  `keep/lotr-build199-pgo3.elf`, NRO `a85bf0f4`, 75,139,269 bytes), `profiles/lotr-console-pgo.env` (`env.txt` `33ee8359`):
+  gameplay 9's route (lotr_gameplay2.txt), A/B bm against bmyz every 15 s (indicative: instrumented), `[HITCH]` on, hwprof off.
+  Then: `tools/pgo_merge.py <streams> --profile-dir private/pq` and a use build of the new code. `LEIA-ME.md` rewritten
+  (gameplay 9's kept as `keep/LEIA-ME-gameplay9.md`).
