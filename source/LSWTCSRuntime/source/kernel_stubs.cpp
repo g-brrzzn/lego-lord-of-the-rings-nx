@@ -6276,7 +6276,8 @@ extern "C" { __attribute__((visibility("hidden"))) uint8_t lsw_page_clean[1u << 
 static std::atomic<bool> g_shm_dirty_on{false};
 static bool g_shm_dirty_broken = false;
 static uint32_t g_shm_dirty_tick = 0;
-static std::atomic<uint64_t> g_shm_dirty_skips{0}, g_shm_dirty_misses{0};
+static uint64_t g_shm_dirty_skips = 0;   // one walker at a time
+static std::atomic<uint64_t> g_shm_dirty_misses{0};
 static constexpr uint32_t kShmCleanFirst = 0x80000000u >> kShmPageShift;
 static bool shm_dirty_verify() { static const bool on = [] { const char* e = getenv("LSWTCS_DIRTYVERIFY"); return e && e[0] == '1'; }(); return on; }
 extern "C" void lsw_shm_dirty_set(int on) { g_shm_dirty_on.store(on != 0 && !g_shm_dirty_broken, std::memory_order_relaxed); }
@@ -6284,7 +6285,8 @@ static void gpu_shm_invalidate(uint32_t phys) {   // a CP write landed here: reh
     if (!g_shm_pages.empty() && phys < 0x20000000u) g_shm_pages[phys >> kShmPageShift].epoch = 0;
     if (phys < 0x20000000u) lsw_page_clean[kShmCleanFirst + (phys >> kShmPageShift)] = 0;
 }
-static void gpu_shm_reset() { for (GpuShmPage& p : g_shm_pages) p.valid = 0; }
+// State b's fast path takes a clean byte as "valid and unchanged": a reset clears the bytes of the physical range with the pages.
+static void gpu_shm_reset() { for (GpuShmPage& p : g_shm_pages) p.valid = 0; memset(lsw_page_clean + kShmCleanFirst, 0, kShmPages); }
 // LSWTCS_SHMLATE=1 (opt-in): a vertex page that changes mid-frame reaches every draw of the frame. The walk
 // reads guest memory when it records a draw, the 360's GPU reads it later: the game rewrites dynamic vertex pages after
 // the IB that uses them was walked (0.5-1.8 pages per frame at Kashyyyk, [GPUPROF] "changed mid-frame"), so the draws
@@ -6306,6 +6308,18 @@ static void gpu_shm_track(LswGpuFrame& f, uint32_t a, uint32_t sz) {
     const uint8_t* phys = g_base + 0x80000000ull;
     uint32_t p0 = a >> kShmPageShift, p1 = (a + sz - 1) >> kShmPageShift, run = UINT32_MAX;
     const bool late = shm_late_on();
+    // State b, fast path (1 December 2026): a range whose pages are all clean needs no hash and no upload. Emulator run 254, heavy
+    // frames (3,566 draws): this page loop was 25 ms of a 45 ms walk while only 226 KB a frame were uploaded; draws share large
+    // vertex ranges and every walk is a new epoch, so the same clean pages were visited again and again, one by one. A clean byte
+    // is set only right after a hash (the page then valid) and a reset clears them, so all-clean means valid and unchanged.
+    // One call in 64 (LSWTCS_DIRTYSAMPLE) still goes through the page loop, where the sampled check lives. LSWTCS_SHMFAST=0: off.
+    static const bool fast_on = [] { const char* e = getenv("LSWTCS_SHMFAST"); return !(e && e[0] == '0'); }();
+    if (dmode && fast_on && !always && !late && p1 >= p0 && !memchr(lsw_page_clean + kShmCleanFirst + p0, 0, p1 - p0 + 1) &&
+        (++g_shm_dirty_tick & dirty_mask) != 0) {
+        g_gpuprof[GP_N_HASH_SKIP] += p1 - p0 + 1;
+        g_shm_dirty_skips += p1 - p0 + 1;
+        return;
+    }
     if (late && g_shm_copies_frame != g_shm_frame) { g_shm_copies.clear(); g_shm_copies_frame = g_shm_frame; }
     auto flush = [&](uint32_t pend) {
         uint32_t start = run << kShmPageShift, bytes = (pend - run) << kShmPageShift;
@@ -6348,7 +6362,7 @@ static void gpu_shm_track(LswGpuFrame& f, uint32_t a, uint32_t sz) {
             else {
                 pg.epoch = g_shm_epoch;
                 ++g_gpuprof[GP_N_HASH_SKIP];
-                g_shm_dirty_skips.fetch_add(1, std::memory_order_relaxed);
+                ++g_shm_dirty_skips;
                 if (run != UINT32_MAX) flush(p);
                 continue;
             }
@@ -9778,6 +9792,12 @@ PPC_FUNC(__imp__VdSwap) {
                                  gp[GP_N_PAGEHASH] / 60.0, gp[GP_N_REHASH] / 60.0, gp[GP_N_MIDCHANGE] / 60.0, gp[GP_N_EPOCH] / 60.0, gp[GP_N_EPOCH_ISR] / 60.0,
                                  ms(gp[GP_WALK]), ms(gp[GP_RECORD]), gp[GP_N_HASH_SKIP] / 60.0, (unsigned long long)gp[GP_N_HASH_MISS], ms(gp[GP_WALK_REPEAT]),
                                  (unsigned long long)g_walk_waits.load(), (unsigned long long)g_walk_rewaits.load());
+              // 1 December 2026: the walk held the turn 77 % of the time once the main and XAudio threads ran beside it (run 251):
+              // the per-frame breakdown of it too, on stdout.
+              if (to_log) printf("[GPUWALK] per frame: walk without recording %.2f ms, recording %.2f ms (prepare %.2f, vertex hash+copy %.2f), "
+                                 "guest ISR inside walks %.2f ms, guest wait for the render thread %.2f ms, draws %.0f, vertex KB %.0f%c",
+                                 ms(gp[GP_WALK] - gp[GP_RECORD]), ms(gp[GP_RECORD]), ms(gp[GP_PREPARE]), ms(gp[GP_VCOPY]), ms(gp[GP_IRQ]),
+                                 ms(gp[GP_RTWAIT]), gp[GP_DRAWS] / 60.0, gp[GP_VBYTES] / 1024.0 / 60.0, 10);
               if (to_log) { tskip_report(); fflush(stdout); } }
             dbg_ram("[GPUPROF] guest ISR inside walk=%.2fms | replay: arena->upload=%.2f diag=%.2f prepass=%.2f pso=%.2f bind=%.2f (texsrc=%.2f srv=%.2f smp=%.2f) rt=%.2f draw=%.2f\n",
                     ms(gp[GP_IRQ]), ms(gp[GP_RP_ARENA]), ms(gp[GP_RP_DIAG]), ms(gp[GP_RP_PREPASS]), ms(gp[GP_RP_PSO]), ms(gp[GP_RP_BIND]),

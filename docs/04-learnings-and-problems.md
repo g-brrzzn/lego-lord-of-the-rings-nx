@@ -72,6 +72,8 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
    only written pages. Emulator runs 243-244: 0 misses with every clean page verified; guest CPU per replay -6.8 % (88.3 -> 82.3
    ms), pages hashed per frame -88 %. Console A/B next; then `b` replaces `H` in the default state if it measures better.
    Lesson: the walk's cost was mostly re-reading memory that had not changed; ask "who wrote it?" before "did it change?".
+   Build 193: with the marks, a vertex range whose pages are all clean returns at once (`memchr`); heavy frames' walk 42 -> 17 ms
+   (run 256). Second lesson: after removing the hashes, the loop that skipped them was the cost; measure again after each cut.
 0e. **Guest threads in parallel, stage 1 (build 190, state `m`, emulator only so far):** the XAudio thread runs beside the turn on
    core 2. Run 248: +16 % replays per 10 s window, no crash. Before moving a thread, take its kernel-call census
    (`LSWTCS_IMPCOUNT=1`, per scheduler id): XAudio needed 4 stub kinds made safe; anything rarer borrows the turn (0.9 a second).

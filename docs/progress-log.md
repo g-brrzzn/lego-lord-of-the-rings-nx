@@ -1112,3 +1112,26 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   (`keep/lotr-build191-p2.elf`), `lotr-ref.nro` = no PGO, NACP `0.0.1-r191` (`keep/lotr-build191-r191.elf`, byte-identical to the
   ELF runs 250-252 tested); A/B default / `b` / `bm` / `bmy`, 15 s each; `LEIA-ME.md` in Portuguese with the risk of ordering
   faults the emulator cannot show. Gabriel cannot test now; it waits on the card.
+
+## The walk once the turn is mostly walks (1 December 2026, builds 192-193): state `b`'s all-clean fast path
+
+- **Gabriel: go on with stage 3 (the GPU threads).** First the numbers: in run 251 (`bmy`) the PM4 walk held the turn 7.7 s of
+  every 10 s (ring walks 23,000 a window, guest code between walks 2.3 s). Freeing the GPU worker threads could gain at most that
+  2.3 s; the walk itself was the larger lever.
+- **Build 192:** `[GPUWALK]` (with `LSWTCS_GPUPROFLOG=1`): the walk's per-frame breakdown on stdout (walk without recording,
+  recording, prepare, vertex hash+copy, guest ISR inside walks).
+- **Run 254 (`perf`, `bmy`, 60 s):** the still view was a light scene this time (411 draws, 60 swaps a second); walk 2.3 ms a frame.
+- **Run 255 (`play`, `bmy`, `LSWTCS_PREPPROF=1`):** heavy frames (16 windows of 1,500+ draws, 3,444 on average): **walk 42.0 ms a
+  frame: recording 35.9 (vertex hash+copy 23.0, prepare 5.0), 12.2 us a draw, 6.7 of them in `gpu_shm_track`** while 226 KB a
+  frame were uploaded. `[RECPROF]`: constants 0.83 us, indices + record 0.41 us a draw. Draws share large vertex ranges, every
+  walk is a new epoch, and the page loop visited the same clean pages again and again (and paid an atomic add per page).
+- **Build 193:** with `b`, a range whose clean bytes are all 1 (`memchr` for a 0) returns at once; a clean byte is set only right
+  after a hash and `gpu_shm_reset` now clears them, so all clean means valid and unchanged. One call in 64 still goes through the
+  page loop (where the sampled check is). The skip counter is no longer atomic. `LSWTCS_SHMFAST=0`: off.
+- **Run 256 (build 193, same as 255):** **walk 17.2 ms a frame (-59 %), `gpu_shm_track` 0.62 us a draw (-91 %)**, 20 heavy windows
+  (3,312 draws); no `[DIRTYMISS]`, sound clean (0 blocks turned down). Replays per 10 s window while playing 64-146 (run 255:
+  58-131). Per replay now: main (free) 23 ms, render worker (sched 7) 17, walk thread (sched 1) 9, XAudio (free) 8; host render 12,
+  Mesa 10. The main thread and the turn are about even, so freeing sched 7 would gain ~10 % at most: stage 3 waits; guest-code
+  speed (PGO, then codegen) is next.
+- Runs 254-256 archived under `private/runs/run254-build192`, `run255-build192`, `run256-build193` (LZX); ELF
+  `private/console/keep/lotr-build193.elf`.
