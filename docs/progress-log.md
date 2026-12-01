@@ -1018,3 +1018,17 @@ Gabriel asked to try performance before the console test. He accepts the emulato
 - `tools/quick_test.py`: `perf` leaves out the first window after the level (it still spans the load: 178 ms in run 244); every
   kind prints `[DIRTYMISS]` lines and, with `LSWTCS_GPUPROFLOG=1`, the last `[GPUPAGES]` lines.
 - Runs 243-244 archived under `private/runs/run243-build189`, `run244-build189` (NTFS LZX); no crash, the ELF is in `keep/`.
+
+## Build 189 PGO p2 and the gameplay 8 / 8b staging (1 December 2026)
+
+- **PGO p2 build** (`build/switch-pgo`, profile `private/pp` from both training streams, NACP `0.0.1-p2`): exit 0, NRO 66.1 MB;
+  the profile is in use (`.text.hot` sections in the game units). The write marks add no branch, so the generated code keeps its
+  counts; `gpu_shm_track` changed its control flow and loses its own.
+- **Run 245 (`quick_test level`, PGO p2, state `MPSHBIkwregdqnb`):** level at 198 s, no crash, no `[DIRTYMISS]`. Archived in
+  `private/runs/run245-build189p2` (LZX).
+- The normal build got its own NACP version `0.0.1-r189` (relink only; the ELF is byte-identical to the one runs 243-244 tested).
+- **Staged** (`private/console/stage-p2.json` label `p2`, `stage-ref.json` label `r189`; one card): `lotr.nro` = PGO p2,
+  `lotr-ref.nro` = no PGO, the same `env.txt` and `lotr_gameplay2.txt`. `profiles/lotr-console-gameplay.env`: A/B
+  `MPSHBIkwregdqn,MPSHBIkwregdqnb,MPSHBIkwregdqnX` every 15 s (`l` dropped), toggle `a` by the script. Kept ELFs
+  `keep/lotr-build189-p2.elf`, `keep/lotr-build189-r189.elf`; `LEIA-ME.md` in Portuguese (gameplay 7's moved to
+  `keep/LEIA-ME-gameplay7.md`). Questions: PGO p2 vs none (ns per guest call by state, same route), `b` and `X` in-session.
