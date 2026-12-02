@@ -233,7 +233,13 @@ bool g_refill_busy = false;                                        // a refill j
 PoolKey g_refill_key{};
 constexpr uint32_t kPeakMax = 16, kRefillMinFreeMb = 384;
 bool pool_wanted() {
-    static const bool on = [] { const char* e = getenv("LSWTCS_BOPOOL"); return !(e && e[0] == '0'); }();
+    // LOTR build 202 (1 December 2026): off by default, LSWTCS_BOPOOL=1 turns it on. With guest threads beside the turn during a
+    // load (states j and x), runs 282, 284 and 289 crashed in the render thread freeing a buffer's storage twice (nouveau_bo_del
+    // <- pushbuf_flush <- arena_fence, a big block whose header was already cleared), each soon after the pool's first keep;
+    // 3 of 4 runs with the pool (282, 284, 288, 289), 0 of 3 without (285-287). Console 7 (build 115) had the same signature. The race itself is
+    // not located; the pool reused ~30 % of texture storage in a level (runs 276-280), the render thread's saving TCS measured
+    // at ~0.6 s a session.
+    static const bool on = [] { const char* e = getenv("LSWTCS_BOPOOL"); return e && e[0] == '1'; }();
     return on && g_pool_state != 0 && !g_ledger.enabled.load(std::memory_order_relaxed);
 }
 bool pool_eligible(uint32_t flags, uint64_t size, const nouveau_bo_config* config) {

@@ -76,6 +76,7 @@ extern "C" void lsw_lz2k_off_turn_set(int on);                  // native_lz2k.c
 extern "C" void lsw_tile_relaxed_set(int on);                  // kernel_stubs.cpp: T
 extern "C" void lsw_native_mix_set(int on);                    // native_mixer.cpp: N
 extern "C" void lsw_audio_offturn_set(int on);                 // audio_offturn.cpp: U (the second audio mixer off the guest turn)
+extern "C" void lsw_inflate_offturn_set(int on);               // inflate_offturn.cpp: x (the loaders' decoder sub_8244AAE0 off the guest turn)
 extern "C" void lsw_spin_real_set(int on);                     // kernel_stubs.cpp: L (guest spinlocks really taken)
 extern "C" void lsw_walk_sites_report(const char* state);   // kernel_stubs.cpp
 extern "C" void lsw_thread_cpu_report(const char* state, unsigned long long replays);   // hw_profiler.cpp: [THREADCPU]
@@ -3937,6 +3938,7 @@ void ab_cycle_tick() {
     lsw_tile_relaxed_set(has('T'));
     lsw_native_mix_set(has('N'));
     lsw_audio_offturn_set(has('U'));
+    lsw_inflate_offturn_set(has('x'));
     lsw_spin_real_set(has('L'));
     g_rt_pool = has('J') ? 3 : has('Z') ? 1 : 0;   // Z, J: compressed render targets (gl_rt.inc)
     g_early_z = has('F');   // F: early depth tests where the alpha test cannot discard, or depth and stencil are not written (program_early)

@@ -122,6 +122,7 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
    - The emulator's resolve copies are also cropped at x=319 (problem 2).
 2. **Emulator resolve/sampling crop** (texture-side reads of render targets see 320 px, runs 105-120); the console does not show it. Emulator cannot judge final pictures until understood.
 3. **Rare `nouveau_bo_del` crash with a NULL device** (console 7, 11 s, not repeated in console 7b): a buffer released twice; suspect the texture-storage pool's last-reference path (`LSWTCS_BOPOOL=0` off).
+   **Build 202: the pool is off by default** (`LSWTCS_BOPOOL=1` on). With guest threads off the turn during a load (states j, x) the same double free (`nouveau_bo_del` <- `pushbuf_flush` <- `arena_fence`) came in 3 of 4 emulator runs with the pool and 0 of 3 without (runs 282-289). The race itself is not located.
 4. **Heap headroom:** 176 MB vs ~190-200 MB estimated; the console's `[LOTRHEAP]` minimum decides.
 5. **"Skip (Y)" (answered in the emulator, run 167):** Y at poll 541 skips the intro cutscene ("Load Successful" follows). Not yet checked on the console.
 6. **State word 0x83114BE4 stays 12** while the game runs on; 12 is also the value through the level in run 177, so it is a normal in-game state, not a stall (written by `sub_8274AEC0`).

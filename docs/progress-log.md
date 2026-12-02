@@ -1366,3 +1366,33 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   free threads first (a larger job). The decompression itself (`sub_8244AAE0`, sched 5) is the other route: run it off the turn
   as one native call with no kernel calls inside.
 - Runs archived under `private/runs/run280-build199` ... `run283-build200` (LZX, ELF hardlinks).
+
+## The loaders' decoder off the turn (state x), and the texture storage pool off by default (1 December 2026, builds 201-202)
+
+- **Gabriel: no console for now; keep improving.**
+- **Build 201:** `inflate_offturn.cpp` (new, modelled on `audio_offturn.cpp`): a strong `sub_8244AAE0` (the loaders' bit-stream
+  decoder: a leaf in the recompiled code, no guest or kernel calls, no quantum checks) that logs `[INFLATE]` (calls, ms per call
+  on the turn, 1/5/20 ms+ counts) and, with **A/B state x**, runs each call through `lswtcs_gil_offturn` (off the turn, core 2,
+  urgent rejoin). Default off.
+- **What the decoder costs (emulator, runs 284-289):** ~10,600 calls a session, **0.58-0.66 ms per call on the turn**, max 6-18 ms,
+  ~200 calls a second at the level load (~12 % of the turn while loading); off the turn 0.65-0.72 ms of work, **1.9-3.5 ms with
+  the handoffs**. So the level-entry stutter is the loaders' many short holds adding up, not one long call; x frees ~12 % of the
+  turn during a load and makes the loader's decode ~3 times slower. Whether that is a net gain needs the console (one load per
+  session: A/B windows do not fit it). Not in the console tests yet.
+- **Render-thread crash (the console 7 signature):** run 284 (x) crashed at 135 s, like run 282 (j):
+  `_rpmalloc_deallocate` <- `nouveau_bo_del` (`free(map_addr)`) <- `nouveau_bo_ref` <- `pushbuf_flush` <- `nvc0_flush` <-
+  `fence_sync` <- `arena_fence` <- `render_thread_main`; the fault is `span->heap` NULL: the storage is a big block whose
+  `LSWBIGAL` header was already cleared, i.e. **freed twice**. Each crash came soon after the pool's first kept buffer.
+  - Run 285 (`bocheck_once`: the BO ledger, which turns the pool off): level at 169 s, done, no violation.
+  - Runs 286-287 (`LSWTCS_BOPOOL=0`): level at 158 and 159 s, done.
+  - Runs 288-289 (pool on, control): 288 done (level 175 s); **289 crashed at 92 s, same stack**.
+  - With guest threads off the turn during a load: **3 crashes in 4 runs with the pool, 0 in 3 without**. Without j/x the pool
+    ran clean in runs 276-280 (in a level it reused ~30 % of texture storage: 270-388 of 1,048-1,196 new).
+- **Build 202: the texture storage pool is off by default** (`LSWTCS_BOPOOL=1` turns it on): a crash outweighs the render
+  thread's ~0.6 s a session TCS measured for it. The race itself (which second owner frees the storage) is not located.
+- Runs archived under `private/runs/run284-build201` ... `run289-build201` (LZX, ELF hardlinks).
+- **Run 290 (build 202, `play`, gameplay 10's states bm, bmW, bmyz, bmWyz every 10 s, WALKOFF_MIN 256 on core 1):** level at
+  166 s, done, pool unused. One `[SCHEDWATCH]` (2 s, turn 0 = main, 1 ready, nobody waiting) with the new holder line:
+  `lr 82406680 | chain 82B5162C 8277A644 82CFC1F0`. Archived as `private/runs/run290-build202`.
+- **Gameplay 10 restaged with build 202** (`switch/lotr/lotr.nro`, NACP `0.0.1-r202`, NRO `cfa7ed51`, 55,302,341 bytes; `env.txt`
+  unchanged `84f304b8`; `keep/lotr-build202-r202.elf`): the same A/B, with the pool off, so the session does not meet that crash.

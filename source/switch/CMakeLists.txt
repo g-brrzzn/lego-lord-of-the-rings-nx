@@ -331,7 +331,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${LSW_PLAYER_ENV
 set(RT "${LSW_ROOT}/LSWTCSRuntime/source")
 # LOTR: native_reverb.cpp left out (it includes native_reverb_gen.inc, generated from TCS's own game code).
 add_executable(lotr
-    "${RT}/main.cpp" "${RT}/kernel_stubs.cpp" "${RT}/lsw_xex_image.cpp" "${RT}/lsw_lzx.cpp" "${RT}/gpu_ringbuf.cpp" "${RT}/native_lz2k.cpp" "${RT}/native_mixer.cpp" "${RT}/audio_offturn.cpp" "${RT}/one_tile.cpp"
+    "${RT}/main.cpp" "${RT}/kernel_stubs.cpp" "${RT}/lsw_xex_image.cpp" "${RT}/lsw_lzx.cpp" "${RT}/gpu_ringbuf.cpp" "${RT}/native_lz2k.cpp" "${RT}/native_mixer.cpp" "${RT}/audio_offturn.cpp" "${RT}/inflate_offturn.cpp" "${RT}/one_tile.cpp"
     "${RT}/native_crt.cpp" "${RT}/lsw_net_host.cpp"
     source/platform_switch.cpp source/win32_switch.cpp source/lsw_input_script.cpp source/null_backends.cpp source/linux_shim.cpp
     source/log_async.cpp source/hw_monitor.cpp source/hw_profiler.cpp
