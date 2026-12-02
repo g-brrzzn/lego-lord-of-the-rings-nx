@@ -1,0 +1,49 @@
+# LOTR PGO training in the emulator (1 December 2026, build 204): lotr_gameplay2.txt's route without the captures and A/B toggles
+# (a capture runs the render thread's CPU resolves, not game code), then about 4 minutes of moves: walk in four directions, the
+# camera, jumps, attacks, walking while attacking, repeated so the level streams new parts in.
+log start
+waitframe 400 300
+log to the level: Start, A, Y in turn until the frames draw 3000+ for 8 s (level play; menus ~800, cutscenes vary)
+waitdraws 3000 8000 600 START A Y
+log in the level (draws 3000+ for 8 s)
+waitdraws 3000 3000 30
+repeat 4
+log train: stick forward 8 s
+stick L 0 1
+wait 8000
+stick L 0 0
+log train: jump x3
+repeat 3
+press A 300
+wait 1200
+end
+log train: stick right 6 s
+stick L 1 0
+wait 6000
+stick L 0 0
+log train: attack x6
+repeat 6
+press X 200
+wait 600
+end
+log train: stick back 6 s
+stick L 0 -1
+wait 6000
+stick L 0 0
+log train: camera right 3 s
+stick R 1 0
+wait 3000
+stick R 0 0
+log train: stick left 6 s
+stick L -1 0
+wait 6000
+stick L 0 0
+log train: walk forward while attacking 10 s
+stick L 0 1
+repeat 10
+press X 200
+wait 800
+end
+stick L 0 0
+end
+log train done

@@ -1396,3 +1396,25 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   `lr 82406680 | chain 82B5162C 8277A644 82CFC1F0`. Archived as `private/runs/run290-build202`.
 - **Gameplay 10 restaged with build 202** (`switch/lotr/lotr.nro`, NACP `0.0.1-r202`, NRO `cfa7ed51`, 55,302,341 bytes; `env.txt`
   unchanged `84f304b8`; `keep/lotr-build202-r202.elf`): the same A/B, with the pool off, so the session does not meet that crash.
+
+## State x: the cost of a handoff, and where the loader goes back to the turn (1 December 2026, builds 203-205)
+
+- **Gabriel: go on with whatever does not need him.**
+- **Build 203:** `lswtcs_gil_offturn_timed` (kernel_stubs.cpp): the handoff timed in two parts, the core move optional
+  (`LSWTCS_INFLATEMOVE`, default 0 = the thread keeps its mask, cores 0-2). Runs 291 (move 0) and 292 (move 1), x on all the
+  time: leaving 0.010 against 0.401 ms (the svc calls), back 0.541 against 0.632 ms (the urgent rejoin's wait), work 0.857
+  against 0.690 ms; with the handoffs 1.41 against 1.72 ms a call. **Default: no core move.**
+- **Build 204:** x frees `sub_8244B640` (the inflate call: its subtree sub_8244A818, sub_8244AF38, sub_8244AAE0, sub_8244B4A0,
+  sub_82C865A0, sub_82C858A0 has no indirect and no kernel calls) instead of each decoder call. Run 293: 10,557 inflate calls
+  for 10,596 decoder calls: **one decode per inflate call**, so the larger unit saves no handoffs (0.69 ms a call on the turn,
+  max 30 ms; off the turn 0.99 ms of work, back 0.66 ms).
+- **Build 205:** `lswtcs_gil_offturn_lazy` and `LSWTCS_INFLATELAZY=1` (default within x): leave the turn before the inflate call
+  and do not come back after it; the next kernel stub takes the turn back (`offturn_rejoin`, every stub). Run 294 (bm/bmx):
+  level at 160 s, done, no crash, no `[SCHEDWATCH]`; 5,892 calls left the turn, 5,891 returns, **all at
+  `RtlEnterCriticalSection`**: the loader takes a critical section right after each inflate call, so it is back on the turn
+  almost at once. One handoff per inflate call is the floor here.
+- **Reading:** x frees ~0.7 ms of turn per inflate call (~12 % of the turn during the level load) and costs the loader ~0.6 ms
+  more per call in the emulator. The level load is one event per session, which the 15 s A/B windows do not measure; no
+  in-level streaming was seen on the test route (0 calls a second after the load). **x stays off by default**, kept for a
+  session that measures the level entry itself.
+- Runs archived under `private/runs/run291-build203` ... `run294-build205` (LZX, ELF hardlinks).

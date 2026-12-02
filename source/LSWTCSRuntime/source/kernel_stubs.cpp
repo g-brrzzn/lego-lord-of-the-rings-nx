@@ -1764,6 +1764,41 @@ extern "C" bool lswtcs_gil_offturn(void (*fn)(void*), void* arg) {
     return true;
 }
 extern "C" uint64_t lsw_offturn_rejoins() { return g_offturn_rejoins.load(); }
+// LOTR build 203 (state x, inflate_offturn.cpp): as lswtcs_gil_offturn, with the core move optional (move 0: the thread keeps its
+// own mask, cores 0-2 for guest threads, and the kernel places it) and the handoff timed: out[0] leaving (turn handoff and the
+// core move), out[1] coming back (core move back and the urgent rejoin's wait for the turn).
+// LOTR build 205 (state x with LSWTCS_INFLATELAZY=1): leave the turn and do not come back after the freed call: the thread goes on
+// running its guest code off the turn and takes the turn back at its next kernel stub (offturn_rejoin, which every stub runs,
+// FREE ones too), as state U's audio work does when a stub interrupts it. Kernel objects stay serialised by the turn (state j
+// freed whole threads and failed in them, runs 274 and 283). Returns false when there was no turn to leave.
+extern "C" bool lswtcs_gil_offturn_lazy() {
+    const int id = g_sched_id;
+    if (!gil_on() || id < 0 || g_guest_off_turn || g_guest_free) return false;
+    sched_leave_turn(id);
+    g_offturn_rejoined = false;
+    g_guest_off_turn = true;
+    return true;
+}
+extern "C" bool lswtcs_gil_offturn_timed(void (*fn)(void*), void* arg, int move, uint64_t* out) {
+    const int id = g_sched_id;
+    out[0] = out[1] = 0;
+    if (!gil_on() || id < 0 || g_guest_off_turn || g_guest_free) { fn(arg); return false; }
+    const auto t0 = std::chrono::steady_clock::now();
+    sched_leave_turn(id);
+    if (move) lsw_offcore_begin();
+    g_offturn_rejoined = false;
+    g_guest_off_turn = true;
+    const auto t1 = std::chrono::steady_clock::now();
+    fn(arg);
+    const auto t2 = std::chrono::steady_clock::now();
+    out[0] = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count());
+    if (g_offturn_rejoined) { g_offturn_rejoined = false; return false; }   // offturn_rejoin ended the core move and rejoined
+    g_guest_off_turn = false;
+    if (move) lsw_offcore_end();
+    sched_rejoin_urgent(id);
+    out[1] = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t2).count());
+    return true;
+}
 static std::atomic<int> g_walkoff_state{-1};   // read when a walk begins, so a change applies from the next one (lsw_sched_ab_set)
 static bool walkoff_on() {
     int v = g_walkoff_state.load(std::memory_order_relaxed);
