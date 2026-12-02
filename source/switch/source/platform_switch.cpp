@@ -198,7 +198,9 @@ extern "C" void lsw_offcore_begin_mask(int ideal_core, unsigned target_mask, int
             sv.prio = R_SUCCEEDED(svcGetThreadPriority(&prio, CUR_THREAD_HANDLE)) ? prio : -1;
             sv.core = core; sv.mask = mask;
         }
-        if (g_offcore_depth == 1) offcore_mark(CUR_THREAD_HANDLE, true);
+        // Console gameplay 11: this was CUR_THREAD_HANDLE, the pseudo-handle 0xFFFF8000 that every thread shares, so the guard
+        // (lsw_offcore_active, given real handles) never saw a move under way and undid W's walks and y/z's free stretches.
+        if (g_offcore_depth == 1) offcore_mark(threadGetCurHandle(), true);
         if (sv.core < 0) return;
     }
     svcSetThreadPriority(CUR_THREAD_HANDLE, new_prio);
@@ -222,7 +224,7 @@ extern "C" void lsw_offcore_end() {
         return;
     }
     const OffcoreSaved sv = g_offcore_saved[--g_offcore_depth];
-    if (g_offcore_depth == 0) offcore_mark(CUR_THREAD_HANDLE, false);
+    if (g_offcore_depth == 0) offcore_mark(threadGetCurHandle(), false);
     if (sv.core < 0) return;
     // Run 22: guest threads start with ideal core -1 and mask 7 (cores 0-2), and putting back "-1" sometimes left the thread where
     // the move had put it ([OFFCORE] saved core 1 prio 0x30: the file loader stuck beside the render thread at a higher priority).

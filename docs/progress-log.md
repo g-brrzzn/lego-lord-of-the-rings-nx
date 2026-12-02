@@ -1664,3 +1664,66 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
   Run 320 (`LSWTCS_ABSTATES` with the six states, 8 s each): every state ran 5-6 times, level at 190 s, script done, no crash,
   `[PLACEMENT]` 6 home of 6, restores in the i windows, no `[SCHEDWATCH]`, sound 48,756 buffers. The staged 211p is cleared to
   play.
+
+## Console gameplay 11 (build 211p, handheld, 2 December 2026): yz +33 %; the far blur's depth is the clear on the console too; i not tried; the placement guard undid live moves
+
+- **Session:** 489 s; the script stopped at 72.8 s (a capture press during it: "the player took over"), level from ~150 s to
+  478 s (~5.5 min of free play); 32 A/B windows of 15 s (bm, bmW, bmyz, bmWyz, bms); 6 captures by Gabriel (replays 2207, 4548,
+  4578, 4594, 4630, 5056), all "full" (ZL + ZR + right stick). No crash, 0 `[DIRTYMISS]`, no `[SCHEDWATCH]`; 7 `[CSLONG]`, all at
+  the level load or at captures (CS 83010AB4, holder sched 7 across VdSwap, as gameplay 10). Archived as
+  `private/runs/console-gameplay11-build211p` (session folder, `glprogs2`, ELF hardlink `lotr-build211p-r211p.elf`, LZX).
+- **Placement:** `[PLACEMENT] guest thread 0 back from its free state`: 6 home of 6, 0 not home; `[THREADS]` shows no stranded
+  thread; `[GLPROF] other` ~1.0 ms in every state (gameplay 10: 21-25 ms). Gameplay 10's leak is gone.
+- **But the hwprof placement guard undid live moves (30 lines, then silent):** main thread at `c1/m2/p3b` in yz windows, the
+  job workers (8244C688) and sched 1 (82D1CB50) at `c1/m2/p3b` in W/Wyz windows: exactly z's and W's own placements
+  (`LSWTCS_WALKOFF_CORE=1`). Cause: `offcore_mark` (platform_switch.cpp) recorded `CUR_THREAD_HANDLE`, the pseudo-handle
+  0xFFFF8000 every thread shares, so `lsw_offcore_active(real handle)` was never true and the guard took every move it sampled
+  (once a second) for a leak. Each such put-back moved the rest of one walk or free stretch to core 0; the stretch's own end then
+  restored home as usual (home 6 of 6). It biases W and yz down, a little. Fixed in build 212 (`threadGetCurHandle()`).
+- **A/B (`tools/ab_windows.py --from 157 --skip-gaps 1.0`, new option: drops the 5 windows holding a capture's 4-9 s freeze):**
+
+  | State | Windows | frames/s | dt p50 | Against bm (90 %) |
+  |---|---|---|---|---|
+  | bm | 3 | 9.70 | 102 ms | |
+  | bmW | 3 | 10.60 | 90 ms | +9.2 % (-2.8 to +21.2) |
+  | bms | 4 | 9.24 | 109 ms | -4.8 % (-15.8 to +6.2) |
+  | **bmyz** | 3 | **12.92** | 76 ms | **+33.1 % (+24.0 to +42.2), shown** |
+  | bmWyz | 3 | 11.33 | 85 ms | +16.8 % (+5.7 to +27.9), shown |
+
+  bmWyz (11.33) is below bmyz (12.92): W does not add to yz. Few windows per state (the route was free play, not the
+  script's); frames/s is not comparable to gameplay 9's (another part of the level). ns per guest call: bm 503 (sd 41, n 5),
+  bmyz 468, bmWyz 463, bmW 569, bms 497. **Decision: y and z in the default from build 212** (`LSWTCS_ABSTATES=MPSHBIkwregdqnbm`
+  turns them off). W and s stay off.
+- **Where the frame goes (bm, level):** frame 90-106 ms; the render thread's replay 34-37 ms in every state (`[GLPROF]`,
+  `other` 1.0); GPU per frame p50 47.8 ms (p10 46.0, p90 68.2; `[GLGPU]`, 109 level frames: plain draws 25-32 ms, resolves
+  9-11 ms over ~45, 2.8-4.0 M vertices). `[THREADCPU]` bmyz: main 36 ms, sched 1 30, job worker sched 7 29, XAudio 22, render 23.
+  So the frame is set by the guest threads, not by the render thread or the GPU (even in handheld, at this frame rate).
+- **Stutters (`hitch_report --skip-captures --from 157`):** 35 hitches, 13.8 s beyond the frame; 11.6 s of it is file load at
+  replays 5081-5083 (2.3-3.9 s each), right after capture 5056 wrote 200+ MB (the card was busy); otherwise waiting 6, decode 7,
+  bg_files 7. Free play without captures has almost none.
+- **Softness, on the console:** after the far blur (PS 5E91DF66) the Laplacian variance of the whole picture falls from 307-548
+  to 14-31 (x1/18) in all five level captures. `[GLDUMPZ]` under it (r4547): the depth at base 1328 is 1.0 on 757,927 pixels
+  and 0.99-1 on 152,803 (a few particles), stencil 0 almost everywhere; the scene's own depth (base 1536, resolved to
+  0x121D3000) reads 0.95-0.99, rising towards the horizon: a right depth. So the console sees what the emulator saw: the scene
+  depth never reaches 1328, and the LEQUAL quad at 0.9598 blurs everything. The console's depth read-back is right (the 4x4
+  probe's "neither, 0 / 0" is the probe's own fault, on both platforms; open).
+- **State i was never on:** no `[ABTOGGLE]` line. `[PAD]` (the first 60 presses with the held buttons) has no L (0x40), R (0x80)
+  or left-stick (0x10) bit in the whole session; the captures were 0x300 + 0x20 (ZL + ZR + right stick). The toggle combo was
+  not pressed. Next session: i in the automatic cycle, no combo needed.
+- **`[VFBOUNDS]` (every frame):** 773 lines, VS 901E537A (30), F67EE481 (24), 39277F0A (14), 118E3B04, 241D855E, 5713EEE7,
+  5CA65E76; gameplay 10's VS 949E25BE did not appear on this route.
+- **Log:** one stretch of binary bytes in stdout.log (line 197, among the first `[FREETHREAD]` lines). Not looked into.
+
+## Build 212: y and z in the default; the off-core mark with the real thread handle; gameplay 12 staged (2 December 2026)
+
+- **Default state `MPSHBIkwregdqnbmyz`** (gl_backend.cpp, `tools/quick_test.py` `DEFAULT_STATE`).
+- **`offcore_mark` with `threadGetCurHandle()`** (platform_switch.cpp), so the hwprof placement guard leaves a thread alone
+  while its move is under way.
+- **`tools/ab_windows.py --skip-gaps S`:** drops windows holding a frame gap over S seconds (capture freezes).
+- **Gameplay 12 profile:** states bmyz (the new default), bmyzi (plus the depth restore), bm (yz's check), 15 s each; the
+  picture should turn sharp in the i windows. The toggle goes to bmyzi (spare).
+- **Run 321 (212p, `play` 60 s, states bmyz, bmyzi, bm every 8 s):** level at 177 s, script done, no crash; each state ran
+  10-11 times; `[PLACEMENT]` 6 home of 6; `[DEPTHRESTORE]` in the i windows (4096+ restores); sound 39,386 buffers.
+- **Staged as gameplay 12** (`stage-pgo212.json`, label r212p): `lotr.nro` `a1983960...` (57,985,221 bytes), `env.txt`
+  `de36a22d...` (8,487 bytes), script unchanged; ELF kept as `keep/lotr-build212p-r212p.elf`; `LEIA-ME.md` rewritten (gameplay
+  11's kept as `keep/LEIA-ME-gameplay11.md`).

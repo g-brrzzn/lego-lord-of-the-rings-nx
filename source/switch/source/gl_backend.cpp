@@ -3837,7 +3837,10 @@ void ab_cycle_tick() {
     // Console gameplay 9 (build 197, handheld, level, 15 s windows, 1900+ draws): b +14.5 % frames/s (90 %: +1.0 to +27.9), bm +72.1 %
     // (+66.7 to +77.5) against MPSHBIkwregdqn; bmy -10.4 % against bm. b and m are in the default since build 198;
     // LSWTCS_ABSTATES=MPSHBIkwregdqn turns them off.
-    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbm");
+    // Console gameplay 11 (build 211p, handheld, level, 15 s windows without captures): bmyz +33.1 % frames/s (90 %: +24.0 to
+    // +42.2, 3 windows each) against bm; bmWyz +16.8 %, bmW +9.2 % (not shown), bms -4.8 % (not shown). y and z are in the
+    // default since build 212; LSWTCS_ABSTATES=MPSHBIkwregdqnbm turns them off.
+    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz");
 #else
     static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MA,M,A");
 #endif

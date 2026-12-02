@@ -2,10 +2,12 @@
 (the level), each window one sample; mean per state, the difference against a base state and a 90 % interval (Welch).
 Reads only frames.log.
 
-    python tools/ab_windows.py <run dir> [--draws 1900] [--from 240] [--base STATE] [--min-frames 20]
+    python tools/ab_windows.py <run dir> [--draws 1900] [--from 240] [--base STATE] [--min-frames 20] [--skip-gaps 1.0]
 
 A window is the span between two `# ab` lines. Only frames with at least --draws recorded draws count, and only windows with
 --min-frames such frames; --from skips the load and the scripted part (seconds from the start of frames.log). The difference of
+--skip-gaps S drops every window holding a frame gap longer than S seconds (a capture freezes the game 4-9 s and slows the
+windows after it while the files are written; console gameplay 11). The difference of
 two means with Welch's interval, not a paired test: the windows of a state are spread over the session, so slow drift of the scene
 averages out only when each state has several windows.
 """
@@ -28,6 +30,7 @@ def main():
     ap.add_argument("--from", dest="t_from", type=float, default=0.0)
     ap.add_argument("--base")
     ap.add_argument("--min-frames", type=int, default=20)
+    ap.add_argument("--skip-gaps", type=float, default=0.0)
     a = ap.parse_args()
     windows, cur, state, prev_t = [], None, None, None
     for line in open(a.run / "frames.log", encoding="utf-8", errors="replace"):
@@ -36,7 +39,7 @@ def main():
             if cur:
                 windows.append(cur)
             state = m.group(1)
-            cur = {"state": state, "t0": float(m.group(2)), "dts": [], "t_end": float(m.group(2))}
+            cur = {"state": state, "t0": float(m.group(2)), "dts": [], "t_end": float(m.group(2)), "gap": 0.0}
             continue
         if line.startswith("#") or cur is None:
             continue
@@ -47,12 +50,19 @@ def main():
             t, draws = float(f[2]), int(f[8])
         except ValueError:
             continue
+        if prev_t is not None and t > cur["t0"]:
+            cur["gap"] = max(cur["gap"], t - prev_t)
         if prev_t is not None and t >= a.t_from and draws >= a.draws and t > cur["t0"]:
             cur["dts"].append((t - prev_t) * 1000)
         prev_t = t
         cur["t_end"] = t
     if cur:
         windows.append(cur)
+    if a.skip_gaps > 0:
+        dropped = [w for w in windows if w["gap"] > a.skip_gaps and len(w["dts"]) >= a.min_frames]
+        windows = [w for w in windows if w["gap"] <= a.skip_gaps]
+        print(f"dropped {len(dropped)} windows with a frame gap over {a.skip_gaps} s: " +
+              ", ".join(f"{w['state'][-4:]} t {w['t0']:.0f}" for w in dropped))
     per = {}
     for w in windows:
         if len(w["dts"]) < a.min_frames:

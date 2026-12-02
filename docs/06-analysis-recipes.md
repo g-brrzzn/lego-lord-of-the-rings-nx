@@ -137,6 +137,28 @@ what it showed, and why it works.
   blur should only touch what lies beyond the focus. A pass whose numbers only make sense one way tells you what the depth
   buffer should hold.
 
+## 14. Before blaming a test for a state that never ran, read what the tester pressed
+
+- `[PAD] press 0x... (held 0x...)` logs the first 60 presses with every button held. HidNpadButton bits: A 0x1, B 0x2, X 0x4,
+  Y 0x8, left stick 0x10, right stick 0x20, L 0x40, R 0x80, ZL 0x100, ZR 0x200, Plus 0x400, Minus 0x800.
+- **What it found (gameplay 11):** no `[ABTOGGLE]` line, and no L, R or left-stick bit in the whole session; the captures were
+  0x300 + 0x20 (ZL + ZR + right stick). The toggle was never pressed, so its state was never seen. A test that depends on a
+  combo should not: put the state in the automatic cycle.
+
+## 15. A guard that undoes "leaks": check it can tell a leak from a move under way
+
+- The hwprof placement guard put threads back home 30 times in gameplay 11, always at exactly z's or W's own placement, in
+  z or W windows. A "leak" that matches a live state's placement and appears only in that state's windows is the state itself.
+- **Cause:** the "moved now" mark used `CUR_THREAD_HANDLE` (0xFFFF8000, the same pseudo-handle for every thread), while the guard
+  looked up real handles. On Horizon, store `threadGetCurHandle()` wherever another thread will compare the handle.
+
+## 16. Is the console's depth read-back right? Check the points against the scene's shape
+
+- `[GLDUMPZ]` prints six points (centre, lower centre, bottom, bottom left, upper right, top). In a level view the scene's own
+  depth must rise towards the horizon (bottom < centre < top, normal depth). Gameplay 11 (r4547): 0.950, 0.962, 0.970, 0.993: right,
+  while the emulator gives repeating bands (recipe 12). The 4x4 probe at start-up says "neither" on both platforms, so it is
+  not the judge.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -144,4 +166,5 @@ what it showed, and why it works.
 | `tools/placement_report.py` | Thread placement per A/B window; flags guest threads away from their start placement |
 | `tools/glprof_states.py` | Render stages per state (`--list`: every interval in order) |
 | `tools/hwprof_where.py` | One thread's samples inside one function, by source line or caller chain, weighted by count |
+| `tools/ab_windows.py --skip-gaps 1.0` | Per-state frames/s; drops windows holding a capture's freeze |
 | `tools/sharpness.py` | Laplacian variance of pictures (whole and 3x3 grid): the step where it drops is the pass that softens |
