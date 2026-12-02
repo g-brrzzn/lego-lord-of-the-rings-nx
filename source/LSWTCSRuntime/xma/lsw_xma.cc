@@ -53,6 +53,19 @@ std::atomic<uint64_t> g_kicks{0}, g_works{0}, g_locks{0}, g_clears{0}, g_other{0
 // A/B state X: a kick only wakes the worker, as the 360's decoder runs beside the CPU, instead of decoding on the thread that
 // holds the guest scheduler's turn (run 8: about 18 % of the audio thread's turn in heavy scenes).
 std::atomic<bool> g_kick_async{false};
+// Build 214: the worker visits only the contexts kicked since its last pass (g_kicked) and samples only the allocated ones
+// (g_alloced), as bitmasks. Gameplay 11 (console, hwprof, state yz): the xma thread used 20 % of a core, 94.6 % of it on the
+// atomic loads of is_enabled() and is_allocated() across all 320 contexts (two full scans per pass, each context its own heap
+// object), with ~5 contexts allocated; decoding itself did not show. A context is enabled only by a kick (Work() disables it),
+// so the kick's bit, set after Enable(), covers every context that has work. LSWTCS_XMASCAN=0: the full scans again.
+constexpr uint32_t kMaskWords = (kContextCount + 63) / 64;
+std::atomic<uint64_t> g_kicked[kMaskWords], g_alloced[kMaskWords];
+bool xma_full_scan() {
+    static const bool full = [] { const char* e = getenv("LSWTCS_XMASCAN"); return e && e[0] == '0'; }();
+    return full;
+}
+void mask_set(std::atomic<uint64_t>* m, uint32_t i) { m[i >> 6].fetch_or(uint64_t(1) << (i & 63), std::memory_order_release); }
+void mask_clear(std::atomic<uint64_t>* m, uint32_t i) { m[i >> 6].fetch_and(~(uint64_t(1) << (i & 63)), std::memory_order_release); }
 
 void wake_worker() {
     g_wake_pending.store(true);
@@ -103,9 +116,18 @@ bool work_measured(uint32_t i) {
     }
     return r;
 }
+void census_one(uint32_t i);
 void census_sample() {
-    for (uint32_t i = 0; i < kContextCount; ++i) {
-        if (!g_ctx[i] || !g_ctx[i]->is_allocated()) continue;
+    if (!xma_full_scan()) {
+        for (uint32_t w = 0; w < kMaskWords; ++w)
+            for (uint64_t v = g_alloced[w].load(std::memory_order_acquire); v; v &= v - 1) census_one(w * 64 + std::countr_zero(v));
+        return;
+    }
+    for (uint32_t i = 0; i < kContextCount; ++i) census_one(i);
+}
+void census_one(uint32_t i) {
+    {
+        if (!g_ctx[i] || !g_ctx[i]->is_allocated()) return;
         const uint32_t d0 = ctx_dword(i, 0), d1 = ctx_dword(i, 1);
         const uint32_t nv = ((d0 >> 20) & 1) | (((d0 >> 21) & 1) << 1) | (((d1 >> 31) & 1) << 2);
         const uint32_t ch = nv ^ g_pv[i];
@@ -177,8 +199,16 @@ void worker_main() {
     lsw_prof_register("xma", -1);
     for (;;) {
         bool did = false;
-        for (uint32_t i = 0; i < kContextCount; ++i)
-            if (g_ctx[i] && g_ctx[i]->is_enabled() && work_measured(i)) { did = true; ++g_works; ++g_cw[i]; }
+        if (xma_full_scan()) {
+            for (uint32_t i = 0; i < kContextCount; ++i)
+                if (g_ctx[i] && g_ctx[i]->is_enabled() && work_measured(i)) { did = true; ++g_works; ++g_cw[i]; }
+        } else {
+            for (uint32_t w = 0; w < kMaskWords; ++w)
+                for (uint64_t v = g_kicked[w].exchange(0, std::memory_order_acq_rel); v; v &= v - 1) {
+                    const uint32_t i = w * 64 + std::countr_zero(v);
+                    if (g_ctx[i] && g_ctx[i]->is_enabled() && work_measured(i)) { did = true; ++g_works; ++g_cw[i]; }
+                }
+        }
         census_sample();
         if (!did) worker_wait();
         static DWORD last = GetTickCount();
@@ -232,7 +262,7 @@ extern "C" uint32_t lswtcs_xma_alloc() {
     std::unique_lock<std::mutex> lk(g_alloc_mx, std::defer_lock);
     lsw_guest::lock_host(lk);
     for (uint32_t i = 0; i < kContextCount; ++i)
-        if (!g_used[i] && g_ctx[i]) { g_used[i] = true; g_ctx[i]->set_is_allocated(true); return g_first + i * 64; }
+        if (!g_used[i] && g_ctx[i]) { g_used[i] = true; g_ctx[i]->set_is_allocated(true); mask_set(g_alloced, i); return g_first + i * 64; }
     return 0;
 }
 
@@ -243,6 +273,7 @@ extern "C" void lswtcs_xma_release(uint32_t ptr) {
     lsw_guest::lock_host(lk);
     if (g_ctx[i]) g_ctx[i]->Release();
     g_used[i] = false;
+    mask_clear(g_alloced, i);
 }
 
 // A guest stwbrx to addr; value = the source register (the logical register value). The raw
@@ -254,15 +285,21 @@ extern "C" void lswtcs_xma_mmio_store(uint8_t* base, uint32_t addr, uint32_t val
     uint32_t r = (addr & 0xFFFF) / 4;
     if (r >= kRegKick && r < kRegKick + 10) {
         uint32_t id0 = (r - kRegKick) * 32, v = value;
+        // Build 214: the worker is woken only for a context still enabled after the kick (async kicks, or a Work() that returned
+        // before disabling it). With the default synchronous kick the decode has already run here, and each of ~2,100 kicks a
+        // second (gameplay 11) woke the worker on core 2, beside the audio thread that kicks, to find nothing. LSWTCS_XMASCAN=0:
+        // every kick wakes it again.
+        bool wake = xma_full_scan();
         while (v) {
             uint32_t id = id0 + std::countr_zero(v); v &= v - 1;
             if (id < kContextCount && g_ctx[id]) {
                 g_ctx[id]->Enable();
                 ++g_ck[id]; if (!g_kick_async.load(std::memory_order_relaxed) && work_measured(id)) { ++g_works; ++g_cw[id]; }
+                if (wake || g_ctx[id]->is_enabled()) { mask_set(g_kicked, id); wake = true; }   // the worker's pass that clears the bit then sees it enabled
                 ++g_kicks;
             }
         }
-        wake_worker();
+        if (wake) wake_worker();
         static uint64_t last = 0;
         if (g_kicks - last >= 2000 || last == 0) { last = g_kicks; dbg_ram("[XMA] kicks=%llu works=%llu\n", (unsigned long long)g_kicks.load(), (unsigned long long)g_works.load()); }
     } else if (r >= kRegLock && r < kRegLock + 10) {

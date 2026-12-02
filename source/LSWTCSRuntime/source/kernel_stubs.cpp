@@ -7343,6 +7343,32 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
     }
     g_gpuprof[GP_VCOPY] += gp_now() - gp0;
     r.range_count = uint32_t(f.ranges.size()) - r.first_range;
+    // Build 214 (LOTR): the game's EDRAM clears are rectangles drawn by one VS (5586AD25909212EC: position = the first 3 floats of
+    // fetch constant 0, stride 7 words, no pixel shader). Gameplay 11 (console, handheld): ~12 a level frame, 2.2-3.5 ms of GPU
+    // ([GLGPU] rects), each writing a whole depth/stencil target. The rectangle and its depth are read here, while the vertices
+    // are the guest's; the replay clears instead of drawing when the rest of the state allows it (gl_backend.cpp, LSWTCS_GLCLEARQUAD).
+    r.clear_quad = 0;
+#ifdef LSW_GAME_LOTR
+    if (prim == 8 && src == 2 && (initiator >> 16) == 3 && !d.ps_dxbc && d.vs_key == 0x5586AD25909212ECull && d.viewport[2] >= 4096.0f) {
+        const uint32_t w0 = g_xe_regs[0x4800], w1 = g_xe_regs[0x4801], stride = d.vfetch_count ? d.vfetch_stride[0] : 7u;
+        const uint32_t a = w0 & 0x1FFFFFFCu, vend = w1 & 3;
+        if ((w0 & 3) == 3 && stride >= 3 && a + 3 * stride * 4 <= 0x20000000u) {   // type 3 = vertex fetch
+            float v[3][3];
+            for (uint32_t k = 0; k < 3; ++k)
+                for (uint32_t c = 0; c < 3; ++c) {
+                    uint32_t u; std::memcpy(&u, g_base + 0x80000000ull + a + (k * stride + c) * 4, 4);
+                    if (vend == 2) u = __builtin_bswap32(u); else if (vend == 3) u = (u >> 16) | (u << 16); else if (vend == 1) u = ((u & 0x00FF00FFu) << 8) | ((u >> 8) & 0x00FF00FFu);
+                    std::memcpy(&v[k][c], &u, 4);
+                }
+            if (v[0][2] == v[1][2] && v[1][2] == v[2][2]) {
+                r.clear_quad = 1;
+                r.clear_quad_rect[0] = std::min({v[0][0], v[1][0], v[2][0]}); r.clear_quad_rect[1] = std::min({v[0][1], v[1][1], v[2][1]});
+                r.clear_quad_rect[2] = std::max({v[0][0], v[1][0], v[2][0]}); r.clear_quad_rect[3] = std::max({v[0][1], v[1][1], v[2][1]});
+                r.clear_quad_rect[4] = v[0][2];
+            }
+        }
+    }
+#endif
     if (recprof) rp0 = gp_now();
     // DIAG: quad-list draws inside the imlog_now window -> vertex ranges and first guest dwords at record time.
     if (g_imlog_left > 0 && (initiator & 0x3F) == 13) {

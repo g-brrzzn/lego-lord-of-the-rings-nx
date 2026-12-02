@@ -19,6 +19,7 @@ ap.add_argument("hwprof"); ap.add_argument("elf"); ap.add_argument("thread"); ap
 ap.add_argument("--band", type=int, default=2); ap.add_argument("--tag", type=int, default=-1)
 ap.add_argument("--frame", type=int, default=0); ap.add_argument("--chains", action="store_true")
 ap.add_argument("--depth", type=int, default=5); ap.add_argument("--top", type=int, default=15)
+ap.add_argument("--inline", type=int, default=0, help="also print the whole inline chain (addr2line -f -C -i) of the N hottest addresses")
 a = ap.parse_args()
 
 out = subprocess.run([BIN + r"\aarch64-none-elf-nm.exe", "-n", "--defined-only", a.elf], capture_output=True, text=True).stdout
@@ -66,4 +67,9 @@ for (x, n), loc in zip(items, res):
     lines[re.sub(r" \(discriminator \d+\)", "", re.sub(r".*[\\/]", "", loc.strip()))] += n
 for loc, n in lines.most_common(a.top):
     print(f"  {n:6} {100.0 * n / tot:5.1f} %  {loc}")
+if a.inline:
+    for x, n in pcs.most_common(a.inline):
+        ch = subprocess.run([BIN + r"\aarch64-none-elf-addr2line.exe", "-f", "-C", "-i", "-e", a.elf, hex(x)], capture_output=True, text=True).stdout.splitlines()
+        print(f"  {hex(x)} {n} samples:")
+        for k in range(0, len(ch) - 1, 2): print(f"      {ch[k][:90]}  {re.sub(r'.*[\\/]', '', ch[k + 1])}")
 print("(an inlined call site shows the header line; run addr2line -f -C -i on the top address for the whole chain)")

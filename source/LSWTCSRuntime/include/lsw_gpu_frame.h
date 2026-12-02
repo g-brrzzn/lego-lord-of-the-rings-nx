@@ -69,6 +69,11 @@ struct LswGpuDrawRec {
   // Resolve: RB_COPY_DEST_INFO.copy_dest_swap (bit 24), colour sources only: red and blue are exchanged on the way to
   // memory (Xenia resolve.xesli dest_swap). The game's D3D sets it for A8R8G8B8 resolve destinations.
   uint32_t rs_dest_swap;
+  // Build 214 (LOTR): an EDRAM clear drawn as a rectangle (the game's clear VS, no pixel shader, 3 vertices of one depth): its
+  // rectangle in clip space (x0, y0, x1, y1) and depth, read from guest memory at record time. The replay can then clear the
+  // covered pixels (glClearBuffer) instead of rasterising them (LSWTCS_GLCLEARQUAD). 0 = not such a draw.
+  uint32_t clear_quad;
+  float clear_quad_rect[5];
 };
 
 // Vector allocator that leaves new elements uninitialised (resize() would zero-fill every byte of

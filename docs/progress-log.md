@@ -1766,3 +1766,47 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
   the i windows; sound 45,009 buffers.
 - **Gameplay 12 restaged with build 213p** (`stage-pgo213.json`, label r213p): `lotr.nro` `f6fb0dd6...` (57,985,221 bytes),
   `env.txt` `085e73ab...` (8,737 bytes, `[VFBOUNDS]` every frame off), script unchanged; ELF `keep/lotr-build213p-r213p.elf`.
+
+## Build 214: the XMA worker's own scan (20 % of a core on the console); the game's clear rectangles as GL clears (2 December 2026, runs 325-331)
+
+- **Gabriel: keep going on large gains, emulator-checked; console tests later with a more advanced build.**
+- **Gameplay 11's GPU by program (level frames, handheld, `[GLGPU]`):** PS 6A920C7F (the G-buffer material: 2 texture reads, ~250
+  ALU, 3 outputs) 6.2 ms over 304 draws; PS 4AC0A42C 3.9 ms for one draw (one fetch, additive, 128 triangles over the screen:
+  overdraw, not the translation); the no-output points 3.8 ms (skipped since 213); depth-only program 972 3.6 ms over 769 draws
+  (shadow maps); program 8 3.4 ms over 12 draws (the clear rectangles below); PS E89B71FB 3.1 ms over 3 draws. No shader with a
+  translation waste found.
+- **The xma thread's CPU was its own loop (gameplay 11, hwprof, bmyz):** 20.2 % of a core, 79 % of its samples waiting, 21 % in
+  `worker_main` itself, none in the decoder. `tools/hwprof_where.py --inline 3` (new option: the inline chain of the hottest
+  addresses): 94.6 % on the atomic loads of `XmaContext::is_enabled()` (lsw_xma.cc:181) and `is_allocated()` (`census_sample`), i.e.
+  two scans of all 320 contexts per pass with ~5 allocated. Every kick (~2,100 a second) woke the worker, although with the default
+  synchronous kick the decode had already run on the kicking thread (`[XMA] stat` works = kicks). The XAudio guest thread's own
+  23.6 % is real work (decode_frame, ff_wma_*, the guest mixer sub_82CB*).
+- **Build 214, XMA (`LSWTCS_XMASCAN=0`: the old scans and wakes):** a bitmask of contexts kicked since the worker's last pass
+  (set after `Enable()`), one of allocated contexts for the census; the kick wakes the worker only for a context still enabled after
+  it (async kicks). Emulator `[THREADCPU]`: xma 0.23-0.37 ms per replay before, 0.23 with the masks (run 325), below the listed
+  threads (< 0.30) without the wakes (run 326). Sound unchanged (45,010 and 45,008 buffers; works = kicks). Console: not measured;
+  ~20 % of core 2 expected back, beside the XAudio thread (state m).
+- **The clear rectangles (`[GLGPU]` "rects", 2.2-3.5 ms of a 47.7 ms level frame, p50 of 136 frames):** VS 5586AD25909212EC, no
+  pixel shader, rectangle list of 3 vertices in pixels (-0.5..639.5 x -0.5..359.5 at pitch 640, 4x MSAA = 1280x720 samples),
+  depth ALWAYS with write, stencil ALWAYS/REPLACE ref 0 mask FF (`zctl` 8777 / 8701). Each rasterises a whole D24S8 target
+  (~0.28 ms in handheld).
+- **Build 214, clear rectangles (`LSWTCS_GLCLEARQUAD=0` off):** the walk reads the 3 vertices from guest memory at record time
+  (fetch constant 0, stride from the VS) into the record (`clear_quad`, `clear_quad_rect`, new fields at the end of
+  `LswGpuDrawRec`); the replay, after `apply_state`, clears with `glClearBuffer` under a scissor of the covered pixels (NDC =
+  position x `ndc_scale` + `ndc_offset`, `GL_UPPER_LEFT` rows, pixel centres) when the draw's result is a clear: no PS, no culling,
+  no polygon offset, depth test always passing, stencil ALWAYS with REPLACE on pass on both faces. Otherwise drawn as before
+  (`[CLEARQUAD]` counts both per A/B window, and logs the first 6 conversions).
+  - Run 327 (`picture`): the first version left out `ndc_scale` and cleared rows 0-4097 instead of 0-720; fixed.
+  - Run 328 (`picture`): pixels 0,0..1280,720, depth 0.996 and 1.0, stencil 0; every eligible rectangle converted (0 refused).
+    The composite (1B9B267C) is a clean scene, sharpness 622; build 213's run 323 and run 329 below were noise.
+  - Run 329 (same build, `picture`, `LSWTCS_GLCLEARQUAD=0`): the composite is noise again (sharpness 201). So the emulator's noisy
+    composite came from the drawn clear rectangles (one pair; it was intermittent before).
+  - Run 330 (`play` 60 s, default): level at 169 s, done, no crash; ~1,800-1,900 clears converted a window; sound 41,257 buffers;
+    one `[XAWAIT]` of 2,339 ms at ~33 s in the menus (with a 1.46 s submit gap in the same window); not seen again in run 331.
+  - GPU gain: not measurable in the emulator. Estimate, unverified: most of the 2.2-3.5 ms a level frame in handheld.
+- **Run 331 (214p, `play` 60 s, states bmyz, bmyzi, bm every 8 s):** level at 158 s, done, no crash; 9-10 windows a state;
+  `[PLACEMENT]` 6 home; `[XAWAIT]` worst 127 ms; sound 39,381 buffers.
+- **Gameplay 12 restaged with build 214p** (`stage-pgo214.json`, label r214p): `lotr.nro` `b426b4af...` (57,989,317 bytes),
+  `env.txt` `085e73ab...` (unchanged), script unchanged; ELFs `keep/lotr-build214p-r214p.elf`, `keep/lotr-build214-emu.elf`.
+- **Archives:** runs 325-327 without an ELF (their builds were rebuilt in place; 325 = masks only, 326 = masks and no wakes,
+  327 = the clear without `ndc_scale`), 328-331 with ELF hardlinks; all LZX.

@@ -174,12 +174,24 @@ what it showed, and why it works.
   and `ps=y/n`. A draw with `cmask=0`, no depth write and no stencil writes nothing on the host. Gameplay 11: ~1,000 a level frame
   (VS CF3046249BD855C7, points in a 16x16 scissor), 35-45 % of the frame's draws and 3.5-21 ms of GPU. Build 213 skips them.
 
+## 19. A host thread's CPU that is its own loop, not its work
+
+- In `tools/hwprof_report.py`, a runtime thread whose samples sit in its own loop function (not in the library it drives) is
+  polling or scanning. Then `tools/hwprof_where.py ... <thread> <loop function> --inline 3` prints the whole inline chain of the
+  hottest addresses.
+- **What it found (gameplay 11):** the xma thread used 20 % of a core, 21 % of its samples in `worker_main` itself and none in
+  the decoder; 94.6 % of those were the atomic loads of `is_enabled()` and `is_allocated()` over all 320 XMA contexts (two scans a
+  pass, ~5 allocated), woken by every kick (~2,100 a second) although the default synchronous kick had already decoded. In the
+  emulator the same thread was only 0.3 ms per replay: a scan of cold memory costs ten times more on the console.
+- **Clear quads:** `[GLGPU]` "rects" per level frame is the game's clear rectangles (`vp=...8192x8192` in `[GLDRAWCAP]`); with
+  `cmask`, `zctl` and `ps=n` it tells which ones write depth or stencil (recipe 18 drops the rest).
+
 ## Tools added for these
 
 | Tool | What it does |
 |---|---|
 | `tools/placement_report.py` | Thread placement per A/B window; flags guest threads away from their start placement |
 | `tools/glprof_states.py` | Render stages per state (`--list`: every interval in order) |
-| `tools/hwprof_where.py` | One thread's samples inside one function, by source line or caller chain, weighted by count |
+| `tools/hwprof_where.py` | One thread's samples inside one function, by source line or caller chain, weighted by count; `--inline N`: the inline chain of the N hottest addresses |
 | `tools/ab_windows.py --skip-gaps 1.0` | Per-state frames/s; drops windows holding a capture's freeze |
 | `tools/sharpness.py` | Laplacian variance of pictures (whole and 3x3 grid): the step where it drops is the pass that softens |

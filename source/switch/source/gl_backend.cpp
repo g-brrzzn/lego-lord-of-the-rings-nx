@@ -2783,6 +2783,59 @@ void apply_state(const LswGpuDrawRec& r, const DrawTarget& dt) {
     }
 }
 
+// Build 214: the game's EDRAM clear rectangles (r.clear_quad, read at record time in kernel_stubs.cpp) as glClearBuffer under a
+// scissor of the pixels the rectangle covers, after apply_state set everything else. Gameplay 11 (console, handheld): ~12 such draws a
+// level frame, 2.2-3.5 ms of GPU ([GLGPU] rects), each rasterising a whole depth/stencil target; a clear also lets the driver use its
+// fast clear. Only when the draw's outcome is a clear: no pixel shader (colour masked), no culling, no polygon offset, depth test
+// always passing, stencil test always passing with REPLACE on pass (both faces). Window rows as glClipControl(GL_UPPER_LEFT) maps
+// them; pixel centres inside the rectangle are covered. LSWTCS_GLCLEARQUAD=0: drawn as before.
+uint64_t g_clearquad_done = 0, g_clearquad_refused = 0, g_clearquad_empty = 0;
+bool clear_quad_issue(const LswGpuDrawRec& r, const float* ndc) {   // ndc: the system block's ndc_scale (0-2) and ndc_offset (4-6)
+    static const bool on = env_on("LSWTCS_GLCLEARQUAD", true);
+    static const bool write_without_test = env_on("LSWTCS_ZWRITE_NOTEST", false);
+    if (!on || !r.clear_quad || gl_dbg() != 0) return false;
+    const uint32_t dc = r.depthcontrol;
+    const bool zen = (dc >> 1) & 1, zwr = zen && ((dc >> 2) & 1), st = dc & 1;
+    auto refuse = [] { ++g_clearquad_refused; return false; };
+    if (r.ps_dxbc || (r.sc_mode_cntl & 3) || r.poly_scale != 0 || r.poly_offset != 0) return refuse();
+    if (!zen && ((dc >> 2) & 1) && write_without_test) return refuse();
+    if (zen && ((dc >> 4) & 7) != 7) return refuse();   // the depth test must always pass
+    auto face_ok = [&](uint32_t sh) { return ((dc >> sh) & 7) == 7 && ((dc >> (sh + 6)) & 7) == 2; };   // ALWAYS, REPLACE on pass
+    const GLint ref = GLint(r.stencil_ref & 0xFF);
+    const GLuint wmask = (r.stencil_ref >> 16) & 0xFF;
+    const bool swr = st && wmask != 0;
+    if (swr && (!face_ok(8) || ((dc & 0x80) && !face_ok(20)))) return refuse();
+    if (!zwr && !swr) { ++g_clearquad_empty; return true; }   // writes nothing
+    GLint vp[4], sc[4]; GLfloat dr[2];
+    glGetIntegerv(GL_VIEWPORT, vp); glGetIntegerv(GL_SCISSOR_BOX, sc); glGetFloatv(GL_DEPTH_RANGE, dr);
+    if (!ndc) return refuse();
+    // The VS's NDC: position * ndc_scale + ndc_offset (w = 1). The game's clear vertices are in pixels (-0.5..639.5).
+    const float sx = ndc[0], sy = ndc[1], sz = ndc[2], ox = ndc[4], oy = ndc[5], oz = ndc[6];
+    const float* q = r.clear_quad_rect;
+    const float X0 = float(vp[0]) + (q[0] * sx + ox + 1.0f) * float(vp[2]) * 0.5f, X1 = float(vp[0]) + (q[2] * sx + ox + 1.0f) * float(vp[2]) * 0.5f;
+    const float Ya = float(vp[1]) + (1.0f - (q[1] * sy + oy)) * float(vp[3]) * 0.5f, Yb = float(vp[1]) + (1.0f - (q[3] * sy + oy)) * float(vp[3]) * 0.5f;
+    const float Y0 = std::min(Ya, Yb), Y1 = std::max(Ya, Yb);
+    int x0 = int(std::ceil(X0 - 0.5f)), x1 = int(std::ceil(X1 - 0.5f)), y0 = int(std::ceil(Y0 - 0.5f)), y1 = int(std::ceil(Y1 - 0.5f));
+    x0 = std::max(x0, sc[0]); y0 = std::max(y0, sc[1]); x1 = std::min(x1, sc[0] + sc[2]); y1 = std::min(y1, sc[1] + sc[3]);
+    static int shown = 0;
+    if (shown < 6) {
+        ++shown;
+        printf("[CLEARQUAD] rect %.4f,%.4f..%.4f,%.4f z %.6f ndc scale %g,%g,%g offset %g,%g,%g | viewport %d,%d %dx%d scissor %d,%d %dx%d range %.3f..%.3f -> pixels %d,%d..%d,%d depth %s stencil %s ref %d mask %02X%c",
+               q[0], q[1], q[2], q[3], q[4], sx, sy, sz, ox, oy, oz, vp[0], vp[1], vp[2], vp[3], sc[0], sc[1], sc[2], sc[3], dr[0], dr[1], x0, y0, x1, y1,
+               zwr ? "yes" : "no", swr ? "yes" : "no", int(ref), unsigned(wmask), 10);
+        fflush(stdout);
+    }
+    if (x1 <= x0 || y1 <= y0) { ++g_clearquad_empty; return true; }
+    const float z = std::clamp(dr[0] + (q[4] * sz + oz) * (dr[1] - dr[0]), 0.0f, 1.0f);
+    glScissor(x0, y0, x1 - x0, y1 - y0);
+    if (zwr && swr) glClearBufferfi(GL_DEPTH_STENCIL, 0, z, ref);
+    else if (zwr) glClearBufferfv(GL_DEPTH, 0, &z);
+    else glClearBufferiv(GL_STENCIL, 0, &ref);
+    glScissor(sc[0], sc[1], sc[2], sc[3]);   // as apply_state left it (the state cache's key still holds)
+    ++g_clearquad_done;
+    return true;
+}
+
 // Redundant-state cache of the draw loop (the PC's skip of unchanged root bindings, f7032ea / 8c092ce):
 // calls whose value is the same as at the previous draw are skipped. Mesa marks state dirty on most of
 // them even when nothing changes, and each dirty bit costs revalidation at the next draw. Everything is
@@ -3932,6 +3985,10 @@ void ab_cycle_tick() {
             printf("[NOOUT] state %s: draws with no colour, depth or stencil write not issued %llu%c", g_ab_state.c_str(),
                    (unsigned long long)(g_noout_skipped - l_no), 10);
             l_no = g_noout_skipped;
+            static uint64_t l_cd, l_cr, l_ce;
+            printf("[CLEARQUAD] state %s: clear rectangles cleared %llu, writing nothing %llu, drawn (state not a clear) %llu%c", g_ab_state.c_str(),
+                   (unsigned long long)(g_clearquad_done - l_cd), (unsigned long long)(g_clearquad_empty - l_ce), (unsigned long long)(g_clearquad_refused - l_cr), 10);
+            l_cd = g_clearquad_done; l_ce = g_clearquad_empty; l_cr = g_clearquad_refused;
         }
         {
             static uint64_t l_c7;
@@ -5090,6 +5147,7 @@ PresentSrc replay() {
             const bool skip_draw = !skipps.empty() && ps && skipps.count(ps->key);
             auto issue = [&] {
                 if (skip_draw) return;
+                if (r.clear_quad && clear_quad_issue(r, r.cb_sys_size >= 44 ? reinterpret_cast<const float*>(f.arena.data() + r.cb_sys_off + 16) : nullptr)) return;
                 if (quad_tris) {   // state q: two triangles per quad
                     const GLsizei n = count / 4 * 6;
                     if (r.ib_count) {
