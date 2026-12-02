@@ -18,6 +18,30 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   r216p, `lotr.nro` `06eea879...`, ELF `keep/lotr-build216p-r216p.elf`; emulator run 335: no crash). Handheld, forwarder launch. States every 15 s: `...bmyz1` (default), `...bmyz14` (core 3), `...bmyz1i` (the depth
   restore: gameplay 12 had no capture in its windows), `...bmyz` (1's check).
 
+## Open threads (check these first)
+
+- **Waiting on Gabriel:** the gameplay 13 session (no logs yet), and an answer to "did the picture turn sharp now and then in
+  gameplay 12?" (the `i` state had no capture in its windows). Ask again if he brings logs without saying.
+- **Where his logs land:** he copies `sdmc:/lotr/logs/<date>` to `private/logs/<date>` (gameplay 12: `private/logs/2026-12-02_18-31-45`);
+  find the newest with `ls -t private/logs`. A `crash.log`, if any, comes beside it.
+- **While no console logs are in:** start on idea 1 (resolves) in the emulator: `python tools/quick_test.py picture` gives a
+  level capture with `[GLDRAWCAP] RESOLVE` lines (source, rectangle, destination, format) and the draws after each that read
+  the destination; list the 39-45 resolves of a level frame, their sizes, and which ones nothing reads before the next copy.
+- **Idea 2's emulator answer so far (run 335):** the only clear-VS draws left unconverted are "not 3 vertices" (~1 a frame, the
+  n=6 two-rectangle draw at pitch 960). If the console says the same for its ~12 program-8 draws, convert n = 3k rect lists
+  rectangle by rectangle; if they are marked but still drawn, look at the GL side's refusals.
+
+## Gotchas met in this stretch
+
+- `quick_test.py --states` applies only to `perf`; for `play` pass `--env LSWTCS_ABSTATES=... --env LSWTCS_ABCYCLE=8`.
+- `hitch_report.py` takes the `stdout.log` path, not the folder; `hwprof_report.py --state` needs the full state name.
+- Start `ab_windows.py --from` at the level (heavy frames per 15 s:
+  `awk '!/^#/ && $9+0>=1900 {c[int($3/15)]++} END{for(k in c) print k*15, c[k]}' frames.log | sort -n`); gameplay 12's first bmyz
+  window was the intro at 23 fps.
+- The emulator's process mask is 0x7: state `4` and anything on core 3 can only be checked on the console.
+- The console's build is the PGO one in `build/switch-pgo3`; rebuild it after any source change before staging (216p was
+  rebuilt once for the `[CLEARQUAD]` line).
+
 ## When gameplay 13's logs arrive
 
 Archive first (`private/runs/console-gameplay13-build216p`, ELF hardlink from `private/console/keep/`, `compact /c /s:<dir>
