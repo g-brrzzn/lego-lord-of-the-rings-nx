@@ -928,8 +928,24 @@ struct FileRAH {
     uint64_t             cache_start = 0;   // absolute file offset of cached data
     uint32_t             cache_len   = 0;   // valid bytes in `data`
     std::vector<uint8_t> data;              // read-ahead buffer (kRahSize)
+    uint32_t             busy        = 0;   // build 207: host_file_read calls in progress (NtClose waits for 0)
 };
 static std::mutex                            g_rah_mutex;
+static std::condition_variable               g_rah_cv;        // build 207: busy reached 0
+// Build 207, A/B state s: the read-ahead refills (seek + card read) run off the guest turn, as load mode o does for them, in every
+// load and during play. Gameplay 9's hwprof (bm, heavy band) had the loaders holding the turn in fsFileRead <- NtReadFile for
+// ~3.5 % of the turn's samples, while every other guest thread waited for the card. TCS turned mode o off after a crash it
+// suspected came from a file closed while another thread read it; here NtClose waits, off the turn, until no read of that
+// handle is in progress (FileRAH::busy). Opens and attribute queries stay on the turn.
+static std::atomic<bool> g_reads_off_ab{false};
+static std::atomic<uint64_t> g_reads_off_n{0}, g_close_waits{0};
+extern "C" void lsw_reads_off_set(int on) {   // gl_backend.cpp, at each A/B state change
+    if (g_reads_off_ab.exchange(on != 0) != (on != 0) || g_reads_off_n.load()) {
+        printf("[READSOFF] state s %s: refills off the turn so far %llu, closes that waited %llu\n", on ? "on" : "off",
+               (unsigned long long)g_reads_off_n.load(), (unsigned long long)g_close_waits.load());
+        fflush(stdout);
+    }
+}
 static std::unordered_map<uint32_t, FileRAH> g_rah;          // keyed by kobj fd
 static const uint32_t                        kRahSize = 65536;
 static const uint32_t                        kRahSizeBig = 512 * 1024;   // load mode b
@@ -942,6 +958,7 @@ static uint32_t host_file_read(uint32_t fd, uint8_t* dst, uint32_t len,
     if (!h || h == INVALID_HANDLE_VALUE) return 0;
     std::unique_lock<std::mutex> lk(g_rah_mutex);   // released for the card read (log65): never held across a turn release
     FileRAH& r = g_rah[fd];   // unordered_map nodes stay put when other handles are added
+    ++r.busy;                 // build 207: NtClose waits for this read
     if (r.data.empty()) r.data.resize(kRahSize);
     uint64_t rp = has_off ? off : r.cur;
     uint32_t total = 0;
@@ -962,7 +979,10 @@ static uint32_t host_file_read(uint32_t fd, uint8_t* dst, uint32_t len,
                 LARGE_INTEGER li; li.QuadPart = (LONGLONG)rp;
                 ok = SetFilePointerEx(h, li, nullptr, FILE_BEGIN) && ReadFile(h, tbuf.data(), want, &got, nullptr) && got != 0;
             };
-            if (g_load_mode.load() & kLoadTurnFree) gil_release_run([](void* p) { (*static_cast<decltype(refill)*>(p))(); }, &refill);
+            if ((g_load_mode.load() & kLoadTurnFree) || g_reads_off_ab.load(std::memory_order_relaxed)) {
+                ++g_reads_off_n;
+                gil_release_run([](void* p) { (*static_cast<decltype(refill)*>(p))(); }, &refill);
+            }
             else refill();
             lk.lock();
             load_note_end(kLoadRead, l0, ok ? got : 0);
@@ -981,6 +1001,7 @@ static uint32_t host_file_read(uint32_t fd, uint8_t* dst, uint32_t len,
         total += take; rp += take;
     }
     r.cur = rp;
+    if (--r.busy == 0) g_rah_cv.notify_all();
     extern std::atomic<uint64_t> g_file_bytes_read; g_file_bytes_read += total;  // asset-load activity probe
     return total;
 }
@@ -3493,6 +3514,22 @@ static uint32_t s_fileio_logged = 0;  // limit console spam
 PPC_FUNC(__imp__NtClose) {
     PPC_FUNC_PROLOGUE();
     const uint32_t id = ctx.r3.u32;
+    {   // build 207: a read of this handle may be off the turn (state s, load mode o): wait for it, off the turn, so the reader
+        // can take the turn back to finish its copy
+        std::unique_lock<std::mutex> lk(g_rah_mutex);
+        auto it = g_rah.find(id);
+        if (it != g_rah.end() && it->second.busy) {
+            lk.unlock();
+            ++g_close_waits;
+            auto wait = [id] {
+                std::unique_lock<std::mutex> l2(g_rah_mutex);
+                g_rah_cv.wait(l2, [id] { auto i = g_rah.find(id); return i == g_rah.end() || i->second.busy == 0; });
+            };
+            gil_release_run([](void* p) { (*static_cast<decltype(wait)*>(p))(); }, &wait);
+            static std::atomic<int> lines{0};
+            if (lines.fetch_add(1) < 20) { printf("[READSOFF] NtClose of 0x%X waited for a read in progress\n", id); fflush(stdout); }
+        }
+    }
     bool dirty;
     { std::lock_guard<std::mutex> lk(g_content_mtx); dirty = g_content_dirty_handles.count(id) != 0; }
     const bool flushed = !dirty || FlushFileBuffers(kobj_get(id));
@@ -7230,7 +7267,7 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
     r.vs_dxbc = d.vs_dxbc; r.vs_size = uint32_t(d.vs_dxbc_size); r.vs_key = d.vs_key;
     r.ps_dxbc = d.ps_dxbc; r.ps_size = uint32_t(d.ps_dxbc_size); r.ps_key = d.ps_key;
     auto put = [&](const void* src0, uint32_t size, uint32_t& off_out) {
-        off_out = f.alloc(size ? size : 16); if (size) lsw_guest::copy(f.arena.data() + off_out, src0, size); };
+        off_out = size ? f.alloc_uninit(size) : f.alloc(16); if (size) lsw_guest::copy(f.arena.data() + off_out, src0, size); };   // build 208: no zero fill under a full copy
     // LSWTCS_CBDEDUP (default on): a constant block identical to the previous draw's reuses its arena copy.
     static int cbdedup = -1; if (cbdedup < 0) { const char* e = getenv("LSWTCS_CBDEDUP"); cbdedup = (e && e[0] == '0') ? 0 : 1; }
     auto put_cb = [&](int kind, const void* src0, uint32_t size, uint32_t& off_out) {
@@ -7446,7 +7483,8 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
         } else if (fan) {
             // Rewrite as a list, copying RAW guest elements (the VS applies the endian swap).
             uint32_t tris = n >= 3 ? n - 2 : 0;
-            r.ib_off = f.alloc(tris ? tris * 3 * esz : 4, 16);
+            // Build 208: written in full below (or 4 unused bytes): no zero fill first (gameplay 9: memset was 7 % of the walk)
+            r.ib_off = f.alloc_uninit(tris ? tris * 3 * esz : 4, 16);
             uint8_t* o = f.arena.data() + r.ib_off;
             for (uint32_t t = 0; t < tris; ++t) {
                 lsw_guest::copy(o, srcp, esz); lsw_guest::copy(o + esz, srcp + (t + 1) * esz, esz); lsw_guest::copy(o + 2 * esz, srcp + (t + 2) * esz, esz);
@@ -7454,14 +7492,14 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
             }
             r.ib_count = tris * 3;
         } else {
-            r.ib_off = f.alloc(bytes ? bytes : 4, 16);
+            r.ib_off = bytes ? f.alloc_uninit(bytes, 16) : f.alloc(4, 16);   // build 208: copied over in full, no zero fill first
             if (bytes) lsw_guest::copy(f.arena.data() + r.ib_off, srcp, bytes);
             r.ib_count = n;
         }
     } else if (fan) {
         // Auto-indexed fan: host-order 32-bit list (vertex_index_endian is 0 for auto draws).
         uint32_t tris = nidx >= 3 ? nidx - 2 : 0;
-        r.ib_off = f.alloc(tris ? tris * 12 : 4, 16);
+        r.ib_off = f.alloc_uninit(tris ? tris * 12 : 4, 16);   // build 208: written in full below, no zero fill first
         uint32_t* o = reinterpret_cast<uint32_t*>(f.arena.data() + r.ib_off);
         for (uint32_t t = 0; t < tris; ++t) { o[3 * t] = 0; o[3 * t + 1] = t + 1; o[3 * t + 2] = t + 2; }
         r.ib_count = tris * 3; r.ib_32bit = 1;

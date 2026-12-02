@@ -869,7 +869,11 @@ void script_poll(XiState& st) {
     for (const std::string& line : log) printf("%s\n", line.c_str());
     if (!log.empty() || act.marks) {
         fflush(stdout);
-        if (g_script.finished()) lsw_log_async_drain();
+        // LOTR build 207: once, when the script has finished. Before, every later poll with a log line (the input recording,
+        // [PADREC]) drained every stream to the card on the guest thread polling the pad, holding the turn: gameplay 9's hwprof
+        // had the main thread in fsFileWrite <- lsw_log_async_drain for 196 heavy-band samples during free play.
+        static bool drained = false;
+        if (g_script.finished() && !drained) { drained = true; lsw_log_async_drain(); }
     }
 }
 

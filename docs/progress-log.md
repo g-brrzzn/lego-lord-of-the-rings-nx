@@ -1442,3 +1442,28 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   `70515173`, 57,948,357 bytes; `env.txt` unchanged `84f304b8`; `keep/lotr-build206p-r206p.elf`): the same in-session A/B (bm,
   bmW, bmyz, bmWyz), now on the PGO build. PGO's own share is not separable in that session; gameplay 9 (same route, bm) is the
   rough cross-session reference.
+
+## Builds 207-208: log drained once, state s (file reads off the turn), no zero fill under full copies (1-2 December 2026)
+
+Without the console; emulator only ("nothing broke"). From gameplay 9's console hwprof (bm, heavy band).
+- **Log drain (build 207, `win32_switch.cpp`):** after the test script ended, every log line was drained to the SD card on the
+  pad-polling guest thread, holding the turn (seen on main in gameplay 9's samples). Now one `lsw_log_async_drain()` when the
+  script finishes, then the async writer as before. No switch (a test-script path only).
+- **State s (build 207, `kernel_stubs.cpp`, A/B letter `s`, default off):** the read-ahead refills (seek + card read, 64 KB) run
+  off the turn through `gil_release_run`, as load mode o does, in every load and in play. gameplay 9 had the loaders holding the
+  turn in fsFileRead <- NtReadFile for ~3.5 % of the turn's samples. TCS turned mode o off after a crash it suspected came from a
+  file closed during a read, so `FileRAH::busy` counts reads in progress and NtClose waits (off the turn, `g_rah_cv`) until 0.
+  Opens and attribute queries stay on the turn. `[READSOFF]` reports refills off the turn and closes that waited.
+  - Run 299 (207, s on the whole time, `play`): level at 166 s, done, no crash; 4,032 refills off the turn, **0 closes waited**.
+  - Run 300 (208, `play`, A/B bm/bms every 10 s): level at 163 s, done, no crash, no `[SCHEDWATCH]`; s on in its windows (172 to
+    918 refills counted), 0 closes waited.
+  - Reading: s works in the emulator; its gain (loaders not blocking the other guest threads during card reads) is a console
+    question. **s stays off by default** until a console session measures it (a load-heavy stretch: the level entry).
+- **No zero fill under full copies (build 208, `kernel_stubs.cpp`):** `alloc_uninit` instead of `alloc` for the four arena blocks
+  that are written in full right after (fan index buffer, plain index copy, auto-indexed fan, the `put` copy). gameplay 9 had
+  memset at ~7 % of sched 1's walk. No switch: the bytes are overwritten whole either way.
+  - Run 301 (208, `perf`, default state): swap p50 52.1 ms, 65.4 ms guest a replay, 265.6 ns per guest call, against run 296
+    (205, same build kind) 52.8 ms and 270.9 ns (-2 %). Emulator: **not a measurement**.
+- Runs archived under `private/runs/run299-build207` ... `run301-build208` (LZX, ELF hardlinks; `keep/lotr-build208.elf`).
+- The staged gameplay 10 is unchanged (206p): 207-208 are not on the SD card. They need a PGO rebuild (`build/switch-pgo3`, use)
+  before a console session, or a new training if the walk's profile moved.
