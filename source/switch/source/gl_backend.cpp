@@ -67,6 +67,7 @@ extern "C" void lsw_free_ab_set(int on);                        // kernel_stubs.
 extern "C" void lsw_free_main_ab_set(int on);                   // kernel_stubs.cpp: y (the main thread beside the turn)
 extern "C" void lsw_free_job_ab_set(int on);                    // kernel_stubs.cpp: j (the job workers beside the turn, core 1)
 extern "C" void lsw_free_main_core1_set(int on);                // kernel_stubs.cpp: z (a free main thread on core 1, not core 2)
+extern "C" void lsw_free_spread_set(int on);                    // kernel_stubs.cpp: 1 (build 215: free main thread on cores 0-2)
 extern "C" void lsw_prep_memo_set(int on);                      // gl_bridge.cc: P
 extern "C" void lsw_xma_async_set(int on);                      // lsw_xma.cc: X
 #ifdef LSW_GAME_LOTR
@@ -4023,7 +4024,15 @@ void ab_cycle_tick() {
     // R: the render thread at 0x2C instead of 0x3B (run 22: the lowest but one, equal to the guest threads, which may run on its core,
     // and below the file loader's off-turn decompression there). G and C: guest thread priority and core (hw_profiler.cpp).
     svcSetThreadPriority(CUR_THREAD_HANDLE, has('R') ? 0x2C : g_render_prio_start);
-    lsw_guest_place_set(has('G') ? 0x2E : 0, has('C') ? 1 : 0);
+    // 1 (build 215, "spread"): the guest threads on the turn one above (0x3A) the render and free main threads, which then get cores
+    // 0-2 (ideal core 1) instead of one core each, so the kernel can put them on whichever core goes idle (kernel_stubs.cpp g_free_spread).
+    lsw_guest_place_set(has('G') ? 0x2E : has('1') ? 0x3A : 0, has('C') ? 1 : 0);
+    lsw_free_spread_set(has('1'));
+    {
+        static int render_mask = 0;
+        const int want = has('1') ? 7 : 2;
+        if (want != render_mask && R_SUCCEEDED(svcSetThreadCoreMask(CUR_THREAD_HANDLE, 1, u64(want)))) render_mask = want;
+    }
     lsw_prep_memo_set(has('P'));
     // i (build 210): the EDRAM depth restore (depth_restore_maybe). Off, the far blur PS 5E91DF66 is tested against a depth buffer that holds
     // only the clear and the sky, so it blurs the whole picture (emulator runs 305-311, [GLDUMPZ]).

@@ -2407,6 +2407,15 @@ extern "C" void lsw_free_main_ab_set(int on) { g_free_main_ab.store(on != 0, std
 static std::atomic<bool> g_free_job_ab{false}, g_free_main_core1{false};
 extern "C" void lsw_free_job_ab_set(int on) { g_free_job_ab.store(on != 0, std::memory_order_relaxed); }
 extern "C" void lsw_free_main_core1_set(int on) { g_free_main_core1.store(on != 0, std::memory_order_relaxed); }
+// State 1 (build 215, "spread"): the free main thread may run on any of cores 0-2 (ideal core 1) instead of one core, so Horizon can
+// move it to whichever core goes idle (its scheduler pulls a ready thread whose mask allows an idle core). Gameplay 11 (bmyz): core 1
+// carried the main thread (~36 ms a replay) and the render thread (~23 ms), core 2 Mesa, XAudio and the XMA worker (~57 ms, the
+// XMA worker's ~19 ms gone in build 214), core 0 the turn (~60 ms then, less without the [VFBOUNDS] scan), idle whenever the turn
+// holder blocks. With 1 the guest threads on the turn run at 0x3A (one above the render and free main threads' 0x3B), so a free
+// thread on core 0 never holds back the turn, and the render thread gets cores 0-2 as well (gl_backend.cpp).
+static std::atomic<bool> g_free_spread{false};
+extern "C" void lsw_free_spread_set(int on) { g_free_spread.store(on != 0, std::memory_order_relaxed); }
+static inline int free_ideal_core(unsigned mask) { return mask == 7u ? 1 : mask ? __builtin_ctz(mask) : 1; }
 static thread_local unsigned t_free_mask = 0;   // the core mask this free thread was placed on (0: lsw_offcore_begin's own)
 static thread_local uint64_t t_free_since = 0;
 static std::atomic<uint64_t> g_free_on{0}, g_free_off{0}, g_free_borrows{0}, g_free_ns{0};
@@ -2477,12 +2486,12 @@ static void free_switch() {
     static const int main_prio = [] { const char* e = getenv("LSWTCS_FREEMAIN_PRIO"); return e ? int(strtol(e, nullptr, 0)) : 0x3B; }();
     static const unsigned job_mask = [] { const char* e = getenv("LSWTCS_FREEJOB_MASK"); return e ? unsigned(strtoul(e, nullptr, 0)) : 2u; }();
     static const int job_prio = [] { const char* e = getenv("LSWTCS_FREEJOB_PRIO"); return e ? int(strtol(e, nullptr, 0)) : 0x3B; }();
-    const unsigned mask = t_free_candidate == 2 ? (g_free_main_core1.load(std::memory_order_relaxed) ? 2u : main_mask)
+    const unsigned mask = t_free_candidate == 2 ? (g_free_spread.load(std::memory_order_relaxed) ? 7u : g_free_main_core1.load(std::memory_order_relaxed) ? 2u : main_mask)
                         : t_free_candidate == 3 ? job_mask : 0u;
     const int prio = t_free_candidate == 3 ? job_prio : main_prio;
     if (want && g_guest_free && mask != t_free_mask) {   // z changed while free: the same thread, another core
         lsw_offcore_end();
-        lsw_offcore_begin_mask(mask ? __builtin_ctz(mask) : 1, mask ? mask : 6u, prio);
+        lsw_offcore_begin_mask(free_ideal_core(mask), mask ? mask : 6u, prio);
         t_free_mask = mask;
         return;
     }
@@ -2495,7 +2504,7 @@ static void free_switch() {
     if (want) {
         sched_leave_turn(id);
         home_known = lsw_thread_placement(&home_core, &home_mask, &home_prio) != 0;
-        if (mask) lsw_offcore_begin_mask(__builtin_ctz(mask), mask, prio);
+        if (mask) lsw_offcore_begin_mask(free_ideal_core(mask), mask, prio);
         else lsw_offcore_begin();
         t_free_mask = mask;
         t_free_since = free_now_ns();

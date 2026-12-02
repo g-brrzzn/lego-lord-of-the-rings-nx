@@ -13,6 +13,8 @@ Read these first, in order:
 9. `docs/06-analysis-recipes.md` before analysing a console session or a run's logs (checks that found things: placement
    leaks across A/B windows, a metric over time before per state, hwprof call sites weighted by count, per-draw sharpness).
    Add to it when an analysis finds a new move worth repeating.
+10. `docs/07-handoff.md`: where the work stands, what is staged for the console, the ranked next ideas. Read it right after
+   the progress log's end; update it at each hand-over.
 
 ## What this project is
 

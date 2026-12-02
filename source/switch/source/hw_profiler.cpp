@@ -68,7 +68,7 @@ std::atomic<int> g_guest_prio{0}, g_guest_core0{0};
 void guest_place_apply(Target& t) {
     // Run 23: with G and C the audio buffers ran empty far more in the heavy band (60-65 % filled, against 96 % with R alone). The
     // game's XAudio render thread keeps its own placement: it does its mixing off the turn on core 2 (native reverb) anyway.
-    const bool audio = strstr(t.name, "827DB318") != nullptr;
+    const bool audio = strstr(t.name, "827DB318") != nullptr || strstr(t.name, "82CD4B40") != nullptr;   // TCS's and LOTR's XAudio threads
     const int prio = audio ? 0 : g_guest_prio.load(), core0 = audio ? 0 : g_guest_core0.load();
     t.home_prio = prio ? prio : t.start_prio;
     t.home_core = core0 ? 0 : t.start_core;

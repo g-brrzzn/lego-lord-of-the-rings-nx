@@ -1810,3 +1810,34 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
   `env.txt` `085e73ab...` (unchanged), script unchanged; ELFs `keep/lotr-build214p-r214p.elf`, `keep/lotr-build214-emu.elf`.
 - **Archives:** runs 325-327 without an ELF (their builds were rebuilt in place; 325 = masks only, 326 = masks and no wakes,
   327 = the clear without `ndc_scale`), 328-331 with ELF hardlinks; all LZX.
+
+## Build 215: state 1, the free main thread and the render thread spread over cores 0-2 (2 December 2026, runs 332-333)
+
+- **Gabriel: spread the CPU well over the three cores, the fourth if possible; use the Switch's advantages (RAM) where they help.**
+- **Who runs where in gameplay 11 (bmyz, `[THREADCPU]` and hwprof, ms of CPU per replay):** core 0: the guest threads holding the
+  turn (sched 1 ~30, sched 7 ~28; part of it was the `[VFBOUNDS]` scan removed in 213); core 1: the free main thread 36 and the
+  render thread 23, both pinned there (mask 2), so they queue behind each other; core 2: mesa_worker 16, the XAudio guest thread
+  (82CD4B40, state m) 22, xma 19 (~0 since 214). Core 1 is the full one; cores 0 and 2 have room between their bursts.
+- **The walk's lock chain:** in LOTR the PM4 walk runs synchronously at the kicks (`lotr_kick_walk`), on the turn, inside the
+  game's D3D critical section 83010AB4; the main thread waits on that section 53 % of its waits. The async walker was worse
+  (run 232); not retried.
+- **RAM:** the console heap is 3,093 MB with 2,699 MB in use at replay 6,750 (gameplay 11), ~393 MB free. No large cache planned
+  (stutters without captures were rare in gameplay 11); a small one stays possible.
+- **The fourth core:** `LSWTCS_CORE3=1` exists (`lsw_core3_begin`), but an hbmenu launch gives the process mask 0x7; it needs a
+  sphaira forwarder set to "CPU Cores: 4" (mask 0xF), which is Gabriel's step. Not in gameplay 12.
+- **Build 215, state `1` (A/B letter; off in the default):** the free main thread (state y) takes mask 7 with ideal core 1 instead of
+  mask 2 (`lsw_free_spread_set`, `free_ideal_core` in `free_switch`); the render thread takes mask 7 instead of 2
+  (`svcSetThreadCoreMask` at the state change); the guest threads on the turn go to priority 0x3A, one above their start 0x3B
+  (`lsw_guest_place_set(0x3A, 0)`), so a ready turn holder is not queued behind the main or render thread on a shared core. Horizon
+  migrates a ready thread whose mask allows an idle core, so the scheduler, not the port, picks the core. The XAudio thread keeps
+  its own placement (the audio exclusion in `guest_place_apply` now also matches 82CD4B40).
+- **Run 332 (215, `play` 60 s, states bmyz and bmyz1 every 8 s):** level at 157 s, done, no crash; bmyz 27.82 fps (n 4 windows),
+  bmyz1 34.31 (n 5): **+23.3 % (90 %: +8.0 to +38.7), emulator only** (the emulator's host cores are not the Switch's).
+- **Run 333 (215p, `play` 60 s, the gameplay 12 states bmyz, bmyz1, bmyzi, bm every 8 s):** level at 165 s, done, no crash; level windows: bm
+  17.68 fps, bmyz 23.80 (+34.6 % against bm, not shown), bmyz1 32.98 (+86.5 %, 90 %: +11.4 to +161.7), bmyzi 23.96. `[PLACEMENT]`
+  6 returns, all home (main returns with mask 7 prio 3a in state 1). One `[SCHEDWATCH]` of 2 s in the menus, in state bm (from
+  replay 691); run 324 (213p) had one too, run 331 none: not state 1. Sound 41,258 buffers; `[XAWAIT]` worst 516 ms.
+- **Gameplay 12 restaged with build 215p** (`stage-pgo215.json`, label r215p): `lotr.nro` `ae2cd6e2...` (57,989,317 bytes),
+  `env.txt` `c26dc322...` (9,004 bytes: the fourth state), script unchanged; ELFs `keep/lotr-build215p-r215p.elf`,
+  `keep/lotr-build215-emu.elf`. The 214p read-me is kept as `keep/LEIA-ME-gameplay12-214p.md`.
+- **Archives:** `private/runs/run332-build215`, `run333-build215p`, ELF hardlinks, LZX.
