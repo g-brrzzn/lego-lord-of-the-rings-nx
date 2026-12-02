@@ -7417,6 +7417,8 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
             // Build 209: LSWTCS_VFBOUNDS_EVERY=1 checks every frame (console gameplay 10: the stretched triangles come and go, and
             // one frame in 300 caught them once, VS 949E25BE2A16A598); a frame's summary is then printed only when a draw read past
             // its size, at most 200 of them, and the over-reading draws show their vertices on both sides of the fetch size.
+            // Console gameplay 11: every frame, the index scan below was ~90 % of this function's samples, ~23 ms of the turn per frame
+            // (sched 1 and 7). Only for a short diagnostic session, never beside a performance A/B.
             static const bool vfb_every = [] { const char* e = getenv("LSWTCS_VFBOUNDS_EVERY"); return e && e[0] == '1'; }();
             static uint32_t vfb_frames_over = 0, vfb_frames_checked = 0;
             if (vfb && (vfb_every || (g_shm_frame % 300) == 150) && src == 0 && n) {

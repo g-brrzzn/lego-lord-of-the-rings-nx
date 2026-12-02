@@ -53,6 +53,10 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 
 ## Mistakes (so they are not repeated)
 - A diagnostic left on for months (run 114's `[GLDIVERGE]`, 10.5 MB per capture frame) crashed console gameplay 6 on a nearly full host heap. Turn a diagnostic off once its question is answered, and keep capture-frame allocations small.
+- `LSWTCS_VFBOUNDS_EVERY=1` in gameplay 11's console profile (a check of every indexed draw's indices, on the guest turn) cost ~23 ms
+  of a 76-106 ms frame in every state; it showed only when hwprof put 90 % of `gpu_record_draw_impl` on its two lines. Before a
+  console performance session, cost each diagnostic the profile turns on (hwprof_where on the last session, or an emulator
+  `perf` A/B with and without it); the relative A/B survives, the absolute frame rate does not.
 - "No ZPD packets in the stream" (runs 151-153) was measured before the game ever reached the level; a census only rules out what the run reached.
 
 - Took `shot_*.png` with md5 `4b9f2b10...` for the legal screen; it is the black frame. Compare images by looking at them, not only by hash.

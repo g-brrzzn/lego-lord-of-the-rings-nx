@@ -159,6 +159,21 @@ what it showed, and why it works.
   while the emulator gives repeating bands (recipe 12). The 4x4 probe at start-up says "neither" on both platforms, so it is
   not the judge.
 
+## 17. Read the hot source lines of the turn holders, not only the hot functions
+
+- **Run:** `tools/hwprof_report.py <dir> --elf <elf> --state <STATE>` (the A/B state's name, as in `[ABCYCLE]`), then
+  `tools/hwprof_where.py <hwprof.txt> <elf> <thread name> <function> --tag <tag>` on the top function of each thread that holds
+  the turn.
+- **What it found (gameplay 11):** sched 1 held the turn 77 % of the time, 57 % of it in `gpu_record_draw_impl`, and 90 % of that
+  on two lines: the `[VFBOUNDS]` index scan that the profile had turned on for every frame. A function name hides a diagnostic
+  inlined in it; a line does not.
+
+## 18. Count draws that can change nothing
+
+- `[GLDRAWCAP]` gives each draw's `cmask` (RB_COLOR_MASK), `zctl` (RB_DEPTHCONTROL: bit 0 stencil, 1 depth test, 2 depth write)
+  and `ps=y/n`. A draw with `cmask=0`, no depth write and no stencil writes nothing on the host. Gameplay 11: ~1,000 a level frame
+  (VS CF3046249BD855C7, points in a 16x16 scissor), 35-45 % of the frame's draws and 3.5-21 ms of GPU. Build 213 skips them.
+
 ## Tools added for these
 
 | Tool | What it does |

@@ -1533,6 +1533,7 @@ const LswGlShader* mainpass_ps(const LswGlShader* epi_always) {
 // draws still took 2.75 ms for 213, three times a plain draw's cost.
 bool g_quad_tris = false;
 uint64_t g_quad_draws = 0, g_quad_as_tris = 0, g_quad_kept_shm = 0, g_quad_kept_compiling = 0;
+uint64_t g_noout_skipped = 0;   // build 213: draws with no colour, depth or stencil write, not issued ([NOOUT], LSWTCS_GLSKIPNOOUT)
 GLuint g_quad_pattern = 0, g_quad_exp = 0;
 uint32_t g_quad_pattern_quads = 0;
 std::vector<uint32_t> g_quad_exp_off;   // per record of the frame: byte offset of its reordered indices in g_quad_exp, or UINT32_MAX
@@ -3927,6 +3928,12 @@ void ab_cycle_tick() {
             l_qd = g_quad_draws; l_qt = g_quad_as_tris; l_qs = g_quad_kept_shm; l_qc = g_quad_kept_compiling;
         }
         {
+            static uint64_t l_no;
+            printf("[NOOUT] state %s: draws with no colour, depth or stencil write not issued %llu%c", g_ab_state.c_str(),
+                   (unsigned long long)(g_noout_skipped - l_no), 10);
+            l_no = g_noout_skipped;
+        }
+        {
             static uint64_t l_c7;
             if (g_clamp7e3_draws != l_c7) printf("[CLAMP7E3] state %s: draws to 7e3 targets clamped %llu%c", g_ab_state.c_str(), (unsigned long long)(g_clamp7e3_draws - l_c7), 10);
             l_c7 = g_clamp7e3_draws;
@@ -4809,6 +4816,16 @@ PresentSrc replay() {
         //    shares tile 0's ranges, uploaded with tile 0's record.
         if (!r.tile_repeat) for (uint32_t k = 0; k < r.range_count; ++k) upload(f.ranges[r.first_range + k]);
         if (dead[rec_i] == 1) { ++dead_draws; continue; }   // output only feeds a skipped resolve
+        // Build 213 (LSWTCS_GLSKIPNOOUT=0 off): a draw that can change nothing here is not issued: every colour write masked off
+        // (RB_COLOR_MASK 0), no depth write (RB_DEPTHCONTROL bit 2, with bit 1) and no stencil (bit 0). Memory-exporting shaders are
+        // dropped by the bridge already, and nothing reads occlusion counts. Console gameplay 11: ~1,000 such point draws a level
+        // frame (VS CF3046249BD855C7, 512 points, 16x16 scissor, no PS), 3.5-21 ms of GPU ([GLGPU] "points") plus their binds.
+        // Capture frames keep them, so [GLDRAWCAP] still lists them.
+        {
+            static const bool skip_noout = [] { const char* e = getenv("LSWTCS_GLSKIPNOOUT"); return !(e && e[0] == '0'); }();
+            const bool zwrite = (r.depthcontrol & 6u) == 6u, stencil = (r.depthcontrol & 1u) != 0;
+            if (skip_noout && !g_capture_frame && r.color_mask == 0 && !zwrite && !stencil) { ++g_noout_skipped; continue; }
+        }
         const auto* vs = static_cast<const LswGlShader*>(r.vs_dxbc);
         const auto* ps = static_cast<const LswGlShader*>(r.ps_dxbc);
         const auto* gs = static_cast<const LswGlShader*>(r.gs_dxbc);

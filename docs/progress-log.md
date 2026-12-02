@@ -1727,3 +1727,42 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
 - **Staged as gameplay 12** (`stage-pgo212.json`, label r212p): `lotr.nro` `a1983960...` (57,985,221 bytes), `env.txt`
   `de36a22d...` (8,487 bytes), script unchanged; ELF kept as `keep/lotr-build212p-r212p.elf`; `LEIA-ME.md` rewritten (gameplay
   11's kept as `keep/LEIA-ME-gameplay11.md`).
+
+## Build 213: gameplay 11's frame had ~23 ms of a diagnostic in it; draws that write nothing are skipped (2 December 2026, runs 322-323)
+
+- **Gabriel: no console for now; keep going with what the emulator can check.**
+- **The `[VFBOUNDS]` scan every frame was the turn's biggest cost in gameplay 11** (hwprof, state bmyz, heavy band):
+  sched 1 held the turn 77 % of its samples, 57 % of them in `gpu_record_draw_impl`, and `tools/hwprof_where.py` put 90 % of
+  those on kernel_stubs.cpp:7440-7441, the index scan of the `[VFBOUNDS]` check (`LSWTCS_VFBOUNDS_EVERY=1`, set in the profile
+  for the stretched triangles). Same for sched 7 (87 % of its 26.5 %). From `[THREADCPU]`: ~16 ms per frame of sched 1 and
+  ~7 ms of sched 7, in a 76-106 ms frame, in every state. So gameplay 11's A/B stands (the cost was the same in all states), but
+  its frame rates are low by that much: bm 9.7 frames/s against gameplay 9's 11.5 and gameplay 10's clean 11.5-12.9. **Estimate,
+  unverified:** without it the yz frame would be ~53-60 ms. The profile has it off again (one frame in 300).
+- **Where the rest goes (same profile):** the render thread waits 59 % of its samples (`svcWaitProcessWideKeyAtomic`); the main
+  thread under yz holds the turn in only 1 % of its samples; sched 1's turn otherwise: `pm4_extract_ib` 9 %, memcmp/memset/
+  memmove ~9 %, `gpu_shm_track` 4 %, `pack_floats` 3 %.
+- **Draws that write nothing (build 213, `LSWTCS_GLSKIPNOOUT=0` off):** colour mask 0, no depth write, no stencil: not issued
+  (capture frames keep them, so `[GLDRAWCAP]` lists them; `[NOOUT]` counts them per A/B window). In gameplay 11's level frames
+  that is 964-1,314 of ~2,800 draws (VS CF3046249BD855C7: 512 points in a 16x16 scissor, no PS, `cmask=0`, `zctl=0`), the
+  `[GLGPU]` "points" class: 3.5-4.3 ms of GPU a frame, 21.7 ms in some frames, plus their program/unit/state binds on the
+  render thread. Memory-exporting shaders are dropped by the bridge already, and the stream has no occlusion queries.
+- **Resolves (capture 4548):** 39 a frame: the G-buffer's two tiles x 4 targets, 5 full-screen copies, ~30 small ones of the
+  post chain (down to 32x11); none is dead by the existing check. ~10 ms of GPU; no cut found yet.
+- **Run 322 (213, `play` 60 s, default state bmyz):** level at 189 s, done, no crash; `[NOOUT]` ~180,000-194,000 draws a
+  window not issued; `[GLDRAW]` points 0 (was ~1,000); sound 45,009 buffers.
+- **Run 323 (213, `picture`):** level at 164 s, done, no crash, the post chain's dumps written (the capture frame draws the
+  skipped kind anyway).
+- **Stretched triangles, VS 949E25BE (re-read of run 304's `[VFBOUNDS]`, no new run):** the draw needs exactly twice its fetch
+  size (3,264 against 1,632 bytes: max index 101, stride 8 words); `VGT_MAX_VTX_INDX` is 16777215 (no hardware clamp of the index);
+  the **index buffer too** was written by a memexport copy (#576, from 0C160000), not only the vertex buffer (#581). Each 32-byte
+  vertex holds two 16-byte records of the same shape (big float, 0x100, 0, 0xFF7FFFFF), so 1,632 bytes are 102 records of 16:
+  the over-read is exactly what a 16-byte record per index would fit. Either the VS reads 16-byte steps that the stride check
+  misreads, or `lotr_memexport_cpu` (a hand-made copy of shader 91708C9DCC609E7F: 64 source bytes -> two exports of four 8-byte
+  elements, halves swapped) writes index or vertex data in a layout the game does not expect. Not decided; the shader's
+  translated GLSL and the copy's source bytes are the next look. The clamp (`LSWTCS_VFETCHCLAMP`, in TCS's translator, on by
+  default) only decides what the over-read returns (0 here).
+- **Run 324 (213p, `play` 60 s, states bmyz, bmyzi, bm every 8 s):** level at 196 s, done, no crash; each state ran 11-12 times;
+  `[PLACEMENT]` 6 home; one `[SCHEDWATCH]` of 2 s during the level load (job worker sched 15), as in runs 302 and 319; restores in
+  the i windows; sound 45,009 buffers.
+- **Gameplay 12 restaged with build 213p** (`stage-pgo213.json`, label r213p): `lotr.nro` `f6fb0dd6...` (57,985,221 bytes),
+  `env.txt` `085e73ab...` (8,737 bytes, `[VFBOUNDS]` every frame off), script unchanged; ELF `keep/lotr-build213p-r213p.elf`.
