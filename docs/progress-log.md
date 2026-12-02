@@ -1467,3 +1467,17 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
 - Runs archived under `private/runs/run299-build207` ... `run301-build208` (LZX, ELF hardlinks; `keep/lotr-build208.elf`).
 - The staged gameplay 10 is unchanged (206p): 207-208 are not on the SD card. They need a PGO rebuild (`build/switch-pgo3`, use)
   before a console session, or a new training if the walk's profile moved.
+
+## Gameplay 10 restaged with build 208p, state s added (2 December 2026)
+
+- **Build 208p:** `build/switch-pgo3` (`LSW_PGO=use`, the run 295 profile in `private/pq`), NACP `0.0.1-r208p`: build 208's code
+  with the emulator profile. No coverage-mismatch warnings. ELF `keep/lotr-build208p-r208p.elf`.
+- **Run 302 (208p, `play` 75 s, A/B bm, bmW, bmyz, bmWyz, bms every 10 s, WALKOFF_MIN 256 on core 1):** level at 165 s, done, no
+  crash. One `[SCHEDWATCH]` during the level load (`[LOADEP]` #23, swaps 5222-5250, 35 MB in 6.1 s), state bm (s off): the turn
+  stayed 2 s with guest thread 1, entry `sub_82D1CB50` (the D3D per-CPU work-queue thread), lr `82D0E418`; the game went on and
+  the run finished. Runs 291-301 had none; run 290 (build 202) had one with another holder. Not located; the console session
+  logs `[SCHEDWATCH]` too.
+- **Staged** (`private/console/stage-pgo208.json`, label `r208p`): `switch/lotr/lotr.nro` 208p, SHA-256 `1b813590...`,
+  57,960,645 bytes; `lotr/env.txt` `081f1250...`, 6,467 bytes (`profiles/lotr-console-gameplay.env`: the fifth state bms);
+  `lotr_gameplay2.txt` unchanged. Handheld. LEIA-ME updated. Manifest `keep/sdcard-manifest-r208p.json`.
+- Run archived under `private/runs/run302-build208p`.
