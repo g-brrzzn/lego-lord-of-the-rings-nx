@@ -1659,3 +1659,8 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
   Runs 315-318: the `[MENUPROBE]` changes come at the same replays as before (play at ~500, frozen scene at ~1580 and ~3420,
   no scene at 4548, play at 5324). `=1`: every replay, as before. Console cost not measured; it changes all A/B states alike.
 - **Gameplay 11 restaged with build 211p** (same profile and script; state i now has the second tile).
+- **Runs 319-320 (211p, `play` 75 s, the console's five states plus bmi):** run 319 kept the default state (`play` ignores
+  `--states`; pass `LSWTCS_ABSTATES` and `LSWTCS_ABCYCLE` with `--env`), one `[SCHEDWATCH]` of 2 s at the level load as in run 302.
+  Run 320 (`LSWTCS_ABSTATES` with the six states, 8 s each): every state ran 5-6 times, level at 190 s, script done, no crash,
+  `[PLACEMENT]` 6 home of 6, restores in the i windows, no `[SCHEDWATCH]`, sound 48,756 buffers. The staged 211p is cleared to
+  play.
