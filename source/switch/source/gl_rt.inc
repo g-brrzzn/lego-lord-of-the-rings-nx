@@ -240,6 +240,61 @@ void clear_depth_tex(const HostTex& t, float z, int stencil, const int* rect) {
     glClearBufferfi(GL_DEPTH_STENCIL, 0, z, stencil);
 }
 
+// ---- depth read-back (build 211) --------------------------------------------------------------------------------------------------
+// Ryubing (emulator runs 309-311) returns glReadPixels of a D24S8 target as if the packed word (depth in bits 8-31, stencil in 0-7)
+// held the depth in its low 24 bits: GL_DEPTH_COMPONENT gives ((Z & 0xFFFF) << 8 | S) / 0xFFFFFF, GL_STENCIL_INDEX gives Z >> 16. A
+// perspective ground then reads as repeating bands, and the clear (Z 0xFFFFFF, S 0) as 0.99998. Every CPU copy of a depth resolve in
+// a picture test (LSWTCS_GLRESOLVECPU) and every [GLDUMPZ] was wrong that way. The probe clears a small target to a known depth and
+// stencil once and reads it back; if it matches that pattern, read_depth_stencil puts Z and S back together from both reads.
+// The console (Mesa) reads right: the probe says so and nothing changes there. LSWTCS_DEPTHREADFIX=0: never undo.
+int depth_readback_mode() {   // 0 right, 1 Ryubing's mix-up, -1 unknown (neither)
+    static int mode = -2;
+    if (mode != -2) return mode;
+    mode = -1;
+    const char* e = getenv("LSWTCS_DEPTHREADFIX");
+    // Run 313: on Ryubing the probe read 0 / 0 (a fresh 4x4 target read back before the clear reached it?), so it cannot decide there.
+    // LSWTCS_DEPTHREADFIX=1 (profiles/lotr-quick.env, emulator only) undoes the mix-up without asking; =0 never.
+    if (e && e[0] == '1') { mode = 1; printf("[DEPTHREAD] LSWTCS_DEPTHREADFIX=1: depth read-backs undone as the emulator mixes them%c", 10); fflush(stdout); return mode; }
+    HostTex t = host_tex_create(4, 4, kDxgiD32S8);
+    clear_depth_tex(t, 0.3f, 0x5A, nullptr);
+    GLint prev_read = 0; glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prev_read);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, single_fbo(t));
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    float d = -1.0f; uint8_t s = 0;
+    glFinish();
+    glReadPixels(1, 1, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &d);
+    glReadPixels(1, 1, 1, 1, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, &s);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(prev_read));
+    host_tex_free(t);
+    const uint32_t z = uint32_t(0.3 * 16777215.0 + 0.5), mixed_d = ((z & 0xFFFFu) << 8) | 0x5Au;
+    const uint32_t got_d = uint32_t(double(d) * 16777215.0 + 0.5);
+    if (std::fabs(d - 0.3f) < 1e-5f && s == 0x5A) mode = 0;
+    else if ((got_d > mixed_d ? got_d - mixed_d : mixed_d - got_d) <= 2 && s == uint8_t(z >> 16)) mode = 1;
+    if (mode == 1 && e && e[0] == '0') mode = -1;
+    printf("[DEPTHREAD] probe: wrote depth 0.3 stencil 0x5A, read %.7f / 0x%02X: %s%c", double(d), unsigned(s),
+           mode == 0 ? "right" : mode == 1 ? "depth bytes mixed up (emulator), undone from here on" : "neither (left as read)", 10);
+    fflush(stdout);
+    return mode;
+}
+// Depth (and stencil, if wanted) of the bound read framebuffer over [x, y, w, h], as the target holds them.
+void read_depth_stencil(int x, int y, int w, int h, float* depth, uint8_t* stencil) {
+    const int mode = depth_readback_mode();
+    const size_t n = size_t(w) * size_t(h);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(x, y, w, h, GL_DEPTH_COMPONENT, GL_FLOAT, depth);
+    static std::vector<uint8_t> tmp;
+    uint8_t* st = stencil;
+    if (!st && mode == 1) { tmp.resize(n); st = tmp.data(); }
+    if (st) glReadPixels(x, y, w, h, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, st);
+    if (mode != 1) return;
+    for (size_t i = 0; i < n; ++i) {
+        const uint32_t low = uint32_t(double(depth[i]) * 16777215.0 + 0.5);   // (Z & 0xFFFF) << 8 | S
+        const uint32_t z = (uint32_t(st[i]) << 16) | (low >> 8);
+        depth[i] = float(double(z) / 16777215.0);
+        st[i] = uint8_t(low & 0xFF);
+    }
+}
+
 // ---- blit -------------------------------------------------------------------------------------
 // Copies src texels into dst over the rectangle [x, y, w, h]: texel = dst pixel + off; mode 0 = 1:1,
 // 1 = average 2x2 samples (4x MSAA), 2 = average 1x2 (2x MSAA), 3 = one sample (scale sx, sy).
@@ -568,7 +623,7 @@ void do_resolve(const LswGpuDrawRec& r, bool copy = true, bool clears = true) {
                 glFinish();
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, single_fbo(src->t));
                 glPixelStorei(GL_PACK_ALIGNMENT, 4);
-                glReadPixels(0, 0, 1280, 720, GL_DEPTH_COMPONENT, GL_FLOAT, z.data());
+                read_depth_stencil(0, 0, 1280, 720, z.data(), nullptr);
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(prev_read));
                 uint32_t hist[6] = {};
                 std::vector<uint8_t> zp(size_t(1280) * 720 * 4);
@@ -662,7 +717,8 @@ void do_resolve(const LswGpuDrawRec& r, bool copy = true, bool clears = true) {
                     glFinish();
                     glReadPixels(x0, y0, w, h, rfmt, GL_FLOAT, buf.data());
                     glFinish();
-                    glReadPixels(x0, y0, w, h, rfmt, GL_FLOAT, buf.data());
+                    if (depth_src) read_depth_stencil(x0, y0, w, h, buf.data(), nullptr);   // build 211: the emulator's mixed-up depth undone
+                    else glReadPixels(x0, y0, w, h, rfmt, GL_FLOAT, buf.data());
                     if (copy_mul != 1.0f) for (float& v : buf) v *= copy_mul;
                     glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(prev_read));
                     glActiveTexture(GL_TEXTURE0);

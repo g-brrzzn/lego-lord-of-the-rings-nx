@@ -122,6 +122,12 @@ what it showed, and why it works.
 - **Rule:** never judge a depth-derived effect (depth of field, fog, soft particles, depth restore) from an emulator picture.
   Structure still shows ("no geometry at all under this pass"); values do not. Judge it on the console, in place (a state
   letter on the A/B toggle).
+- **The exact mix-up (build 211):** the depth read gives ((Z & 0xFFFF) << 8 | S) / 0xFFFFFF and the stencil read gives Z >> 16.
+  `LSWTCS_DEPTHREADFIX=1` (in `profiles/lotr-quick.env`) undoes it. How it was found: a value seen everywhere (0.99998) that
+  is "almost 1" by exactly one byte (0xFFFF00 / 0xFFFFFF), then one point checked by hand against the value known to be there.
+  A suspicious constant is worth writing out in hex.
+- **What stays wrong in the emulator:** reads of a render target right after more drawing into it can be stale (two dumps of
+  one target, before and after a tile was drawn, came out identical), and the level's composite is sometimes noise.
 
 ## 13. Get the depth convention from the game's own constants
 

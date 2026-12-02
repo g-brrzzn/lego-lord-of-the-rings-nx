@@ -285,6 +285,7 @@ GLsizeiptr g_arena_cap = 0;
 GLuint g_scene_fbo = 0, g_scene_color = 0, g_scene_depth = 0;
 GLuint g_dummy[3] = {};   // 2D array, cube, 3D: 1x1 zero texel for unbound / unsupported textures
 
+int depth_readback_mode();   // gl_rt.inc (build 211)
 void resources_init() {
     glGenVertexArrays(1, &g_vao);
     glBindVertexArray(g_vao);
@@ -326,6 +327,11 @@ void resources_init() {
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     if (p_glClipControl) p_glClipControl(GL_UPPER_LEFT, GL_ZERO_TO_ONE);
     glDisable(GL_PRIMITIVE_RESTART);
+    {   // Build 211: how this GL reads depth back ([DEPTHREAD]; gl_rt.inc depth_readback_mode), once, before any draw.
+        GLint dfb = 0, rfb = 0; glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &dfb); glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &rfb);
+        depth_readback_mode();
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, GLuint(dfb)); glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(rfb));
+    }
     glEnable(GL_SCISSOR_TEST);
     printf("[GL] resources: shared memory %lld MB, scene FBO status 0x%X, error 0x%X\n",
            (long long)(kShmSize >> 20), fbs, glGetError());
@@ -2927,6 +2933,25 @@ __attribute__((noinline)) void depth_restore_maybe(const LswGpuFrame& f, const L
         glScissor(sx0, sy0, sx1 - sx0, sy1 - sy0);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         px = uint64_t(sx1 - sx0) * uint64_t(sy1 - sy0);
+        // Build 211 (emulator runs 314-315, [GLDUMPZ] with the read-back fixed): the stitched composite holds only the first tile (rows
+        // 0-512); the second tile's resolve (0x12453000 = the region + 512 rows) is not stitched into it, so rows 512-720 of the restored
+        // depth stayed 0. Depth resolves that start inside the region are drawn over it at their row. LSWTCS_GLRESTOREPARTS=0: as before.
+        static const bool parts_on = env_on("LSWTCS_GLRESTOREPARTS", true);
+        const uint64_t row_bytes = uint64_t(comp->w) * 4u, region_end = uint64_t(base) + row_bytes * uint64_t(th ? th : 720);
+        for (const auto& kv : parts_on ? g_resolved : decltype(g_resolved){}) {
+            const Resolved& q = kv.second;
+            if (kv.first <= base || kv.first >= region_end || q.tfmt != 22 || !q.t.tex || q.t.fmt != kDxgiR32F || q.t.w != comp->w) continue;
+            if ((uint64_t(kv.first - base) % row_bytes) != 0) continue;
+            const int row = int(uint64_t(kv.first - base) / row_bytes);
+            const int rows = int(q.vy1 > q.vy0 && q.vy0 != 0xFFFFFFFFu ? q.vy1 : q.t.h);
+            const int y0 = std::max(row, sy0), y1 = std::min(row + rows, sy1);
+            if (y1 <= y0) continue;
+            glBindTexture(GL_TEXTURE_2D_ARRAY, q.t.tex);
+            glUniform2i(u_off, 0, -row);
+            glScissor(sx0, y0, sx1 - sx0, y1 - y0);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            px += uint64_t(sx1 - sx0) * uint64_t(y1 - y0);
+        }
     }
     for (int k = 0; k < 4 && part && y < sy1; ++k) {
         const int rows = int(part->vy1 > part->vy0 && part->vy0 != 0xFFFFFFFFu ? part->vy1 : part->t.h);
@@ -4443,6 +4468,12 @@ PresentSrc replay() {
             // constant for seconds, by position because it was not light). Each scene draw (depth tested, not the 720-row HUD
             // viewport) gives a hash of its shaders and first 512 bytes of vertex constants; a replay where at most 1 % of them are
             // new to the previous replay is frozen. Animated characters, water and a moving camera change far more than 1 %.
+            // Build 211: the scene part (the hash of every scene draw's constants) runs on one replay in LSWTCS_FROZENEVERY (default 4) and
+            // compares with the last replay it ran on; its run counters count those replays, so the thresholds below are divided by it
+            // (20 frozen replays, 10 without a scene, 3 live). Console gameplay 10: that hash was 7.1 % of the render thread's samples in bm.
+            static const uint32_t frozen_every = [] { const char* e = getenv("LSWTCS_FROZENEVERY"); const int v = e ? atoi(e) : 4; return uint32_t(v >= 1 && v <= 16 ? v : 4); }();
+            static uint32_t frozen_tick = 0;
+            const bool scene_check = ++frozen_tick % frozen_every == 0;
             static std::vector<uint64_t> prev, now;
             now.clear();
             uint32_t ui = 0, icons = 0;
@@ -4459,7 +4490,7 @@ PresentSrc replay() {
                     }
                     continue;
                 }
-                if (!(d.depthcontrol & 2)) continue;
+                if (!scene_check || !(d.depthcontrol & 2)) continue;
                 uint64_t h = d.vs_key * 0x9E3779B97F4A7C15ull ^ d.ps_key;
                 const uint32_t n = std::min<uint32_t>(d.cb_vsf_size, 512);
                 if (n && size_t(d.cb_vsf_off) + n <= f.arena.size()) h ^= XXH3_64bits(f.arena.data() + d.cb_vsf_off, n);
@@ -4473,19 +4504,20 @@ PresentSrc replay() {
             }
             const bool frozen = now.size() >= 30 && fresh * 100 <= now.size();
             static uint32_t frozen_run = 0, live_run = 0;
-            if (frozen) { ++frozen_run; live_run = 0; } else { ++live_run; frozen_run = 0; }
+            if (scene_check) { if (frozen) { ++frozen_run; live_run = 0; } else { ++live_run; frozen_run = 0; } }
             // No scene at all (log67): the hub's character selection draws 171 records, all HUD (144 in the 720-row viewport),
             // and no scene draw, so it was neither light nor frozen (run 66). Play always has hundreds of scene draws.
             static uint32_t noscene_run = 0;
-            if (now.size() < 30 && f.draws.size() >= 150) ++noscene_run; else noscene_run = 0;
+            if (scene_check) { if (now.size() < 30 && f.draws.size() >= 150) ++noscene_run; else noscene_run = 0; }
             // Button prompts (log68): the cantina shop is a live scene (196-317 scene draws, all of them new each replay, run 67) with
             // "B Exit" and "A Select" over it, so none of the rules above saw a menu. Play's HUD drew no icon in any capture (runs 64-67);
             // a menu shows two prompts or more, a hint during play would show one.
             static uint32_t icon_run = 0, no_icon_run = 0;
             if (icons >= 2) { ++icon_run; no_icon_run = 0; } else { ++no_icon_run; icon_run = 0; }
             static bool menu = false, prompts = false, shown = false;
-            if (light_run >= 30 || frozen_run >= 20 || noscene_run >= 10) menu = true;
-            else if (heavy_run >= 3 && live_run >= 3 && now.size() >= 30) menu = false;
+            const uint32_t fe = frozen_every;
+            if (light_run >= 30 || frozen_run * fe >= 20 || noscene_run * fe >= 10) menu = true;
+            else if (heavy_run >= 3 && live_run * fe >= 3 && live_run && scene_check && now.size() >= 30) menu = false;
             if (icon_run >= 10) prompts = true;
             else if (no_icon_run >= 10) prompts = false;
             if ((menu || prompts) != shown) {
@@ -4496,7 +4528,7 @@ PresentSrc replay() {
                     printf("[MENUPROBE] replay %llu: %s (%zu records, %zu scene draws, %zu new, %u HUD-viewport draws, %u button icons)\n",
                            (unsigned long long)g_replays,
                            !shown ? "play"
-                           : menu ? (light_run >= 30 ? "light, a menu or a loading screen" : noscene_run >= 10 ? "no scene, a menu" : "frozen scene, a menu")
+                           : menu ? (light_run >= 30 ? "light, a menu or a loading screen" : noscene_run * frozen_every >= 10 ? "no scene, a menu" : "frozen scene, a menu")
                                   : "button prompts, a menu over a live scene",
                            f.draws.size(), now.size(), fresh, ui, icons);
                     fflush(stdout);
@@ -4509,7 +4541,7 @@ PresentSrc replay() {
                        "frozen run %u, menu %d\n", (unsigned long long)g_replays, f.draws.size(), now.size(), fresh, ui, icons, frozen_run, int(shown));
                 fflush(stdout);
             }
-            prev.swap(now);
+            if (scene_check) prev.swap(now);
         }
         // Capture combo: this replay, not the next file check (log6 session: shots came 10-29 replays after the press).
         if (const uint32_t req = g_replay_same ? 0u : g_capture_request.exchange(0, std::memory_order_relaxed)) {
@@ -5145,8 +5177,7 @@ PresentSrc replay() {
                     // in red; [GLDUMPZ] prints a histogram and a few points.
                     if (by_ps && (r.depthcontrol & 3)) {
                         std::vector<float> z(size_t(1280) * 720); std::vector<uint8_t> st(size_t(1280) * 720);
-                        glReadPixels(0, 0, 1280, 720, GL_DEPTH_COMPONENT, GL_FLOAT, z.data());
-                        glReadPixels(0, 0, 1280, 720, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, st.data());
+                        read_depth_stencil(0, 0, 1280, 720, z.data(), st.data());
                         uint32_t hist[6] = {}, sth[4] = {};   // < 0.9, 0.9-0.95, 0.95-0.9598, 0.9598-0.99, 0.99-<1, 1
                         std::vector<uint8_t> zp(size_t(1280) * 720 * 4);
                         for (size_t i = 0; i < z.size(); ++i) {

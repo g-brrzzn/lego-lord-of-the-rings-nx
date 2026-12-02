@@ -1624,3 +1624,38 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
 - **Gameplay 11 staged with build 210p:** the same five-state A/B as gameplay 10, `lotr_gameplay3.txt` (no captures in the
   script); the toggle goes to state i; a light capture also dumps the composite and the far blur with their depth
   (`LSWTCS_GLDUMPPS`). The tester captures the same view with and without i at the end of the session.
+
+## Build 211: the emulator's depth read-back undone, the restore's second tile, the menu detector on one replay in four (2 December 2026, runs 313-318)
+
+- **The emulator's depth read-back, exactly:** Ryubing returns `glReadPixels` of a D24S8 target as if the packed word (Z in bits
+  8-31, stencil in 0-7) held Z in its low 24 bits: `GL_DEPTH_COMPONENT` gives ((Z & 0xFFFF) << 8 | S) / 0xFFFFFF and
+  `GL_STENCIL_INDEX` gives Z >> 16. Checks: the clear (Z 0xFFFFFF, S 0) reads 0xFFFF00 = 0.99998, as every dump showed; run 311's
+  restored 0.75 / stencil 137 puts back to 0x89BFFF = 0.538, the value the restore had copied there.
+  - `read_depth_stencil` (gl_rt.inc) puts Z and S back together from both reads; used by the CPU resolves of depth
+    (`LSWTCS_GLRESOLVECPU`) and both `[GLDUMPZ]` dumps. A probe at GL init was meant to detect it, but on Ryubing it read 0 / 0
+    (run 313-314: "neither"), so `LSWTCS_DEPTHREADFIX=1` forces it (now in `profiles/lotr-quick.env`, emulator only). On the
+    console the probe decides; nothing changes there unless it sees the same pattern.
+  - With it (runs 315-318), the level's depth reads as a normal depth: 0.95-1.0 on the ground and characters, 0.998 on the far
+    mountains, which fits the depth-of-field constants (focus at 0.955).
+- **Runs 315-316 (`picture`, read-back fixed, restore on / off):** restore off: the far blur takes the composite's sharpness
+  150 -> 39 everywhere (grid 118-200 -> 35-43). Restore on: 175 -> 145, the drop only in the top third (171 -> 96; middle 194 ->
+  185, bottom 118 -> 118). A far blur that only touches the far part, as the game's constants say it should.
+- **The restore's second tile (found in run 315's depth dump):** with stitching (state S) the restore draws from the stitched
+  composite of 0x121D3000, which holds only the first tile (rows 0-512); the second tile's resolve (0x12453000 = the region + 512
+  rows) is not stitched into it, so rows 512-720 of the restored depth stayed 0 (nothing there gets the far blur, the mist ring
+  or anything else depth tested). Build 211 draws every depth resolve that starts inside the region over it at its row
+  (`LSWTCS_GLRESTOREPARTS=0`: as before). Run 317 (skipping the composite's first part in the parts loop) did not work, because
+  the frame's last resolve into 0x121D3000 is the full screen, so the first part's row count reads 720. Run 318: 1,187,840 px
+  per restore (the full screen plus 208 rows), rows 512-720 filled.
+  - In the emulator those rows hold a wrong depth (0.997, far, where the near ground should be): both depth dumps of tile 1 and
+    tile 2 in one frame are identical, so the emulator's read of the render target is stale there (open problem 2). The console's
+    resolves are GPU blits.
+- **Still emulator-only:** the composite's output was noise in runs 313-318 (and 305, 307, 311), restore on or off, while the
+  half-size copies it reads (0EA15000, 0EDD5000) and the HDR scene are right. Runs 306 and 309 gave a clean composite. Not
+  understood; the emulator's picture of the level is not a reliable judge of this chain.
+- **Menu detector (frozen scene) on one replay in `LSWTCS_FROZENEVERY` (default 4):** the hash of every scene draw's first
+  512 bytes of vertex constants (7.1 % of the render thread's samples in gameplay 10's bm windows) runs on one replay in four and
+  compares with the last replay it ran on; the run thresholds are divided by four (20 frozen replays, 10 without a scene, 3 live).
+  Runs 315-318: the `[MENUPROBE]` changes come at the same replays as before (play at ~500, frozen scene at ~1580 and ~3420,
+  no scene at 4548, play at 5324). `=1`: every replay, as before. Console cost not measured; it changes all A/B states alike.
+- **Gameplay 11 restaged with build 211p** (same profile and script; state i now has the second tile).
