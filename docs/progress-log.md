@@ -1481,3 +1481,72 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
   57,960,645 bytes; `lotr/env.txt` `081f1250...`, 6,467 bytes (`profiles/lotr-console-gameplay.env`: the fifth state bms);
   `lotr_gameplay2.txt` unchanged. Handheld. LEIA-ME updated. Manifest `keep/sdcard-manifest-r208p.json`.
 - Run archived under `private/runs/run302-build208p`.
+
+## Console gameplay 10 (build 208p, handheld, 2 December 2026): the main thread stayed on core 1 after z; the level's A/B is not usable; two visual leads
+
+- **Session:** 466 s, level at ~160 s (replay ~3700), script done at 293 s; 31 A/B windows of 15 s (a, bm, bmW, bmyz, bmWyz,
+  bms); 14 captures (2 SHOTAT, 5 by the script, 7 by Gabriel). No crash, 0 `[DIRTYMISS]`, one `[SCHEDWATCH]` (replay 4391,
+  state bm: sched 0 held the turn 2 s at lr 824491C8; the game went on). Archived as
+  `private/runs/console-gameplay10-build208p` (session folder, `glprogs2`, ELF hardlink `lotr-build208p-r208p.elf`, LZX).
+  The `pgo` streams Gabriel brought are build 187's two training streams, already archived (same MD5).
+- **The main thread stayed on core 1 after z** (`[THREADS]`: each thread's placement at the end of each 60 s hwprof window).
+  Before the level (replay 3101, bms): `guest_00000000:c0/m7/p3b`. During bmWyz (3662): `c1/m2/p3b`, as z places it. In every
+  later bm window (3881, 4373, 4922, 5182): still `c1/m2/p2b`, core 1 only, beside the render thread; a job worker also shows
+  `p2b` at 4922 and 5182. In gameplay 9 (y alone, on core 2) the main thread was back on `c0/m7` after each bmy window.
+  `[FREETHREAD]` says y and z were switched off each time (switches on 14, off 12, the rest being XAudio under m).
+- **Likely cause (code reading, not proven at run time):** `lsw_offcore_begin_mask` (platform_switch.cpp) saves one placement
+  per thread. With bmWyz, the free main thread borrows the turn for a stub that walks the ring; W moves the walk off the turn
+  (`walk_off_enter`: `lsw_offcore_begin_on(1, 0x3D)`), which overwrites the saved placement with z's. The walk's
+  `lsw_offcore_end` then restores z's placement and clears the slot, so y/z's own `lsw_offcore_end` restores nothing. lz2k's
+  move (state X) is off in this profile. `p2b` may be priority inheritance (the 0x2B audio thread waiting on a lock the thread
+  holds); not checked.
+- **What it cost the render thread** (`[GLPROF]`, level intervals of 60 replays away from captures): bm/bms replay 67-76 ms,
+  `other` 21-25 ms; bmWyz 48-52 ms (`other` 2.4-4.2); bmyz 71-79 ms (`other` 3.5-3.6). Gameplay 9's level: bm 40.4 ms
+  (`other` 1.8). Before the level, `other` was ~1 ms in all states. Render hwprof samples in bm: `replay()` 13.5 %, memmove
+  9.7 %, the frozen-scene detector's hash (gl_backend.cpp:4457) 7.1 % (bmW 0.5 %). In the emulator `other` stays 0.6-2.1 ms
+  (runs 271-302): console-only, as a placement problem would be.
+- **What it did to the main thread:** 9 of the 10 `[CSLONG]` came after replay 3662 (CS 83010AB4 taken blocking after 100,000
+  yields, 1.4-11.4 s; held by sched 7 at lr 824EB12C across VdSwap). `sched_next_locked` is 7.4 % of the main thread's bm samples
+  (gameplay 9: not in the top). The spin ran on core 1, beside the render thread that VdSwap waits for.
+- **So this session's A/B in the level is not usable:** every window after ~replay 3700 ran with the main thread on core 1.
+  Clean windows give 11.5-12.9 frames/s whatever the state (gameplay 9 bm: 11.54). ns per guest call: bm 436.5 (sd 30, n 4)
+  against gameplay 9's 400.1. **PGO, W, yz and s are not decided by this session.**
+- **Capture cost (test-made):** `[CAPSAVE]` wrote 182-467 MB per capture in 10-70 s on `bg_files` (core 1, priority 0x3A, above
+  the render thread's 0x3B); the 5-7 frames/s windows follow captures. `hitch_report --skip-captures --from 159`: 246 hitches,
+  39.1 s beyond the frame: bg_files CPU 32 (8.3 s), render plan 54 (6.5 s), file load 10 (6.3 s), fence 22, upload 24, waiting 23.
+- **Visual 1, stretched triangles (shots 5097, 5171, 5296, 5346):** `[VFBOUNDS]` (one frame in 300) found 3 draws past their
+  fetch size, all in frame 4050 and all VS 949E25BE2A16A598. Each has 726 indices, max index 305 + base (VGT_INDX_OFFSET) 6426,
+  stride 32 bytes: it needs 215,424 bytes, but the fetch constant gives 188,496 (5,890.5 vertices) at 1EF60000. No memexport
+  copy wrote it. With `LSWTCS_VFETCHCLAMP` on (TCS's Yoda fix), the 841 vertices past the end read as 0, so triangles are
+  pulled to the origin, as in the shots. This VS draws with PS D61A30A1 after the post chain (1280x720, depth tested), 4-9
+  draws per capture, clean shots included. Open: whether our base or size is wrong, or the game reads past the size on purpose
+  (upstream Xenia has no clamp).
+- **Visual 2, softness (shot 5182):** Laplacian variance (ground left / player / ground right):
+
+  | Image | Variance |
+  |---|---|
+  | Composite (PS 1B9B267C, draw #3149, resolved to 1256B000) | ~630 / 648 / 547 |
+  | After draw #3152 (PS 5E91DF66) | ~160 / 186 / 193 |
+  | Screen | same as after #3152 |
+
+  - **The pass:** #3152 is a full-screen quad at z 0.9598 (VS c3.z), depth tested (LEQUAL) with stencil (`zctl 047047B3`). It
+    looks like a depth-of-field far blur: a point-sampled centre, four bilinear taps (fetch constants f0 point, f1 linear on
+    the same texture), weighted by edge luma and the centre's alpha.
+  - **What goes wrong:** here it blurs the player as well.
+  - **Suspects:** our depth or stencil under that quad, or the alpha weight. Not located.
+- **Next (build 209):**
+  - Placement:
+    - nestable off-core moves (a small per-thread stack);
+    - the placement guard (`LSWTCS_PLACEGUARD`) on by default, with a switch;
+    - a `[PLACEMENT]` line when y or z ends and the main thread is not home.
+    - The emulator can check this with hwprof's `[THREADS]` on.
+  - `bg_files` below the render thread.
+  - Vertex over-reads:
+    - check every frame for VS 949E25BE;
+    - dump the memory past the size;
+    - an emulator run with `LSWTCS_VFETCHCLAMP=0`.
+  - #3152:
+    - read back depth and stencil under the quad at a few points;
+    - a diagnostic switch that skips it;
+    - a 360 reference picture of the same place.
+  - Then one console session repeating gameplay 10's A/B.
