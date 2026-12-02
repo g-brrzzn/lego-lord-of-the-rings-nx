@@ -135,8 +135,12 @@ inline uint64_t now_ns() { return armTicksToNs(armGetSystemTick()); }
 void job_main() {
     // Core 1, below the render thread: it waits for the GPU for much of a frame. On core 2, under the audio mix and Mesa's
     // worker, one full capture was not done a minute later (run 7), and leaving the game lost the rest.
+    // Build 209: 0x3C, really below the render thread (0x3B). It was 0x3A, above it: in console gameplay 10 each capture wrote
+    // 182-467 MB over 10-70 s and the render thread lost the core to it (the 5-7 frames/s windows followed captures).
+    // LSWTCS_BGFILES_PRIO=0x3A puts the old priority back.
+    static const int prio = [] { const char* e = getenv("LSWTCS_BGFILES_PRIO"); return e ? int(strtol(e, nullptr, 0)) : 0x3C; }();
     svcSetThreadCoreMask(CUR_THREAD_HANDLE, 1, 1u << 1);
-    svcSetThreadPriority(CUR_THREAD_HANDLE, 0x3A);
+    svcSetThreadPriority(CUR_THREAD_HANDLE, prio);
     lsw_core3_begin("bg_files");
     lsw_prof_register("bg_files", -1);
     uint64_t done = 0, batch_ns = 0, batch_bytes = 0;

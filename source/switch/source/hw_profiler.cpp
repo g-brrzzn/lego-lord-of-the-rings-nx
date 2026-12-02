@@ -241,7 +241,10 @@ bool end_window(FILE* f, uint64_t start_ns, uint64_t now_ns) {
 // it started with gets them back, and [PLACEMENT] says what it had. Runs 19 and 20: after W, the render thread lost half its
 // wall time on core 1 for the same CPU time; this both tests and repairs the suspected cause (a thread left there).
 void placement_guard() {
-    static const bool on = [] { const char* e = getenv("LSWTCS_PLACEGUARD"); return e && e[0] == '1'; }();
+    // Build 209: on by default (LSWTCS_PLACEGUARD=0 turns it off), as a safety net behind the nestable off-core moves
+    // (platform_switch.cpp): console gameplay 10 left the main thread on core 1 for the rest of the session. It runs only
+    // while hwprof samples (the sampler thread calls it), so a [PLACEMENT] line in a profiled session means a leak.
+    static const bool on = [] { const char* e = getenv("LSWTCS_PLACEGUARD"); return !(e && e[0] == '0'); }();
     if (!on) return;
     static int lines = 0;
     static uint64_t fixes = 0;

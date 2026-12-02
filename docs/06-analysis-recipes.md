@@ -1,0 +1,141 @@
+# Analysis recipes (console and emulator logs)
+
+2 December 2026. These are the moves that found things in console gameplay 10 (build 208p), when earlier passes had found
+only "no state shown". They are written down so the next analysis can start from them cheaply. Each entry says what to run,
+what it showed, and why it works.
+
+## 1. Before reading an A/B, check that the states really switched back
+
+- **Run:** `python tools/placement_report.py <stdout.log>`.
+- **What it reads:** every `[THREADS]` line (one per 60 s hwprof window). Each line gives core, mask, priority and CPU for
+  every thread, tagged with the A/B state it was taken in. Guest threads away from mask 7 / priority 0x3B are flagged.
+- **What it found:** the main thread stayed on core 1 (`c1/m2`) in every bm window after a bmWyz window, while z was off.
+  So every window after the level load was contaminated, and "no state shown" was an artifact of that.
+- **Why it works:** an A/B that moves threads (y, z, j, W, x) is only valid if the move is undone. The windows' numbers
+  cannot tell you that; the placement snapshot can.
+- **Rule:** before trusting any per-state number, check that what a state changes is gone in the next state's windows.
+- **Without hwprof:** from build 209, `[PLACEMENT] guest thread N back from its free state: ... home | NOT HOME` checks this each
+  time y or z ends. It works in the emulator too. hwprof cannot do that there: with hwprof on, the emulator stops drawing
+  (run 269; run 303 never left frame 0).
+
+## 2. Look at a metric over time before grouping it by state
+
+- **Run:** `python tools/glprof_states.py <stdout.log> --list`. It prints each `[GLPROF]` interval (60 replays) in order,
+  with its state, then medians per state.
+- **What it found:** `other` was ~1 ms in all states before replay ~3700. After that it was 20-37 ms in all states except
+  the free-main ones. A step at one moment that does not follow the state means something was left behind (here, the
+  placement), not that a state had an effect.
+- **Medians per state are the second step, not the first.**
+
+## 3. Compare one stage between two sessions, then subtract
+
+- **Method:** run `glprof_states.py --max-replay 90` on both sessions' logs. Compare stage by stage.
+- **What it found:** gameplay 9 to gameplay 10, only `other` (1.8 to 24 ms) and the upload moved. Every other stage was
+  the same. That turns "the render thread got slower" into one question: what runs outside the named stages?
+- **Look up what the stages cover in the code:** `other` = replay time outside every RpScope. That includes preemption,
+  so a placement problem lands there.
+
+## 4. Use the emulator as a control
+
+- **What it found:** in emulator runs 271-302, `other` stayed at 0.6-2.1 ms under every build, pool setting and PGO
+  setting. So the console-only cost was in scheduling or hardware (cores, priorities), not in the code path.
+- **Rule:** a cost that is console-only points at placement, priorities, the GPU or memory, not at logic.
+
+## 5. hwprof: weight by count, and resolve the call site, not the leaf
+
+- **Run:** `python tools/hwprof_where.py <hwprof.txt> <elf> <thread> <function> --tag N [--frame 1] [--chains]`.
+- **The `count` field:** each `s` line has a `count` field (the profiler aggregates identical samples). Scripts that count
+  lines undercount hot loops and blocked waits; in this case it was 110 lines against 462 samples.
+- **Static header functions:** functions such as `XXH3_hashLong_64b_default` exist once per translation unit.
+  - The symbol name does not say which caller it belongs to.
+  - Use `--frame 1` (the return address) and then `aarch64-none-elf-addr2line -f -C -i -e <elf> <addr>` on the top address.
+  - Here this gave `gl_backend.cpp:4457`, the frozen-scene detector.
+- **Batch addresses:** run addr2line once on all of them. One call per address took over 10 minutes.
+- **Per-state profiles:** the `--tag` of hwprof samples is the A/B profile tag (see the `[ABCYCLE]` lines), so one
+  session gives a profile per state: `tools/hwprof_report.py --state`.
+
+## 6. Read the scheduler's own lines for priority inversions
+
+- **The pattern:**
+  - `[CSLONG]` and `[CSBLOCK]` name the critical section, the holder's scheduler id and its lr.
+  - Group them before and after a suspected point in time; here, 9 of 10 `[CSLONG]` came after the leak.
+  - Map the holder's lr to its guest function.
+- **What it found:** a spinning waiter (100,000 `sched_yield_turn`) on the same core as the thread its holder waits for
+  (the render thread, behind VdSwap) slows that thread, which makes the wait longer.
+
+## 7. Placement facts on Horizon (used to reason about the above)
+
+- **Preemption:** threads at priority 0x3B (59) on cores 0-2 share a core in turns of about 10 ms. Priority 0x2B is not
+  time-sliced; the code comment in kernel_stubs.cpp state y relies on this.
+- **Reported priority:** `svcGetThreadPriority` returns the current priority, so a thread holding a mutex that a 0x2B
+  thread waits on may show 0x2B (priority inheritance). This is not checked for our case.
+- **Off-core moves:** `lsw_offcore_begin*` / `lsw_offcore_end` must nest. Before build 209 they saved one placement per
+  thread, so a nested move (W's walk inside a free borrow) lost the outer one.
+
+## 8. Visual bugs: from a screenshot to one draw
+
+- **Sharpness per draw:** take the per-draw dumps of a capture (`dumpps_r<replay>_<draw>_<ps>.png`, `post_*`). Measure
+  the variance of a Laplacian at a few points (player, ground near, ground far) after each pass. The pass where it drops
+  is the culprit. Here, draw #3152 (PS 5E91DF66) took the variance from ~630 to ~180.
+- **What a full-screen pass does, from the capture:**
+  - `[GLCAPVP]` gives its VS constants; here the quad sat at z 0.9598.
+  - `[GLDRAWCAP]` gives `zctl`, the depth/stencil control; here the depth test was on.
+  - The fetch-constant words (`f6=`) give each sampler's filter, from bits 19-24 of word 3; here one point sampler and one
+    linear sampler.
+  - Together they say "depth-tested far blur", which tells what to check: depth and stencil under the quad.
+- **Stretched triangles:**
+  - `[VFBOUNDS]` names draws whose indices read past the vertex fetch size, with the VS key.
+  - Search every capture's `[GLDRAWCAP]` list for that VS key, so you know whether it appears in both the bad shots and the
+    good ones.
+  - With `LSWTCS_VFETCHCLAMP` on, out-of-range vertices read 0, which pulls triangles to the origin: streaks that meet at
+    one point.
+
+## 9. Ask what the GPU spends per pass before cutting effects
+
+- **Where to look:** `[GLGPU]` (on GPU-profiled frames) lists the most expensive programs per frame. Read normal frames,
+  not the capture frame: capture frames include compiles and dumps (10 s of "GPU").
+- **What it showed:**
+  - In gameplay 10, normal level frames took 45-80 ms of GPU.
+  - Resolves took ~10 ms (39 per frame).
+  - Program 1304 (PS 6A920C7F) took ~5-6 ms over ~300 draws, and program 1171 (PS 4AC0A42C) ~3.8 ms for one draw.
+  - The post chain (composite, the far blur, 4236C21C) did not reach the top 10 (each under ~0.7 ms).
+
+## 10. Before skipping a pass to "turn it off", check that nothing reads it later
+
+- `LSWTCS_GLSKIPPS=<ps hash>` skips a pixel shader's draws. With the far blur (PS 5E91DF66) skipped, the composite itself turned
+  into noise (runs 305, 307): the composite reads, in a later frame, what that pass wrote. A skip shows what a pass feeds, not
+  how the picture looks without it. Measure the step before the skipped pass too.
+
+## 11. A depth-tested full-screen pass that hits everything: dump what it is tested against
+
+- **Run:** a `picture` test (`LSWTCS_GLDUMPPS` = the pass's PS); since build 210 each per-shader dump comes with `[GLDUMPZ]`
+  (depth histogram, stencil, a few points) and `dumpz_*.png`.
+- **What it found:** under the far blur, only the clear (0.99998) and the sky: no scene. Then list the frame's draws by depth
+  base (an awk over `[GLDRAWCAP]` printing `dep=`, `msaa=` and `pitch=` when they change) and the resolves (`RESOLVE src=4` is a
+  depth copy). A draw whose **colour base equals the depth base** (`col=1328/0 dep=1328`) is the 360's EDRAM depth restore:
+  colour and depth share EDRAM there, but are separate host textures here.
+
+## 12. In the emulator, depth read back to the CPU is wrong
+
+- `glReadPixels` of a depth target on Ryubing returns a depth with mixed-up bytes: a perspective ground reads as repeating
+  dark-to-light bands (run 311). `picture` runs resolve through `glReadPixels`, so every depth copy in them is wrong too.
+- **Rule:** never judge a depth-derived effect (depth of field, fog, soft particles, depth restore) from an emulator picture.
+  Structure still shows ("no geometry at all under this pass"); values do not. Judge it on the console, in place (a state
+  letter on the A/B toggle).
+
+## 13. Get the depth convention from the game's own constants
+
+- `[POSTCONST]` gives a post pass's shader constants. Here the combine's VS had 22.457 (a focus distance), the amount was
+  sat(2.4499 d - 1.4499), and the circle of confusion 22.457 amount - 20: in focus at d = 0.9554, which is z ~22 for a normal
+  depth with near ~1, and the far blur's quad sat at 0.9598 (z ~25). So the game expects a normal depth (far ~1), and the far
+  blur should only touch what lies beyond the focus. A pass whose numbers only make sense one way tells you what the depth
+  buffer should hold.
+
+## Tools added for these
+
+| Tool | What it does |
+|---|---|
+| `tools/placement_report.py` | Thread placement per A/B window; flags guest threads away from their start placement |
+| `tools/glprof_states.py` | Render stages per state (`--list`: every interval in order) |
+| `tools/hwprof_where.py` | One thread's samples inside one function, by source line or caller chain, weighted by count |
+| `tools/sharpness.py` | Laplacian variance of pictures (whole and 3x3 grid): the step where it drops is the pass that softens |

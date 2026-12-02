@@ -1849,6 +1849,8 @@ extern "C" void lsw_walk_prio_set(int prio) { g_walk_prio_ab.store(prio, std::me
 static std::atomic<int> g_walk_float_ab{0};
 extern "C" void lsw_walk_float_set(int on) { g_walk_float_ab.store(on, std::memory_order_relaxed); }
 extern "C" __attribute__((weak)) void lsw_offcore_begin_mask(int, unsigned, int) {}   // Switch: platform_switch.cpp
+extern "C" __attribute__((weak)) int lsw_offcore_depth() { return 0; }   // Switch: placements saved on this thread (build 209)
+extern "C" __attribute__((weak)) int lsw_thread_placement(int*, unsigned long long*, int*) { return 0; }   // Switch: this thread's core, mask, priority
 // A/B state t (log125): the ring walker on core 3 (lsw_walk_core_set(3)) at 0x2D (LSWTCS_WALKCORE3_PRIO). Run 121's heavy frames:
 // core 1 carried the render thread (14.7 ms CPU) and the walker (13.8 ms, at 0x3D below render) in a 28.6 ms frame, the main
 // thread waited ~7 ms in VdSwap for the walk, and core 3 ran only the XMA worker (4-13 %). There the walker yields only to XMA
@@ -2486,8 +2488,13 @@ static void free_switch() {
     }
     if (want == g_guest_free) return;
     const int id = g_sched_id;
+    // Build 209: the placement a free stretch started from, compared when it ends ([PLACEMENT]; no hwprof needed, so the emulator
+    // can check it too: hwprof stops the game there, run 269).
+    static thread_local int home_core = -9, home_prio = -1; static thread_local unsigned long long home_mask = 0;
+    static thread_local bool home_known = false;
     if (want) {
         sched_leave_turn(id);
+        home_known = lsw_thread_placement(&home_core, &home_mask, &home_prio) != 0;
         if (mask) lsw_offcore_begin_mask(__builtin_ctz(mask), mask, prio);
         else lsw_offcore_begin();
         t_free_mask = mask;
@@ -2498,6 +2505,25 @@ static void free_switch() {
         g_guest_free = false;
         g_free_ns.fetch_add(free_now_ns() - t_free_since, std::memory_order_relaxed);
         lsw_offcore_end();
+        // Build 209: back from a free stretch, nothing should stay saved on this thread (console gameplay 10: the main thread
+        // came back from y/z still on core 1, its saved placement overwritten by a nested move).
+        if (const int depth = lsw_offcore_depth()) {
+            static std::atomic<int> lines{0};
+            if (lines.fetch_add(1) < 8) { printf("[PLACEMENT] guest thread %d left its free state with %d off-core moves still open\n", id, depth); fflush(stdout); }
+        }
+        {
+            int c = -9, pr = -1; unsigned long long m = 0;
+            static std::atomic<uint64_t> back{0}, wrong{0};
+            if (home_known && lsw_thread_placement(&c, &m, &pr)) {
+                const bool ok = m == home_mask && pr == home_prio;
+                const uint64_t nb = back.fetch_add(1) + 1, nw = ok ? wrong.load() : wrong.fetch_add(1) + 1;
+                if (nb <= 6 || (!ok && nw <= 20))
+                    printf("[PLACEMENT] guest thread %d back from its free state: mask %llx prio %x, started from mask %llx prio %x: %s "
+                           "(%llu returns, %llu not home)\n", id, m, pr, home_mask, home_prio, ok ? "home" : "NOT HOME",
+                           (unsigned long long)nb, (unsigned long long)nw);
+                if (nb <= 6 || (!ok && nw <= 20)) fflush(stdout);
+            }
+        }
         sched_rejoin_urgent(id);
         g_free_off.fetch_add(1, std::memory_order_relaxed);
     }
@@ -7388,10 +7414,23 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
             // against each fetch size; per frame a summary and the first 6 draws that read past their size.
             static const bool vfb = [] { const char* e = getenv("LSWTCS_VFBOUNDS"); return !(e && e[0] == '0'); }();
             static uint32_t vfb_frame = ~0u; static uint32_t vfb_draws = 0, vfb_over = 0, vfb_shown = 0; static uint64_t vfb_worst = 0;
-            if (vfb && (g_shm_frame % 300) == 150 && src == 0 && n) {
+            // Build 209: LSWTCS_VFBOUNDS_EVERY=1 checks every frame (console gameplay 10: the stretched triangles come and go, and
+            // one frame in 300 caught them once, VS 949E25BE2A16A598); a frame's summary is then printed only when a draw read past
+            // its size, at most 200 of them, and the over-reading draws show their vertices on both sides of the fetch size.
+            static const bool vfb_every = [] { const char* e = getenv("LSWTCS_VFBOUNDS_EVERY"); return e && e[0] == '1'; }();
+            static uint32_t vfb_frames_over = 0, vfb_frames_checked = 0;
+            if (vfb && (vfb_every || (g_shm_frame % 300) == 150) && src == 0 && n) {
                 if (vfb_frame != g_shm_frame) {
-                    if (vfb_frame != ~0u && vfb_draws) { printf("[VFBOUNDS] frame %u: %u indexed draws checked, %u read past a fetch size (worst %llu bytes past)\n", vfb_frame, vfb_draws, vfb_over, (unsigned long long)vfb_worst); fflush(stdout); }
-                    vfb_frame = g_shm_frame; vfb_draws = vfb_over = vfb_shown = 0; vfb_worst = 0;
+                    if (vfb_frame != ~0u && vfb_draws) {
+                        ++vfb_frames_checked; vfb_frames_over += vfb_over != 0;
+                        if (!vfb_every || (vfb_over && vfb_frames_over <= 200) || (vfb_frames_checked % 3000) == 0) {
+                            printf("[VFBOUNDS] frame %u: %u indexed draws checked, %u read past a fetch size (worst %llu bytes past) | frames with over-reads %u of %u\n",
+                                   vfb_frame, vfb_draws, vfb_over, (unsigned long long)vfb_worst, vfb_frames_over, vfb_frames_checked);
+                            fflush(stdout);
+                        }
+                    }
+                    vfb_frame = g_shm_frame; vfb_draws = vfb_over = 0; vfb_worst = 0;
+                    if (!vfb_every) vfb_shown = 0; else if (vfb_frames_over < 40) vfb_shown = 0;   // every-frame mode: details for the first 40 frames with over-reads
                 }
                 const uint32_t endian = (dma_size >> 30) & 3;
                 uint32_t mx = 0;
@@ -7413,6 +7452,27 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
                             (unsigned long long)r.vs_key, n, idx32 ? "32-bit" : "16-bit", endian, mx, vbase, i, d.vfetch_stride[i], (unsigned long long)need, d.vfetch_size[i], d.vfetch_addr[i]);
                             lotr_memexp_covering(dma_base & 0x1FFFFFFFu, "index buffer");   // build 159: written by a GPU copy?
                             lotr_memexp_covering(d.vfetch_addr[i] & 0x1FFFFFFFu, "vertex buffer");
+                            {   // build 209: the vertex at the base, the last one inside the size and the first one past it, as
+                                // big-endian floats: plausible positions past the size mean the game meant to read there (the clamp
+                                // is then wrong); zeros or noise mean our base or size is.
+                                const uint32_t stride_b = d.vfetch_stride[i] * 4, words = std::min<uint32_t>(d.vfetch_stride[i], 8);
+                                const uint32_t va0 = (d.vfetch_addr[i] & 0x1FFFFFFFu);
+                                const uint32_t inside = d.vfetch_size[i] / stride_b;   // vertices wholly inside the size
+                                const uint32_t picks[3] = {vbase, inside ? inside - 1 : 0, inside};
+                                const char* what[3] = {"at base", "last inside", "first past"};
+                                for (int k = 0; k < 3; ++k) {
+                                    const uint64_t off = uint64_t(picks[k]) * stride_b;
+                                    if (va0 + off + words * 4 > 0x1FFFFFFFull) continue;
+                                    printf("[VFBOUNDS]     vertex %u (%s, %08llX):", picks[k], what[k], (unsigned long long)(va0 + off));
+                                    for (uint32_t w = 0; w < words; ++w) {
+                                        const uint32_t x = __builtin_bswap32(*reinterpret_cast<const uint32_t*>(g_base + 0x80000000ull + va0 + off + w * 4));
+                                        float f; memcpy(&f, &x, 4);
+                                        printf(" %g", f);
+                                    }
+                                    printf("\n");
+                                }
+                                printf("[VFBOUNDS]     VGT_INDX_OFFSET %u, VGT_MIN_VTX_INDX %u, VGT_MAX_VTX_INDX %u\n", vbase, g_xe_regs[0x2101], g_xe_regs[0x2100]);
+                            }
                             fflush(stdout); }
                     }
                 }

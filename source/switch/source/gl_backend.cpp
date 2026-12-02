@@ -2854,6 +2854,8 @@ GlStateCache g_sc;
 // texture nothing reads). D24S8 only; stencil left as it is. noinline and noexcept, called from an existing block of the draw loop: a
 // call that cannot throw adds no block, so the PGO profile of the draw loop keeps matching.
 uint64_t g_depth_restores = 0, g_depth_restore_px = 0;
+// State i (build 210): the restore on for that state's windows, so a session can compare it in place (the A/B toggle combo).
+bool g_depth_restore_ab = false;
 const Resolved* depth_resolve_at(uint32_t base) {
     auto it = g_resolved.find(base);
     if (it == g_resolved.end() || it->second.tfmt != 22 || !it->second.t.tex || it->second.t.fmt != kDxgiR32F) return nullptr;
@@ -2863,8 +2865,11 @@ __attribute__((noinline)) void depth_restore_maybe(const LswGpuFrame& f, const L
     // Default OFF (run 242): it removes the band (the mountains, the army and the towers show, as in the original), but the depth of field
     // then blurs the whole picture (the 640x360 copy's alpha 1 everywhere): the wrong depth had hidden a second fault in that chain (lead:
     // the 10x5 texture 0E56F000 that CCD62F8B reads from guest memory, which no resolve of the frame writes). On once that is understood.
+    // Build 210: run 242 was an emulator picture run, whose resolves go through glReadPixels, and Ryubing returns the depth there with
+    // the bytes mixed up (run 311: the ground's depth in repeating bands), so its depth-of-field inputs were wrong anyway. And
+    // CCD62F8B uses the 10x5 texture for colour only, not for the blur amount. The console has not tried it yet: state i turns it on.
     static const bool on = env_on("LSWTCS_GLDEPTHRESTORE", false);
-    if (!on || !drt || !drt->t.tex || r.edram_mode != 4 || !r.ps_dxbc || !r.ps_tex_count) return;
+    if (!(on || g_depth_restore_ab) || !drt || !drt->t.tex || r.edram_mode != 4 || !r.ps_dxbc || !r.ps_tex_count) return;
     const uint32_t cfmt = (r.color_info >> 16) & 0xF;
     if ((r.color_info & 0xFFF) != (r.depth_info & 0xFFF) || (cfmt != 0 && cfmt != 1) || ((r.depth_info >> 16) & 1)) return;
     if (!(r.color_mask & 0xF) || ((r.surf_info >> 16) & 3)) return;   // colour written, 1x surface
@@ -3928,6 +3933,9 @@ void ab_cycle_tick() {
     svcSetThreadPriority(CUR_THREAD_HANDLE, has('R') ? 0x2C : g_render_prio_start);
     lsw_guest_place_set(has('G') ? 0x2E : 0, has('C') ? 1 : 0);
     lsw_prep_memo_set(has('P'));
+    // i (build 210): the EDRAM depth restore (depth_restore_maybe). Off, the far blur PS 5E91DF66 is tested against a depth buffer that holds
+    // only the clear and the sky, so it blurs the whole picture (emulator runs 305-311, [GLDUMPZ]).
+    g_depth_restore_ab = has('i');
     lsw_shm_frame_hash_set(has('H'));
     lsw_free_main_ab_set(has('y'));   // y (stage 2): the main guest thread beside the turn, on core 2 at 0x3B
     lsw_free_job_ab_set(has('j'));    // j (gameplay 10): the job workers beside the turn, on core 1 at 0x3B
@@ -5020,7 +5028,16 @@ PresentSrc replay() {
             if (g_gpuprof_frame) g_gpuprof_verts += uint64_t(count);
             if (g_gpuprof_novtx) count = std::min<GLsizei>(count, 6);   // DIAG
             gpu_pixels_begin();
+            // DIAG (build 209) LSWTCS_GLSKIPPS=hash,hash,...: draws with these pixel shaders are not issued (everything around them
+            // still is). For looking at the picture without one pass: console gameplay 10's softness came from PS 5E91DF66
+            // (draw #3152, a depth-tested far blur that blurred the player as well).
+            static const std::unordered_set<uint64_t> skipps = [] {
+                std::unordered_set<uint64_t> s; const char* e = getenv("LSWTCS_GLSKIPPS");
+                for (const char* c = e ? e : ""; *c;) { s.insert(strtoull(c, nullptr, 16)); while (*c && *c != ',') ++c; if (*c == ',') ++c; }
+                return s; }();
+            const bool skip_draw = !skipps.empty() && ps && skipps.count(ps->key);
             auto issue = [&] {
+                if (skip_draw) return;
                 if (quad_tris) {   // state q: two triangles per quad
                     const GLsizei n = count / 4 * 6;
                     if (r.ib_count) {
@@ -5123,6 +5140,32 @@ PresentSrc replay() {
                     printf("[GLDUMPAT] draw #%u ps %016llX replay %llu: rt_w=%u msx=%u: %u of %u pixels not black, max channel %u, mean %.3f%c", draw_i - 1, (unsigned long long)pskey,
                            (unsigned long long)g_replay_serial, dt.rt_w, dt.msx, nz, 1280u * 720u, mx, double(sum) / (1280.0 * 720.0 * 3.0), 10); fflush(stdout);
                     save_png(path, std::move(px), 1280, 720);
+                    // Build 210 (LOTR, the far blur PS 5E91DF66 softening the player): with a per-shader dump, also read the draw's depth and
+                    // stencil (the quad writes neither, so this is what it was tested against). dumpz_*.png: depth 0...1 as grey, stencil
+                    // in red; [GLDUMPZ] prints a histogram and a few points.
+                    if (by_ps && (r.depthcontrol & 3)) {
+                        std::vector<float> z(size_t(1280) * 720); std::vector<uint8_t> st(size_t(1280) * 720);
+                        glReadPixels(0, 0, 1280, 720, GL_DEPTH_COMPONENT, GL_FLOAT, z.data());
+                        glReadPixels(0, 0, 1280, 720, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, st.data());
+                        uint32_t hist[6] = {}, sth[4] = {};   // < 0.9, 0.9-0.95, 0.95-0.9598, 0.9598-0.99, 0.99-<1, 1
+                        std::vector<uint8_t> zp(size_t(1280) * 720 * 4);
+                        for (size_t i = 0; i < z.size(); ++i) {
+                            const float d = z[i];
+                            ++hist[d < 0.9f ? 0 : d < 0.95f ? 1 : d < 0.9598f ? 2 : d < 0.99f ? 3 : d < 1.0f ? 4 : 5];
+                            ++sth[st[i] == 0 ? 0 : st[i] < 0x80 ? 1 : st[i] < 0xFF ? 2 : 3];
+                            const float g = std::min(1.0f, std::max(0.0f, d));
+                            zp[i * 4] = st[i]; zp[i * 4 + 1] = uint8_t(g * 255.0f); zp[i * 4 + 2] = uint8_t(g * 255.0f); zp[i * 4 + 3] = 255;
+                        }
+                        auto at = [&](int x, int y) { const size_t i = size_t(y) * 1280 + x; return std::make_pair(z[i], int(st[i])); };
+                        const auto p0 = at(640, 360), p1 = at(640, 470), p2 = at(640, 600), p3 = at(200, 600), p4 = at(1000, 300), p5 = at(640, 150);
+                        printf("[GLDUMPZ] draw #%u ps %016llX zctl %08X: depth <0.9 %u, 0.9-0.95 %u, 0.95-0.9598 %u, 0.9598-0.99 %u, 0.99-1 %u, 1.0 %u | "
+                               "stencil 0 %u, 1-7F %u, 80-FE %u, FF %u | points (640,360) %.5f/%d (640,470) %.5f/%d (640,600) %.5f/%d (200,600) %.5f/%d "
+                               "(1000,300) %.5f/%d (640,150) %.5f/%d (x,y as in the dump images)%c", draw_i - 1, (unsigned long long)pskey, r.depthcontrol,
+                               hist[0], hist[1], hist[2], hist[3], hist[4], hist[5], sth[0], sth[1], sth[2], sth[3], p0.first, p0.second, p1.first, p1.second,
+                               p2.first, p2.second, p3.first, p3.second, p4.first, p4.second, p5.first, p5.second, 10); fflush(stdout);
+                        char nz2[64], pz[160]; snprintf(nz2, sizeof nz2, "dumpz_r%llu_%u_%08X.png", (unsigned long long)g_replay_serial, draw_i - 1, uint32_t(pskey >> 32));
+                        lsw_log_path(pz, sizeof pz, nz2); save_png(pz, std::move(zp), 1280, 720);
+                    }
                 }
             }
             if (g_capture_frame && (g_unit_log.find("fmt18 1024x1024") != std::string::npos || draw_i - 1 == 124 || draw_i - 1 == 160 || draw_i - 1 == 230 || draw_i - 1 == 289) && dt.rt_w >= 1280) {   // Run 102: the render target right after the picture draw

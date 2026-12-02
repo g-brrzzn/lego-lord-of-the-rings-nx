@@ -557,6 +557,37 @@ void do_resolve(const LswGpuDrawRec& r, bool copy = true, bool clears = true) {
     if (copy && r.rs_copy_cmd <= 1 && x1 > x0 && y1 > y0 && r.rs_dest) {
         g_dest_first.emplace(r.rs_dest, g_replays);
         Rt* src = depth_src ? rt_depth(r.surf_info, r.depth_info) : rt_color(r.surf_info, r.color_info);
+        // Build 210 (LOTR, the far blur PS 5E91DF66): on a capture frame, the depth a depth resolve copies, i.e. the scene's depth right
+        // after the scene ([GLDUMPZ] resolve, dumpz_resolve_*.png: depth 0...1 as grey). The blur pass later sees a flat 0.99998.
+        if (src && depth_src && g_capture_frame && src->t.w >= 1280) {
+            static int n = 0, in_frame = 0; static uint64_t frame = ~0ull;
+            if (frame != g_replay_serial) { frame = g_replay_serial; in_frame = 0; }
+            if (in_frame++ < 3 && n++ < 30) {
+                std::vector<float> z(size_t(1280) * 720);
+                GLint prev_read = 0; glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prev_read);
+                glFinish();
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, single_fbo(src->t));
+                glPixelStorei(GL_PACK_ALIGNMENT, 4);
+                glReadPixels(0, 0, 1280, 720, GL_DEPTH_COMPONENT, GL_FLOAT, z.data());
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(prev_read));
+                uint32_t hist[6] = {};
+                std::vector<uint8_t> zp(size_t(1280) * 720 * 4);
+                for (size_t i = 0; i < z.size(); ++i) {
+                    const float d = z[i];
+                    ++hist[d < 0.9f ? 0 : d < 0.95f ? 1 : d < 0.9598f ? 2 : d < 0.99f ? 3 : d < 1.0f ? 4 : 5];
+                    const uint8_t g = uint8_t(std::min(1.0f, std::max(0.0f, d)) * 255.0f);
+                    zp[i * 4] = zp[i * 4 + 1] = zp[i * 4 + 2] = g; zp[i * 4 + 3] = 255;
+                }
+                auto at = [&](int x, int y) { return z[size_t(y) * 1280 + x]; };
+                printf("[GLDUMPZ] resolve of depth %u (pitch %u) -> 0x%08X, replay %llu: depth <0.9 %u, 0.9-0.95 %u, 0.95-0.9598 %u, 0.9598-0.99 %u, "
+                       "0.99-1 %u, 1.0 %u | points (640,360) %.5f (640,470) %.5f (640,600) %.5f (200,600) %.5f (1000,300) %.5f (640,150) %.5f%c",
+                       r.depth_info & 0xFFF, src->t.w, r.rs_dest, (unsigned long long)g_replay_serial, hist[0], hist[1], hist[2], hist[3], hist[4],
+                       hist[5], at(640, 360), at(640, 470), at(640, 600), at(200, 600), at(1000, 300), at(640, 150), 10);
+                fflush(stdout);
+                char nm[64], path[160]; snprintf(nm, sizeof nm, "dumpz_resolve_r%llu_%08X.png", (unsigned long long)g_replay_serial, r.rs_dest);
+                lsw_log_path(path, sizeof path, nm); save_png(path, std::move(zp), 1280, 720);
+            }
+        }
         if (src) {
             int32_t w = x1 - x0, h = y1 - y0;
             if (g_bench_copy_quarter && r.rs_dest_pitch >= 1024) { w = std::max(1, w / 2); h = std::max(1, h / 2); }   // bench only

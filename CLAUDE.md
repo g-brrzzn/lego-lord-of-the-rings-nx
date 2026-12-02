@@ -10,6 +10,9 @@ Read these first, in order:
 7. the end of `docs/progress-log.md`;
 8. `docs/05-test-toolbox.md` (quick emulator test kinds, `tools/quick_test.py`: use the shortest kind that answers the question,
    only when a question needs it).
+9. `docs/06-analysis-recipes.md` before analysing a console session or a run's logs (checks that found things: placement
+   leaks across A/B windows, a metric over time before per state, hwprof call sites weighted by count, per-draw sharpness).
+   Add to it when an analysis finds a new move worth repeating.
 
 ## What this project is
 

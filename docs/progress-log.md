@@ -1550,3 +1550,77 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
     - a diagnostic switch that skips it;
     - a 360 reference picture of the same place.
   - Then one console session repeating gameplay 10's A/B.
+
+## Builds 209-210: nestable off-core moves, the placement check; the far blur's depth test sees only the clear; state i (2 December 2026, runs 303-312)
+
+- **Placement (the gameplay 10 leak), build 209:**
+  - `lsw_offcore_begin_mask` / `lsw_offcore_end` (platform_switch.cpp) keep a per-thread stack of 6 saved placements instead of
+    one slot. An end with nothing saved is ignored and logged (`[OFFCORE] end with nothing saved`).
+  - `free_switch` (kernel_stubs.cpp, states y/z) records the thread's mask and priority when a free stretch starts and compares
+    them when it ends: `[PLACEMENT] guest thread N back from its free state: ... home | NOT HOME`, plus a line if off-core
+    moves are still open. Needs no hwprof, so the emulator can check it.
+  - The hwprof placement guard (`LSWTCS_PLACEGUARD`) is on by default; it runs only with hwprof.
+  - `bg_files` (capture and log writes) at priority 0x3C, below the render thread's 0x3B (`LSWTCS_BGFILES_PRIO`; was 0x3A).
+  - Diagnostics: `[VFBOUNDS]` every frame with `LSWTCS_VFBOUNDS_EVERY=1` (with the vertices on both sides of the fetch size and
+    `VGT_INDX_OFFSET`/MIN/MAX for the first 40 frames with over-reads); `LSWTCS_GLSKIPPS=hash,...` skips every draw of those
+    pixel shaders.
+- **Run 303 (209, `perf` with `LSWTCS_HWPROF=2`):** never left frame 0. hwprof stops the emulator (as run 269); this is why the
+  `[PLACEMENT]` check exists.
+- **Run 304 (209p, `perf`, A/B bmWyz/bm every 10 s, 120 s):** level at 158 s, done, no crash. `[PLACEMENT]` home 6 of 6, 0
+  not home: the nested W walk no longer strands the main thread. Swap p50 bmWyz 57.7 ms, bm 52.6 ms; 240.8 against 255.3 ns
+  per guest call (emulator, not a measurement).
+  - Over-reads in 597 of 6000 frames. VS 39277F0A5718A2B9 (stride 10 words, MAX 16777215): the vertices past the size hold
+    world positions (605,-1,-512 / 651,-15,-486 / 977,-12,-622), so the game reads past the fetch size on purpose and the
+    clamp (zeros) is wrong for it. VS 949E25BE2A16A598: buffer 0C1DC000, written by memexport copy #581, needs 2x the size
+    (102 against 51 vertices); past the size are zeros. Separate lead (a short memexport copy?).
+- **NACP:** `tools/build_switch.sh` applies `-D` options only when a build folder is configured the first time, so the build
+  of runs 304-307 still said `0.0.1-r208p` (its code is build 209's). `aarch64-none-elf-cmake -DLSW_NACP_VERSION=... .` in the
+  folder changes it; build 210p was made that way.
+- **The far blur (PS 5E91DF66), emulator `picture` runs** (sharpness = Laplacian variance, `tools/sharpness.py`, whole picture):
+
+  | Run | Settings | Composite (1B9B267C) | After 5E91DF66 |
+  |---|---|---|---|
+  | baseline (1 December) | default | 690.6 | 25.4 |
+  | 305 | `VFETCHCLAMP=0`, skip 5E91DF66 | 283.0, **noise** | same |
+  | 306 | `VFETCHCLAMP=0` | 911.9 | 34.0 |
+  | 307 | skip 5E91DF66 | 212.7, **noise** | same |
+
+  - The clamp off (306) changes nothing visible in this shot and does not crash (over-reads 200 of 5303 frames).
+  - Skipping the pass (305, 307) turns the composite itself into noise: the composite reads what this pass wrote in an earlier
+    frame. Skipping is not a way to turn the blur off.
+  - A crop near the player (306): the player, the soldiers and the ground beside them are sharp in the composite and badly
+    blurred after the pass.
+- **Run 308 (210, `picture`): crash at ~20 s**, before the level and before any capture: `__wrap_nouveau_bo_ref`
+  (bo_check.cpp:494) <- `pushbuf_flush` <- `nouveau_pushbuf_kick` <- `nvc0_flush` <- `fence_sync` <- `arena_fence`
+  (gl_backend.cpp:3174) <- `render_thread_main`, x0 = 0x58 (NULL device). The open double-free race of runs 282-289 and console 7,
+  here with the texture storage pool off and the default states (no j or x). The same build ran clean in runs 309-312.
+- **Build 210: depth dumps** (capture frames only): after a per-shader dump (`LSWTCS_GLDUMPPS`), the draw's depth and stencil
+  (`[GLDUMPZ] draw ...`, `dumpz_r*_<draw>_<ps>.png`, depth 0...1 as grey, stencil in red); and at a depth resolve, the depth it
+  copies (`[GLDUMPZ] resolve ...`, `dumpz_resolve_*.png`).
+- **Run 309-310: what the far blur is tested against.** Under the quad (base 1328, pitch 1280) the depth holds two values only:
+  0.99998 (the clear) on 756,332 pixels, ~0.79-0.81 on the sky band; stencil FF everywhere. No scene geometry. The pass is
+  LEQUAL at z 0.9598, so it passes everywhere but the sky: the whole picture is blurred.
+  - The frame (`[GLDRAWCAP]` by depth base): the G-buffer is drawn at depth base **1536** in two predicated tiles; each tile's
+    depth is resolved (0x121D3000 rows 0-512, 0x12453000 the rest). Draw #1521 then writes it back as 32-bit **colour** at base
+    **1328** (col=1328, zctl 0x534, PS E8F7FFCC), the depth base of everything after. On the 360 that is the depth (shared EDRAM);
+    here colour and depth at one base are separate host textures (gl_rt.inc `rt_get`), so the depth at 1328 never gets it. This
+    is the same mechanism as the grey band (runs 238-242, `depth_restore_maybe`, `LSWTCS_GLDEPTHRESTORE`, off by default).
+  - The game's depth of field fits a normal (not reversed) depth: the combine's VS has a focus distance 22.457 (c0.z); amount =
+    sat(2.4499 d - 1.4499) and CoC = 22.457 amount - 20 put the in-focus plane at d = 0.9554 (z ~22 with near ~1); the far blur's
+    quad at 0.9598 (z ~25) blurs what lies beyond. The composite's alpha (0EDD5000) then makes f = sat(2 a - 1): 0.23 far, 1 near.
+- **Run 311 (`LSWTCS_GLDEPTHRESTORE=1`): the emulator cannot judge this.** The restore ran every frame (4096+). But
+  `dumpz_resolve` of the scene's own depth (base 1536, read with `glReadPixels`) shows the ground in repeating dark-to-light
+  bands: a depth read back with mixed-up bytes, not a perspective depth. The restored depth under the blur reads 0.75, 0.671875,
+  0.125, 0.4609375 (few mantissa bits). `picture` runs resolve through `glReadPixels` (`LSWTCS_GLRESOLVECPU`), so every depth
+  copy in them is wrong. **Run 242's "the depth of field blurs the whole picture with the restore" came from such a run**; it
+  does not show what the console would do. The composite's picture in run 311 is noise (as in 305/307).
+  - The 10x5 texture 0E56F000 (run 242's lead) only feeds the combine's colour (`CCD62F8B`, register 3 xyz), not its alpha.
+- **State i (build 210):** the depth restore on in that state's windows (`g_depth_restore_ab`; `LSWTCS_GLDEPTHRESTORE=1` still
+  turns it on for the whole session). The console profile's toggle (hold L + R, click the left stick) now goes to
+  `MPSHBIkwregdqnbmi` (it was `...a`, without b and m): one press holds it, the next goes back.
+- **Run 312 (210p, `perf`, bm / bmi every 10 s, 60 s):** level at 190 s, done, no crash. Restores only in the i windows (full
+  screen, and rows 0-112 after the shadow map). Swap p50 bm 43.6 ms (14 windows), bmi 44.1 ms (8): +1.3 %, inside the spread
+  (emulator, not a measurement).
+- **Gameplay 11 staged with build 210p:** the same five-state A/B as gameplay 10, `lotr_gameplay3.txt` (no captures in the
+  script); the toggle goes to state i; a light capture also dumps the composite and the far blur with their depth
+  (`LSWTCS_GLDUMPPS`). The tester captures the same view with and without i at the end of the session.

@@ -151,9 +151,17 @@ extern "C" int __wrap_pthread_create(pthread_t* t, const pthread_attr_t* attr, v
 // LSWTCS_REVERBOFF): every guest thread is on core 0, so the work moves to core 2 at the audio output thread's
 // priority (0x2B: ahead of the glthread worker 0x2C and the compile worker 0x2D, which would otherwise keep the core;
 // Horizon does not time-slice equal priorities) and comes back afterwards.
-static thread_local s32 g_offcore_prev_core = -1;
-static thread_local u64 g_offcore_prev_mask = 0;
-static thread_local s32 g_offcore_prev_prio = -1;
+// Build 209: a stack of saved placements per thread. Before, one slot: console gameplay 10 (build 208p) left the main thread on
+// core 1 (beside the render thread) after every bmWyz window. The free main thread (y, z: core 1) borrowed the turn for a stub
+// that walked the ring, W moved that walk (lsw_offcore_begin_on(1, ...)) and overwrote the slot with z's placement; the walk's
+// end put z's placement back and cleared the slot, so y/z's own end restored nothing. The render thread's replay went from
+// ~40 to 67-76 ms and the A/B windows after the level load all ran that way. Each begin now pushes, each end pops.
+struct OffcoreSaved { s32 core; u64 mask; s32 prio; };
+static constexpr int kOffcoreDepth = 6;
+static thread_local OffcoreSaved g_offcore_saved[kOffcoreDepth];
+static thread_local int g_offcore_depth = 0;     // saved placements on the stack
+static thread_local int g_offcore_lost = 0;      // begins past kOffcoreDepth: their ends restore nothing (counted, never expected)
+static std::atomic<uint64_t> g_offcore_unmatched{0}, g_offcore_overflow{0};
 extern "C" void lsw_offcore_begin_prio(int prio);
 extern "C" void lsw_offcore_begin() { lsw_offcore_begin_prio(0x2B); }
 // Same with a chosen priority (the PM4 walk, kernel_stubs.cpp LSWTCS_WALKOFF: its multi-ms bursts at 0x2B starved the
@@ -177,37 +185,60 @@ extern "C" void lsw_offcore_begin_on(int target_core, int new_prio) { lsw_offcor
 // Any core of target_mask (the walk with A/B state f, kernel_stubs.cpp: cores 1 and 2), the kernel choosing among them.
 extern "C" void lsw_offcore_begin_mask(int ideal_core, unsigned target_mask, int new_prio) {
     s32 core = 0; u64 mask = 0;
-    if (R_FAILED(svcGetThreadCoreMask(&core, &mask, CUR_THREAD_HANDLE))) { g_offcore_prev_core = -1; return; }
-    if (core < 0) core = 0;   // "saved" is now only a flag that a return is due; the mask names the cores
-    s32 prio = 0;
-    g_offcore_prev_prio = R_SUCCEEDED(svcGetThreadPriority(&prio, CUR_THREAD_HANDLE)) ? prio : -1;
-    g_offcore_prev_core = core; g_offcore_prev_mask = mask;
-    offcore_mark(CUR_THREAD_HANDLE, true);
+    if (g_offcore_depth >= kOffcoreDepth) {   // too deep: move anyway, the matching end leaves the placement as it is
+        ++g_offcore_lost;
+        if (g_offcore_overflow.fetch_add(1) < 4) { printf("[OFFCORE] nesting past %d moves; not saved\n", kOffcoreDepth); fflush(stdout); }
+    } else {
+        // A failed read pushes "nothing to restore" (core -1), so begins and ends stay paired.
+        OffcoreSaved& sv = g_offcore_saved[g_offcore_depth++];
+        sv.core = -1; sv.mask = 0; sv.prio = -1;
+        if (R_SUCCEEDED(svcGetThreadCoreMask(&core, &mask, CUR_THREAD_HANDLE))) {
+            if (core < 0) core = 0;   // only a flag that a return is due; the mask names the cores
+            s32 prio = 0;
+            sv.prio = R_SUCCEEDED(svcGetThreadPriority(&prio, CUR_THREAD_HANDLE)) ? prio : -1;
+            sv.core = core; sv.mask = mask;
+        }
+        if (g_offcore_depth == 1) offcore_mark(CUR_THREAD_HANDLE, true);
+        if (sv.core < 0) return;
+    }
     svcSetThreadPriority(CUR_THREAD_HANDLE, new_prio);
     svcSetThreadCoreMask(CUR_THREAD_HANDLE, ideal_core, target_mask);
 }
+// For [FREETHREAD] and tests: placements saved on this thread, ends without a begin (process-wide), begins past the stack.
+extern "C" int lsw_offcore_depth() { return g_offcore_depth; }
+// The calling thread's placement now (kernel_stubs.cpp checks it when a free state ends; build 209). 1 when read.
+extern "C" int lsw_thread_placement(int* core, unsigned long long* mask, int* prio) {
+    s32 c = -9, p = -1; u64 m = 0;
+    if (R_FAILED(svcGetThreadCoreMask(&c, &m, CUR_THREAD_HANDLE)) || R_FAILED(svcGetThreadPriority(&p, CUR_THREAD_HANDLE))) return 0;
+    *core = c; *mask = m; *prio = p;
+    return 1;
+}
+extern "C" uint64_t lsw_offcore_unmatched() { return g_offcore_unmatched.load(); }
 extern "C" void lsw_offcore_begin_prio(int new_prio) { lsw_offcore_begin_on(2, new_prio); }
 extern "C" void lsw_offcore_end() {
-    if (g_offcore_prev_core < 0) return;
+    if (g_offcore_lost > 0) { --g_offcore_lost; return; }
+    if (g_offcore_depth <= 0) {   // an end with no begin: callers expect a no-op (offturn_rejoin after its own end, ...)
+        if (g_offcore_unmatched.fetch_add(1) < 4) { printf("[OFFCORE] end with nothing saved (ignored)\n"); fflush(stdout); }
+        return;
+    }
+    const OffcoreSaved sv = g_offcore_saved[--g_offcore_depth];
+    if (g_offcore_depth == 0) offcore_mark(CUR_THREAD_HANDLE, false);
+    if (sv.core < 0) return;
     // Run 22: guest threads start with ideal core -1 and mask 7 (cores 0-2), and putting back "-1" sometimes left the thread where
     // the move had put it ([OFFCORE] saved core 1 prio 0x30: the file loader stuck beside the render thread at a higher priority).
     // The lowest core of the saved mask is named as the ideal core instead.
-    const s32 home = g_offcore_prev_core >= 0 ? g_offcore_prev_core : -1;
-    const s32 ideal = g_offcore_prev_mask ? s32(__builtin_ctzll(g_offcore_prev_mask)) : 0;
-    const Result rc = svcSetThreadCoreMask(CUR_THREAD_HANDLE, ideal, g_offcore_prev_mask);
-    (void)home;
+    const s32 ideal = sv.mask ? s32(__builtin_ctzll(sv.mask)) : 0;
+    const Result rc = svcSetThreadCoreMask(CUR_THREAD_HANDLE, ideal, sv.mask);
     if (R_FAILED(rc) && g_offcore_logs.fetch_add(1) < 12) { printf("[OFFCORE] return failed: rc 0x%X\n", rc); fflush(stdout); }
-    if (g_offcore_prev_prio >= 0) svcSetThreadPriority(CUR_THREAD_HANDLE, g_offcore_prev_prio);
+    if (sv.prio >= 0) svcSetThreadPriority(CUR_THREAD_HANDLE, sv.prio);
     if (g_offcore_logs.fetch_add(1) < 12) {
         s32 core = -9, prio = -1; u64 mask = 0;
         svcGetThreadCoreMask(&core, &mask, CUR_THREAD_HANDLE);
         svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
-        printf("[OFFCORE] back: saved core %d mask %llx prio %x, now core %d mask %llx prio %x\n", g_offcore_prev_core,
-               (unsigned long long)g_offcore_prev_mask, g_offcore_prev_prio, core, (unsigned long long)mask, prio);
+        printf("[OFFCORE] back (depth %d): saved core %d mask %llx prio %x, now core %d mask %llx prio %x\n", g_offcore_depth, sv.core,
+               (unsigned long long)sv.mask, sv.prio, core, (unsigned long long)mask, prio);
         fflush(stdout);
     }
-    g_offcore_prev_core = -1;
-    offcore_mark(CUR_THREAD_HANDLE, false);
 }
 
 // ── Fourth core (LSWTCS_CORE3=1), after bo2-360-nx's route, techniques only ──────────────────────────────────────────
