@@ -1438,3 +1438,7 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   the console.
 - **Run 298 (206p, `play`, gameplay 10's states bm, bmW, bmyz, bmWyz):** level at 158 s, done, no crash, no `[SCHEDWATCH]`.
 - Runs archived under `private/runs/run295-build199pgo3` ... `run298-build206p`.
+- **Gameplay 10 restaged with build 206p** (`private/console/stage-pgo206.json`, label `r206p`; `switch/lotr/lotr.nro` NRO
+  `70515173`, 57,948,357 bytes; `env.txt` unchanged `84f304b8`; `keep/lotr-build206p-r206p.elf`): the same in-session A/B (bm,
+  bmW, bmyz, bmWyz), now on the PGO build. PGO's own share is not separable in that session; gameplay 9 (same route, bm) is the
+  rough cross-session reference.
