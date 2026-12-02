@@ -46,4 +46,7 @@ wait 800
 end
 stick L 0 0
 end
+log train: idle 130 s so a periodic PGO snapshot (every 2 minutes) covers the moves before the script ends the run
+wait 130000
 log train done
+done

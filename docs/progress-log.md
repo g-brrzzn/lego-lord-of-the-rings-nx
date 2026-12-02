@@ -1418,3 +1418,23 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   in-level streaming was seen on the test route (0 calls a second after the load). **x stays off by default**, kept for a
   session that measures the level entry itself.
 - Runs archived under `private/runs/run291-build203` ... `run294-build205` (LZX, ELF hardlinks).
+
+## PGO trained in the emulator: build 206p (1 December 2026)
+
+- **Training (run 295):** the instrumented pgo3 build (build 199's code: the game code is unchanged since, the runtime changed in
+  `kernel_stubs.cpp`, `bo_check.cpp`, `gl_backend.cpp` and the new `inflate_offturn.cpp`) in the emulator with
+  `tests/scripts/lotr_train_emu.txt` (new: lotr_gameplay2.txt's route without captures or A/B toggles, then 4 rounds of walking
+  in four directions, camera, jumps, attacks, walking while attacking, then 130 s idle for a periodic snapshot; A/B bm and bmW
+  every 15 s, WALKOFF_MIN 256 on core 1). 526 s, 4 snapshots, the last after the moves (5.1 MB, 68 objects). The script lacked
+  `done` (fixed afterwards), so the run reads "failed" at its end; nothing else went wrong. The old level-only stream of run 275
+  is kept in `private/pgo-emu/old`.
+- **Profile:** `tools/pgo_merge.py private/pgo-emu/t1 --profile-dir private/pq`: 68 `.gcda`, summaries set.
+- **Build 206p:** `build/switch-pgo3` reconfigured `LSW_PGO=use`, NACP `0.0.1-r206p`: build 205's code with the profile (70
+  objects compiled with `-fprofile-use`; ELF 253 MB against 245 MB). The instrumented NRO is kept as
+  `keep/lotr-build199-pgo3.nro`; `build/switch-pgo3` must be reconfigured `LSW_PGO=generate` to make it again.
+- **Emulator, same still view (`perf`, default state):** run 296 (205) swap p50 52.8 ms, main 22.2 ms a replay, 270.9 ns per
+  guest call; run 297 (206p) 52.8 ms, 21.9 ms, 268.1 ns (-1 %). The emulator retranslates the ARM code, so PGO's gains (block
+  layout, branch order, inlining) mostly do not survive there: **not a measurement**. TCS measured the main thread ~11 % faster on
+  the console.
+- **Run 298 (206p, `play`, gameplay 10's states bm, bmW, bmyz, bmWyz):** level at 158 s, done, no crash, no `[SCHEDWATCH]`.
+- Runs archived under `private/runs/run295-build199pgo3` ... `run298-build206p`.
