@@ -67,7 +67,8 @@ extern "C" void lsw_free_ab_set(int on);                        // kernel_stubs.
 extern "C" void lsw_free_main_ab_set(int on);                   // kernel_stubs.cpp: y (the main thread beside the turn)
 extern "C" void lsw_free_job_ab_set(int on);                    // kernel_stubs.cpp: j (the job workers beside the turn, core 1)
 extern "C" void lsw_free_main_core1_set(int on);                // kernel_stubs.cpp: z (a free main thread on core 1, not core 2)
-extern "C" void lsw_free_spread_set(int on);                    // kernel_stubs.cpp: 1 (build 215: free main thread on cores 0-2)
+extern "C" void lsw_clearquad_misses(unsigned long long out[6]);   // kernel_stubs.cpp (build 216)
+extern "C" void lsw_free_spread_set(int mask);                  // kernel_stubs.cpp: 1 (build 215: free main thread on cores 0-2; 216: the mask)
 extern "C" void lsw_prep_memo_set(int on);                      // gl_bridge.cc: P
 extern "C" void lsw_xma_async_set(int on);                      // lsw_xma.cc: X
 #ifdef LSW_GAME_LOTR
@@ -3895,7 +3896,9 @@ void ab_cycle_tick() {
     // Console gameplay 11 (build 211p, handheld, level, 15 s windows without captures): bmyz +33.1 % frames/s (90 %: +24.0 to
     // +42.2, 3 windows each) against bm; bmWyz +16.8 %, bmW +9.2 % (not shown), bms -4.8 % (not shown). y and z are in the
     // default since build 212; LSWTCS_ABSTATES=MPSHBIkwregdqnbm turns them off.
-    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz");
+    // Console gameplay 12 (build 215p, handheld, level from 330 s, 15 s windows, 7-8 each): bmyz1 +30.8 % frames/s (90 %: +25.2 to
+    // +36.3) against bmyz, 17.98 against 13.75; 1 is in the default since build 216; LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz turns it off.
+    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1");
 #else
     static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MA,M,A");
 #endif
@@ -3990,6 +3993,10 @@ void ab_cycle_tick() {
             printf("[CLEARQUAD] state %s: clear rectangles cleared %llu, writing nothing %llu, drawn (state not a clear) %llu%c", g_ab_state.c_str(),
                    (unsigned long long)(g_clearquad_done - l_cd), (unsigned long long)(g_clearquad_empty - l_ce), (unsigned long long)(g_clearquad_refused - l_cr), 10);
             l_cd = g_clearquad_done; l_ce = g_clearquad_empty; l_cr = g_clearquad_refused;
+            unsigned long long miss[6];
+            lsw_clearquad_misses(miss);
+            printf("[CLEARQUAD] state %s: the clear VS not marked: not a rect list %llu, not auto-index %llu, not 3 vertices %llu, viewport under 4096 %llu, fetch %llu, z differs %llu%c",
+                   g_ab_state.c_str(), miss[0], miss[1], miss[2], miss[3], miss[4], miss[5], 10);
         }
         {
             static uint64_t l_c7;
@@ -4027,10 +4034,15 @@ void ab_cycle_tick() {
     // 1 (build 215, "spread"): the guest threads on the turn one above (0x3A) the render and free main threads, which then get cores
     // 0-2 (ideal core 1) instead of one core each, so the kernel can put them on whichever core goes idle (kernel_stubs.cpp g_free_spread).
     lsw_guest_place_set(has('G') ? 0x2E : has('1') ? 0x3A : 0, has('C') ? 1 : 0);
-    lsw_free_spread_set(has('1'));
+    // 4 (build 216): with 1, cores 0-3 when the process has core 3 (a forwarder launch with "CPU Cores: 4": gameplay 12 had mask
+    // 0xF and the guest threads started with mask 0xF already); the same as 1 otherwise. Core 3 also runs system services, which
+    // sit above our priorities and preempt us there.
+    static const bool proc_core3 = [] { u64 m = 0; return R_SUCCEEDED(svcGetInfo(&m, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0)) && (m & 8); }();
+    const int spread_mask = has('1') ? (has('4') && proc_core3 ? 0xF : 7) : 0;
+    lsw_free_spread_set(spread_mask);
     {
         static int render_mask = 0;
-        const int want = has('1') ? 7 : 2;
+        const int want = spread_mask ? spread_mask : 2;
         if (want != render_mask && R_SUCCEEDED(svcSetThreadCoreMask(CUR_THREAD_HANDLE, 1, u64(want)))) render_mask = want;
     }
     lsw_prep_memo_set(has('P'));

@@ -1841,3 +1841,56 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
   `env.txt` `c26dc322...` (9,004 bytes: the fourth state), script unchanged; ELFs `keep/lotr-build215p-r215p.elf`,
   `keep/lotr-build215-emu.elf`. The 214p read-me is kept as `keep/LEIA-ME-gameplay12-214p.md`.
 - **Archives:** `private/runs/run332-build215`, `run333-build215p`, ELF hardlinks, LZX.
+
+## Console gameplay 12 (build 215p, handheld, forwarder launch, 2 December 2026): spread (1) +30.8 %; the fourth core's mask is there; the GPU is next in handheld
+
+- **Session:** 771 s, launched from a sphaira forwarder with "CPU Cores: 4" and the 39-bit address space (Gabriel): `[NX] process
+  core mask 0xF`; memory unchanged (TotalMemory 3,189 MB, heap 3,093 MB). The script gave up at 44 s (a button press: "the player
+  took over"); level from ~330 s; 52 A/B switches of 15 s. No crash, no `[SCHEDWATCH]`. Only the two automatic captures (replays
+  800 and 1300, menus, states yz1 and yz). Archived as `private/runs/console-gameplay12-build215p` (ELF hardlink, LZX).
+- **With mask 0xF the guest threads start with mask 0xF** (hwprof headers: `c0/mf/p3b`): the turn holders could already use core 3
+  in every state. LSWTCS_CORE3 was not set, so no host thread was moved there.
+- **A/B (`tools/ab_windows.py --from 330 --skip-gaps 1.0 --base MPSHBIkwregdqnbmyz`, 7-8 windows a state):**
+
+  | State | Windows | frames/s | dt p50 | Against bmyz (90 %) |
+  |---|---|---|---|---|
+  | bm | 8 | 12.53 | 79 ms | -8.9 % (-14.5 to -3.2) |
+  | **bmyz** | 7 | 13.75 | 71 ms | |
+  | **bmyz1** | 8 | **17.98** | 52 ms | **+30.8 % (+25.2 to +36.3), shown** |
+  | bmyzi | 7 | 13.41 | 71 ms | -2.5 % (-10.9 to +5.9) |
+
+  From t 0 the first bmyz window (23.3 fps, the intro, before the level) inflates bmyz's spread; `--from 330` is the level only.
+  yz against bm is +9.7 % here (gameplay 11: +33.1 %): bm gained most from 213's removal of the `[VFBOUNDS]` scan and from the
+  turn holders' new mask 0xF (bm 9.70 -> 12.53 across sessions; not separable). **1 is in the default from build 216.**
+- **Placement:** 8 `[PLACEMENT]` put-backs of guest_00000000 from prio 3a to 3b (the guard's home is the start prio, state 1 sets
+  0x3A): it biases 1 down a little, if at all. Free returns all home.
+- **GPU (`[GLGPU]`, level frames from replay 4900, `tools/state_metrics.py`, new):** p50 45-46 ms in every state (yz1 44.9);
+  `gpu_load` 73 % in yz and yz1, 60 % in bm and yzi (5 s samples). At yz1's 52 ms frame the handheld GPU is close to the limit:
+  ~22 frames/s is its ceiling as it stands. Split of a yz1 frame (replay 16050, 44.2 ms): plain draws 29.6 ms (2,069), **resolves
+  9.3 ms (39)**, **rects 4.0 ms (14, not converted to clears)**, present 0.9. By program (82 frames): PS 6A920C7F 4.9 ms (262
+  draws), PS 4AC0A42C 3.8 (1 draw), **program 8 (no PS, rect list) 3.5 ms over 11-12 draws**, program 1057 (no PS, depth-only)
+  3.0 (677), PS E89B71FB 3.0 (3). `[CLEARQUAD]` converted ~2,300 a window (~8 a frame) and refused none, so program 8's rects are
+  rects the record step never marked (another VS, viewport or vertex layout): the next look.
+- **Hitches (level, without captures):** 68 in ~7 min, 10.9 s beyond the frame, most file loads around replays 11,420-11,590 (one
+  area). Heap at the end: 2,824 of 3,093 MB in use, 268 MB free: no room for a large file cache.
+- **i:** its windows cost -2.5 % (not shown); no capture fell in them, so the picture is unverified. Gabriel's own observation
+  decides; gameplay 13 keeps it.
+
+## Build 216: spread (1) in the default; state 4 (core 3 for the free main and render threads); why clear-VS draws stay drawn (2 December 2026, runs 334-335)
+
+- **Build 216:** the default state is `MPSHBIkwregdqnbmyz1` (`LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz` turns 1 off).
+  `lsw_free_spread_set` takes a mask: state `4` (with 1) gives the free main thread and the render thread mask 0xF when the
+  process has core 3 (`svcGetInfo(InfoType_CoreMask)`), else the same as 1. A new `[CLEARQUAD] state ...: the clear VS not marked`
+  line counts the draws of VS 5586AD25909212EC (no PS) left as geometry, by reason (rect list, auto-index, 3 vertices, viewport,
+  fetch, z).
+- **Run 334 (216 without the new line, `play`):** level at 216 s, done, no crash; only the default state ran (`quick_test.py
+  --states` applies to `perf` only: use `--env LSWTCS_ABSTATES=... --env LSWTCS_ABCYCLE=8` for `play`); bmyz1 34.2 fps, 9
+  windows. Its build was replaced in place (no ELF).
+- **Run 335 (216, `play`, the gameplay 13 states every 8 s):** level at 194 s, done, no crash; process mask 0x7 in the emulator,
+  so 4 = 1 there; 1-3 level windows a state (too few to compare). Unmarked clear-VS draws: all "not 3 vertices" (215-303 a window,
+  ~1 a frame: the n=6 draw at pitch 960 seen in gameplay 11's captures); none for any other reason. Whether the console's ~12
+  program-8 draws a frame are these is for gameplay 13's line to say.
+- **Gameplay 13 staged with build 216p** (`stage-pgo216.json`, label r216p): `lotr.nro` `06eea879...` (57,993,413 bytes),
+  `env.txt` `5880be0e...` (9,365 bytes: states bmyz1, bmyz14, bmyz1i, bmyz; `ABTOGGLE` bmyz1i), script unchanged; ELFs
+  `keep/lotr-build216p-r216p.elf`, `keep/lotr-build216-emu.elf`. Handheld, forwarder launch. The gameplay 12 read-me is kept as
+  `keep/LEIA-ME-gameplay12.md`.

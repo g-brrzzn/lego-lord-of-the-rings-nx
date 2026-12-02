@@ -1,74 +1,66 @@
-# Handoff: where the work stands and where it goes next (2 December 2026, build 215)
+# Handoff: where the work stands and where it goes next (2 December 2026, build 216)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
-- **Last commit:** build 215 (state `1`, spread). Builds 213-215 are emulator-checked only; the console last ran 211p
-  (gameplay 11).
-- **Console speed so far (handheld, level):** gameplay 6: 7.9 fps; gameplay 9 (197): bm +72 % against the old default;
-  gameplay 11 (211p): `yz` +33 % (90 %: +24 to +42), now the default. Since then, emulator only: 213 removed ~23 ms a frame of a
-  diagnostic left on (`[VFBOUNDS]`) and skips ~1,000 draws with no output; 214 gives back ~20 % of core 2 (XMA scan) and
-  2.2-3.5 ms of handheld GPU (clear rectangles); 215 adds state `1`.
-- **Staged and waiting for Gabriel:** gameplay 12 with **215p**, `private/console/` (`LEIA-ME.md` in Portuguese, `sd/` to copy,
-  `stage-pgo215.json`, label r215p, ELF `keep/lotr-build215p-r215p.elf`). Handheld. States every 15 s, no combo:
-  `MPSHBIkwregdqnbmyz` (default), `...yz1` (spread), `...yzi` (EDRAM depth restore under the far blur), `MPSHBIkwregdqnbm`
-  (old default).
-- **Uncommitted:** nothing after the build 215 commit (check `git status`).
+- **Last commit:** build 216: state `1` (spread) in the default; state `4` (with 1, the free main and render threads on cores
+  0-3 when the process has core 3); a `[CLEARQUAD]` line that counts why draws of the clear VS were not converted.
+- **Console speed (handheld, level, frames/s):** gameplay 6: 7.9; gameplay 11 (211p): bmyz 12.9; **gameplay 12 (215p): bm 12.5,
+  bmyz 13.8, bmyz1 18.0** (`1` +30.8 % against bmyz, 90 %: +25.2 to +36.3). 216's default is bmyz1.
+- **Gabriel launches from a sphaira forwarder with "CPU Cores: 4" and the 39-bit address space** (gameplay 12): process mask 0xF,
+  so the guest threads start with mask 0xF; memory is unchanged (heap 3,093 MB). Builds must keep working with mask 0x7 too
+  (hbmenu), which `4` does (it falls back to 1).
+- **Handheld is now close to GPU-bound:** `[GLGPU]` 45 ms a level frame in every state, bmyz1's frame 52 ms: ~22 frames/s is the
+  GPU's ceiling as it stands. CPU work now pays mostly in docked mode; handheld needs GPU cuts.
+- **Staged for Gabriel:** gameplay 13 with **216p**, `private/console/` (`LEIA-ME.md` in Portuguese, `stage-pgo216.json`, label
+  r216p, `lotr.nro` `06eea879...`, ELF `keep/lotr-build216p-r216p.elf`; emulator run 335: no crash). Handheld, forwarder launch. States every 15 s: `...bmyz1` (default), `...bmyz14` (core 3), `...bmyz1i` (the depth
+  restore: gameplay 12 had no capture in its windows), `...bmyz` (1's check).
 
-## When gameplay 12's logs arrive
+## When gameplay 13's logs arrive
 
-Archive first (`private/runs/runN-build215p`, ELF hardlink from `keep/`, `compact /c /s:<dir> /exe:lzx /q`), then, in order:
-1. `python tools/ab_windows.py <run> --from <level start s> --skip-gaps 1.0`: `yz1` against `yz` (the question), `yz` against
-   `bm` (repeat of gameplay 11), `yzi` against `yz` (the restore's cost). Recipe 1 first: did each state really switch back?
-   - `yz1`'s 90 % interval clears 0: make `1` part of the default (`LSWTCS_ABSTATES` default string in the profile and wherever
-     TCS-style defaults live), with its letter as the switch.
-   - It does not: say "suggestive, not shown" or "worse", and look at `[THREADCPU]` per state (render and main CPU) and
-     `[SCHEDWATCH]` / `[PLACEMENT]` (recipes 6, 7, 15).
-2. `python tools/placement_report.py <run>`: every free thread back home (state `1` returns main with mask 7 prio 3a: home).
-3. `python tools/sharpness.py` on the captures, by state (frames.log `# ab` lines): `i` should be sharp (gameplay 11:
-   sharpness /18 after PS 5E91DF66 without it). Look for black outlines, missing objects, flicker in the `i` windows. If sharp
-   and clean: `i` becomes the default.
-4. `python tools/hitch_report.py <run>` by state.
-5. hwprof by state (recipes 5, 17, 19): `tools/hwprof_report.py <dir> --elf <elf> --nm
-   C:/devkitPro/msys2/opt/devkitpro/devkitA64/bin/aarch64-none-elf-nm.exe --band 2 --state <full state name>` (the full name,
-   not the index), then `tools/hwprof_where.py <hwprof.txt> <elf> <thread> <function> --band 2 --tag N --inline 3`.
-6. `[GLGPU]` by program (recipe 9) to rank the GPU again after 213/214's cuts.
+Archive first (`private/runs/console-gameplay13-build216p`, ELF hardlink from `private/console/keep/`, `compact /c /s:<dir>
+/exe:lzx /q`). Then, in order:
+1. Find the level start: heavy frames per 15 s (progress log, gameplay 12) or the script's "in the level" line; the script
+   gives up when Gabriel touches the pad, which is fine.
+2. `python tools/ab_windows.py <run> --from <level start s> --skip-gaps 1.0 --base MPSHBIkwregdqnbmyz1`: `14` against `1`,
+   `1i` against `1`, `yz` against `1`.
+3. `python tools/state_metrics.py <run> --from-replay <level replay>`: GPU ms and `gpu_load` per state.
+4. `[CLEARQUAD]` lines: how many clear-VS draws were not marked, and why (rect list, auto-index, 3 vertices, viewport, fetch,
+   z). That decides the fix for program 8's ~3.5 ms (below).
+5. `python tools/placement_report.py`, `python tools/hitch_report.py <stdout.log> --from <s> --skip-captures`.
+6. `tools/sharpness.py` on captures in `i` windows (frames.log `# ab` lines say which state a capture fell in).
 
-Reply to Gabriel in Portuguese with the numbers (fps per state, intervals), what became default, what is unverified.
+## Ranked next ideas
 
-## Ranked next ideas (largest expected gain first; none started)
+Handheld (GPU, 45 ms a level frame; split of a bmyz1 frame: plain draws 29.6 ms, resolves 9.3 ms over 39, rects 4.0 ms over 14):
+1. **Resolves, ~9-11 ms over 39-45 a frame.** The largest single block. Per resolve: what reads its copy, its size and format
+   (`[GLDRAWCAP] RESOLVE` lines of a level capture: 1280x720 colour and depth copies, 640x360 copies). Candidates: skip copies
+   nobody reads before the next overwrite, sample the render target in place instead of copying (recipe 10 first).
+2. **The ~12 clear-VS rects a frame still drawn (program 8, 3.5 ms).** Same VS 5586AD25909212EC, no PS, 3 vertices, viewport
+   8192; colour mask F or FFFF on some. The 216 `[CLEARQUAD]` line says which condition they miss.
+3. **PS 4AC0A42C, 3.8 ms for one additive draw** (128 triangles over the screen): overdraw; a lower-resolution pass or fewer
+   layers would be a visual change (ask Gabriel).
+4. Internal resolution in handheld (a scaled 1280x720 target) is the blunt fallback: a quality trade, Gabriel's call.
 
-1. **The walk under the game's D3D critical section 83010AB4.** The PM4 walk runs synchronously at the kicks
-   (`lotr_kick_walk`), on the turn, inside that section; the main thread's waits are 53 % on it. Moving the walk off the
-   turn was tried as an async walker (`LSWTCS_LOTR_ASYNCKICK=1`, run 232) and was worse; a narrower step: shorten the walk
-   itself (hwprof `ring` site, recipe 17) or release the section before the record copy. CPU-bound in docked mode.
-2. **The fourth core.** `LSWTCS_CORE3=1` (`lsw_core3_begin` in `platform_switch.cpp`) needs process mask 0xF: a sphaira
-   forwarder with "CPU Cores: 4". Gabriel's step (ask him to make one); then a state that puts mesa_worker or the XAudio
-   thread on core 3. Not available from hbmenu (mask 0x7).
-3. **G-buffer resolve hand-over (2-4 ms of handheld GPU, risky):** the resolves copy whole targets the next pass could read
-   in place. Check every reader first (recipe 10).
-4. **Render-thread CPU (~23 ms a replay on core 1 in gameplay 11):** profile it per state once `1` is measured; the GL state
-   cache and the record arena copies are the candidates.
-5. **Stretched triangles (VS 949E25BE):** the draw reads exactly twice its fetch size; both index and vertex buffers come from
-   the memexport copy (`lotr_memexport_cpu`, shader 91708C9DCC609E7F). Next look: the shader's translated GLSL and the copy's
-   source bytes (progress log, build 213). A visual bug and probably fill cost.
-6. **State `j` (job workers off the turn)** failed in runs 274/282/283; retry only after the placement guard fixes of 212.
-7. **RAM:** ~393 MB free in the level (3,093 MB heap). Room for a small cache only; nothing planned (stutters without
-   captures were rare).
+Docked / CPU:
+5. **The walk under the game's D3D critical section 83010AB4** (main waits on it 53 %): shorten the walk (hwprof `ring`,
+   recipe 17). The async walker was worse (run 232).
+6. **Core 3 for host threads:** `LSWTCS_CORE3=1` moves the XMA worker, file writer and log writer there (platform_switch.cpp,
+   with a meter); untested with the forwarder. Would free core 2 for Mesa and XAudio.
+7. Render-thread CPU, state `j` (job workers free; failed in runs 274/282/283), the stretched triangles (VS 949E25BE, 2x
+   over-read from the memexport copy).
 
-## How to build and check (exact commands)
+## How to build and check
 
 - Emulator build: `/c/devkitPro/msys2/usr/bin/bash.exe -lc 'cd /c/path/to/lotr360-nx && sh tools/build_switch.sh lotr_nro'`
-  (plain `sh` fails on a CMakeCache path mismatch). ~2-25 min; GameCode rebuilds take 25 min (see memory: never renormalise
-  line endings).
-- PGO build for the console: in `build/switch-pgo3`, set `-DLSW_NACP_VERSION=0.0.1-rNNNp` with devkitPro's cmake, then
+  (plain `sh` fails on a CMakeCache path mismatch). Never renormalise line endings (25-minute GameCode rebuild).
+- PGO console build: in `build/switch-pgo3`, set `-DLSW_NACP_VERSION=0.0.1-rNNNp` with devkitPro's cmake, then
   `LSW_BUILD_DIR=build/switch-pgo3 sh tools/build_switch.sh lotr_nro` through the same bash.
-- Emulator check: `python tools/quick_test.py play --nro` (60 s in the level, ~4 min) or `picture`; `--env K=V` for a
-  switch. `docs/05-test-toolbox.md`.
+- Emulator check: `python tools/quick_test.py play --states A,B --cycle 8` (~5-7 min). `docs/05-test-toolbox.md`.
 - Stage: copy the last `private/console/stage-pgoNNN.json`, edit name and play text, `python tools/stage_console.py
-  private/console/stage-pgoNNN.json rNNNp`; hash `sd/` files into `LEIA-ME.md`; keep the old read-me in `keep/`.
+  private/console/stage-pgoNNN.json rNNNp`; hash the `sd/` files into `LEIA-ME.md`; keep the old read-me in `keep/`.
 
 ## Rules that bite (full list in CLAUDE.md)
 

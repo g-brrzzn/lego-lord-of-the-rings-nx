@@ -186,6 +186,17 @@ what it showed, and why it works.
 - **Clear quads:** `[GLGPU]` "rects" per level frame is the game's clear rectangles (`vp=...8192x8192` in `[GLDRAWCAP]`); with
   `cmask`, `zctl` and `ps=n` it tells which ones write depth or stencil (recipe 18 drops the rest).
 
+## 20. After a CPU gain, check whether the GPU became the ceiling
+
+- A state that shortens the frame on the CPU side gains only down to the GPU's own time. `tools/state_metrics.py <run>
+  --from-replay N` gives `[GLGPU]` ms (timer queries on sampled frames) and `[CLOCK] gpu_load` per state; compare the GPU ms with
+  the state's frame time (dt p50 from `ab_windows.py`).
+- **What it found (gameplay 12):** bmyz1's frame was 52 ms and the GPU's 45 ms in every state, so the next CPU gain in handheld
+  can buy at most ~15 %; the GPU split of one frame (`[GLGPU] replay` line: plain, rects, resolves, present) then ranks the GPU
+  work (resolves 9.3 ms over 39 copies came out as the largest block after the scene's draws).
+- **Read the window order too:** a state whose first window falls before the level (intro, 23.3 fps) inflates its spread; start
+  `--from` at the level (heavy frames per 15 s bucket from frames.log).
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -194,4 +205,5 @@ what it showed, and why it works.
 | `tools/glprof_states.py` | Render stages per state (`--list`: every interval in order) |
 | `tools/hwprof_where.py` | One thread's samples inside one function, by source line or caller chain, weighted by count; `--inline N`: the inline chain of the N hottest addresses |
 | `tools/ab_windows.py --skip-gaps 1.0` | Per-state frames/s; drops windows holding a capture's freeze |
+| `tools/state_metrics.py` | Per-state `[GLGPU]` GPU ms and `gpu_load` from stdout.log |
 | `tools/sharpness.py` | Laplacian variance of pictures (whole and 3x3 grid): the step where it drops is the pass that softens |

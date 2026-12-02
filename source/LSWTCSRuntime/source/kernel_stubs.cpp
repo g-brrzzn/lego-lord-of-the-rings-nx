@@ -2413,9 +2413,11 @@ extern "C" void lsw_free_main_core1_set(int on) { g_free_main_core1.store(on != 
 // XMA worker's ~19 ms gone in build 214), core 0 the turn (~60 ms then, less without the [VFBOUNDS] scan), idle whenever the turn
 // holder blocks. With 1 the guest threads on the turn run at 0x3A (one above the render and free main threads' 0x3B), so a free
 // thread on core 0 never holds back the turn, and the render thread gets cores 0-2 as well (gl_backend.cpp).
-static std::atomic<bool> g_free_spread{false};
-extern "C" void lsw_free_spread_set(int on) { g_free_spread.store(on != 0, std::memory_order_relaxed); }
-static inline int free_ideal_core(unsigned mask) { return mask == 7u ? 1 : mask ? __builtin_ctz(mask) : 1; }
+// Console gameplay 12 (215p, handheld, level): bmyz1 +30.8 % frames/s against bmyz (90 %: +25.2 to +36.3), default since build 216.
+// Build 216: the argument is the mask (7, or 0xF with state 4 when the process has core 3: a forwarder launch), 0 off.
+static std::atomic<unsigned> g_free_spread{0};
+extern "C" void lsw_free_spread_set(int mask) { g_free_spread.store(unsigned(mask) & 0xFu, std::memory_order_relaxed); }
+static inline int free_ideal_core(unsigned mask) { return (mask & 7u) == 7u ? 1 : mask ? __builtin_ctz(mask) : 1; }
 static thread_local unsigned t_free_mask = 0;   // the core mask this free thread was placed on (0: lsw_offcore_begin's own)
 static thread_local uint64_t t_free_since = 0;
 static std::atomic<uint64_t> g_free_on{0}, g_free_off{0}, g_free_borrows{0}, g_free_ns{0};
@@ -2486,7 +2488,7 @@ static void free_switch() {
     static const int main_prio = [] { const char* e = getenv("LSWTCS_FREEMAIN_PRIO"); return e ? int(strtol(e, nullptr, 0)) : 0x3B; }();
     static const unsigned job_mask = [] { const char* e = getenv("LSWTCS_FREEJOB_MASK"); return e ? unsigned(strtoul(e, nullptr, 0)) : 2u; }();
     static const int job_prio = [] { const char* e = getenv("LSWTCS_FREEJOB_PRIO"); return e ? int(strtol(e, nullptr, 0)) : 0x3B; }();
-    const unsigned mask = t_free_candidate == 2 ? (g_free_spread.load(std::memory_order_relaxed) ? 7u : g_free_main_core1.load(std::memory_order_relaxed) ? 2u : main_mask)
+    const unsigned mask = t_free_candidate == 2 ? (g_free_spread.load(std::memory_order_relaxed) ? g_free_spread.load(std::memory_order_relaxed) : g_free_main_core1.load(std::memory_order_relaxed) ? 2u : main_mask)
                         : t_free_candidate == 3 ? job_mask : 0u;
     const int prio = t_free_candidate == 3 ? job_prio : main_prio;
     if (want && g_guest_free && mask != t_free_mask) {   // z changed while free: the same thread, another core
@@ -6723,6 +6725,10 @@ static void gpu_shm_carry_uploads(const LswGpuFrame& from, LswGpuFrame& to) {
         dbg_ram("[SHMRES] published frame replaced before replay (#%llu): %zu uploads carried over\n", (unsigned long long)n, to.prelude.size());
 }
 // Returns true if the draw was recorded (caller then skips the CPU XVS path).
+// Build 216: draws of the clear VS 5586AD25909212EC (no PS) not marked as clear rectangles, by reason: 0 not a rect list, 1 not
+// auto-index, 2 not 3 vertices, 3 viewport under 4096, 4 fetch constant 0 not a usable vertex fetch, 5 the 3 z differ.
+static std::atomic<uint64_t> g_clearquad_miss[6];
+extern "C" void lsw_clearquad_misses(unsigned long long out[6]) { for (int i = 0; i < 6; ++i) out[i] = g_clearquad_miss[i].exchange(0, std::memory_order_relaxed); }
 static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t dma_size,
                                  const uint8_t* inline_idx, uint32_t inline_words, uint32_t edram_mode);
 // DIAG wrapper: while the imlog_now window is open, log EVERY draw packet that reaches the recorder
@@ -7358,9 +7364,16 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
     // are the guest's; the replay clears instead of drawing when the rest of the state allows it (gl_backend.cpp, LSWTCS_GLCLEARQUAD).
     r.clear_quad = 0;
 #ifdef LSW_GAME_LOTR
+    // Build 216: why a draw of the clear VS was not marked (console gameplay 12: ~12 a level frame still drawn, 3.5 ms of handheld
+    // GPU, program 8). Counts read and reset per A/B window by lsw_clearquad_misses ([CLEARQUAD] line, gl_backend.cpp).
+    if (d.vs_key == 0x5586AD25909212ECull && !d.ps_dxbc) {
+        const int why = prim != 8 ? 0 : src != 2 ? 1 : (initiator >> 16) != 3 ? 2 : d.viewport[2] < 4096.0f ? 3 : -1;
+        if (why >= 0) g_clearquad_miss[why].fetch_add(1, std::memory_order_relaxed);
+    }
     if (prim == 8 && src == 2 && (initiator >> 16) == 3 && !d.ps_dxbc && d.vs_key == 0x5586AD25909212ECull && d.viewport[2] >= 4096.0f) {
         const uint32_t w0 = g_xe_regs[0x4800], w1 = g_xe_regs[0x4801], stride = d.vfetch_count ? d.vfetch_stride[0] : 7u;
         const uint32_t a = w0 & 0x1FFFFFFCu, vend = w1 & 3;
+        if (!((w0 & 3) == 3 && stride >= 3 && a + 3 * stride * 4 <= 0x20000000u)) g_clearquad_miss[4].fetch_add(1, std::memory_order_relaxed);
         if ((w0 & 3) == 3 && stride >= 3 && a + 3 * stride * 4 <= 0x20000000u) {   // type 3 = vertex fetch
             float v[3][3];
             for (uint32_t k = 0; k < 3; ++k)
@@ -7369,6 +7382,7 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
                     if (vend == 2) u = __builtin_bswap32(u); else if (vend == 3) u = (u >> 16) | (u << 16); else if (vend == 1) u = ((u & 0x00FF00FFu) << 8) | ((u >> 8) & 0x00FF00FFu);
                     std::memcpy(&v[k][c], &u, 4);
                 }
+            if (!(v[0][2] == v[1][2] && v[1][2] == v[2][2])) g_clearquad_miss[5].fetch_add(1, std::memory_order_relaxed);
             if (v[0][2] == v[1][2] && v[1][2] == v[2][2]) {
                 r.clear_quad = 1;
                 r.clear_quad_rect[0] = std::min({v[0][0], v[1][0], v[2][0]}); r.clear_quad_rect[1] = std::min({v[0][1], v[1][1], v[2][1]});
