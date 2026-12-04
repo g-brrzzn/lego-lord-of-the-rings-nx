@@ -2078,3 +2078,91 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
   bmyz1i, bmyz1i3; `LSWTCS_GPUBENCH=20`, `LSWTCS_GPUBENCH_AFTER=300`), script unchanged; ELFs `keep/lotr-build219p-r219p.elf`,
   `keep/lotr-build219-emu.elf`. Handheld, 12 min from launch, the pad left alone after the script; a docked session optional
   (state 4). The gameplay 14 read-me is kept as `keep/LEIA-ME-gameplay14.md`.
+
+## Open problem 3 located: Mesa's code-segment resize leaves a 3D bufctx entry on the old segment (4 December 2026, runs 342-348)
+
+- **Diagnostics (`bo_check.cpp`, `LSWTCS_BOSTALE`, off by default):** every BO's creation and deletion (thread, frame-record call
+  chain) and every bufctx entry Mesa makes (`nouveau_bufctx_refn`: bin, the BO's generation, chain) are kept. Before libdrm
+  takes a bufctx's entries (`nouveau_pushbuf_validate`, `_kick`, `_space`), an entry whose BO was deleted since prints
+  `[BOSTALE]`; a deletion while an entry still lists the BO prints `[BOLISTED]`; the second deletion prints `[BOSTALE] second
+  delete`; each Mesa code-segment resize prints `[BOTEXT]` (with the window below). `=2` also kicks the pushbuf right after a
+  resize drops the old segment. Six new `--wrap`s (bufctx refn/del, pushbuf validate/kick/space/refn); off, each is one flag
+  test. Lines also go to `bostale.log` (synchronous): **in the emulator a guest fault loses the async stdout's last lines**
+  (run 342: the decisive lines were only in `bostale.log`).
+- **The chain (Mesa 20.1 nvc0 and libdrm_nouveau 1.0.1 source, then shown in runs 342, 344, 345 and 347):**
+  1. `nvc0_draw_vbo` adds `screen->text` (the shader code segment) to `bufctx_3d` bin 250 (`NVC0_BIND_3D_TEXT`) **before**
+     `nvc0_state_validate_3d`; `nouveau_bufctx_refn` takes no reference.
+  2. A program upload in that validation finds the segment full: `nvc0_program_upload` evicts every program and
+     `nvc0_screen_resize_text_area` makes one twice the size, `PUSH_REFN`s the old one (the pushbuf's reference) and drops the
+     screen's. The pushbuf now holds the old segment's last reference; the TEXT entry still names it.
+  3. A submit before the end of that validation (a `PUSH_SPACE` in the uploads that follow fills the 512 KB buffer, or a kick)
+     runs `pushbuf_flush`, which drops that reference: the old segment is deleted. rpmalloc writes its free-list link (often
+     NULL) over offset 0, `device`.
+  4. `nvc0_state_validate`'s `nouveau_pushbuf_validate` then takes the TEXT entry: `pushbuf_kref` raises the freed block's
+     refcnt 0 -> 1 (no check).
+  5. The next submit, on whichever thread (the console's: the render thread's `arena_fence` -> `nvc0_flush`), drops it 1 -> 0:
+     `nouveau_bo_del` a second time, `nvAddressSpaceUnmap(&NULL->addr_space)` = the fault at 0x58. With a non-NULL link the
+     fault moves to `free(map_addr)` (runs 284/289's `_rpmalloc_deallocate` on a big block: segments are 0.5-4 MB).
+  - **Freer:** `pushbuf_flush` (libdrm), dropping the reference the resize's `PUSH_REFN` gave it. **Stale holder:** the 3D
+    bufctx's TEXT entry made in `nvc0_draw_vbo` for that same draw. The ownership bug is Mesa's: the resize refreshes the
+    pushbuf's reference but not the bin, and the bin owns nothing. Steps 1-4 happen on one thread inside one draw: not a race
+    between threads, and not the texture pool.
+  - **The console crash (inference, not shown on the console):** gameplay 14 session 1 died during a level load (new shaders:
+    the time of a resize); its `crash.log` has the emulator crash's register pattern (x0 0x58, the BO in x21, x19 0) and
+    x1 = 0x404260000, the BO's GPU address, 128 KB-aligned as code segments are (`align 0x20000`); the second delete was in the
+    render thread's `arena_fence` submit, i.e. "the next submit".
+- **Run 342 (bostale1, `play`, `LSWTCS_BOSTALE=2`, default states, pool off): crash at 24 s, the console's signature.**
+  `bostale.log`: segment `0x229740b30` (512 KB, made at screen creation) -> replay 487, GL thread, a `glDrawElements`:
+  `[BOTEXT]` resize to 1 MB in `nvc0_fragprog_validate` (refcnt 2 before: screen + pushbuf); forced kick; `[BOLISTED]` deleted
+  while bufctx `0x229800080` bin 250 lists it (entry made in `nvc0_draw_vbo`); `[BOSTALE] validate` of that bufctx: entry ->
+  the segment, refcnt 0, device 0x0; 237 ms later, thread 160024 (the one that made the screen) in another draw's
+  vertex-program upload
+  (`nve4_p2mf_push_linear` -> `nouveau_pushbuf_space` -> `pushbuf_flush`): `[BOSTALE] second delete`. Ryubing: x0 = 0x58,
+  x21 = `0x229740b30`, pc `nvAddressSpaceUnmap` <- `nouveau_bo_del` <- `__wrap_nouveau_bo_ref` <- `pushbuf_flush`.
+- **Run 343 (bostale1, `play` 45 s, `LSWTCS_BOSTALE=1`, `LSWTCS_BOPOOL=1`, states `...1i` and `...1ij` every 8 s, the old
+  repro's setup): done, level at 172 s, no crash.** Three resizes (replays 424, 628, 2677: 1, 2, 4 MB); each old segment was
+  deleted after its draw had reset the TEXT bin (twice by the render thread's `arena_fence` flush, once by an upload in a later
+  draw): no `[BOLISTED]`, no stale entry. So the natural window was not hit.
+- **Run 344 (bostale2, `play`, `LSWTCS_BOSTALE=2` + `LSWTCS_TEXTKEEP=1`): done, level at 190 s, no crash.** Three forced windows
+  (replays 479, 482, 1139; 1, 2, 4 MB), each old segment listed by the TEXT entry and submitted away inside the window
+  (`[BOTEXT] window closed: 1 submit`), refcnt 3 before the drop (screen + pushbuf + keep): no `[BOSTALE]`; each kept segment
+  released 120 replays later and deleted once, cleanly.
+- **Run 345 (bostale2, `play`, `LSWTCS_BOSTALE=2`): crash at 24 s, as run 342.** Replay 494, the same five lines (entry made in
+  `nvc0_draw_vbo`, `[BOLISTED]` bin 250, `[BOSTALE] validate` refcnt 0 device 0x0, window closed with 1 submit); the second
+  delete 2.9 ms after the stale validate, in a later draw's `nve4_set_tex_handles` -> `nouveau_pushbuf_space` ->
+  `pushbuf_flush`. Ryubing: x0 = 0x58, x21 = the old segment. **Forced window: 2 of 2 crash without the keep, 0 of 3 windows
+  (one run) with it.**
+- **Run 346 (bostale2, `play`, `LSWTCS_BOSTALE=1`, default states, pool off: the console's setup): done, level at 191 s.** Three
+  resizes (replays 493, 727, 1154: 1, 2, 4 MB), each old segment listed by the TEXT entry; the natural window (resize to the
+  validate that takes the entry) wrote **14,356, 14,712 and 9,548 bytes** with **65, 110 and 18 KB** left in the 512 KB command
+  buffer: no submit inside, so no crash. The third came within 9 KB of it.
+- **Why it is rare (estimate, not shown):** 3-4 resizes a session (512 KB -> 1, 2, 4, then 8 MB; after that only eviction), each
+  with a ~10-15 KB window that crashes only if the buffer fills (or a kick comes) inside it: a few percent a resize if where the
+  buffer stands is spread evenly, so roughly 5-15 % of sessions, against 2 of ~15 console sessions seen. A freed block reused
+  before the next submit hides it (the new owner then loses its buffer early instead: a later, different fault). Why the pool
+  and states j/x made it likelier in runs 282-289 is not known (timing of the load's uploads is a guess).
+- **Fix proposals (none in the default):**
+  1. **Mesa (TCS's `switch/mesa/*_edits.py`, the proper fix):** in `nvc0_program_upload`, right after a successful
+     `nvc0_screen_resize_text_area` + `nvc0_program_library_upload`: `nouveau_bufctx_reset(nvc0->bufctx_3d,
+     NVC0_BIND_3D_TEXT); BCTX_REFN_bo(nvc0->bufctx_3d, 3D_TEXT, NV_VRAM_DOMAIN(&screen->base) | NOUVEAU_BO_RD, screen->text);`
+     and the same for `bufctx_cp`/`CP_TEXT` when `screen->compute` (whether the compute bin is ever filled here: not checked).
+     Upstream Mesa's current code: not checked (gitlab refused the fetch).
+  2. **This repo, no Mesa change: `LSWTCS_TEXTKEEP=1`** (built, off by default): one extra reference on each replaced segment,
+     dropped 120 replays later; costs the old segment's 0.5-4 MB for those replays, once per resize. Emulator: no crash in 3
+     forced windows (run 344). The console has not run it. Turning it on by default is Gabriel's call (it is a crash fix, not a
+     measured speed change); TCS has the same Mesa and the same crash (its `known-issues.md`).
+- **bostale3 (the committed source):** the wraps' off path is now a flag load and a tail call (the work moved to cold functions;
+  bostale2's `__wrap_nouveau_bufctx_refn`, called for every bufctx entry, set up a 4.3 KB frame even when off).
+  - **Run 347 (`play`, `LSWTCS_BOSTALE=2`): crash at 27 s, the other signature.** Replay 507, the same chain, but this time the
+    freed block's free-list link was not NULL (`[BOSTALE] validate`: refcnt 0, device `0x2297415e0`), and the second delete
+    (an upload later in the same draw: `nve4_p2mf_push_linear` -> `nouveau_pushbuf_space` -> `pushbuf_flush`) got past
+    `nvAddressSpaceUnmap` and faulted in `_rpmalloc_deallocate` <- `nouveau_bo_del` (`free(map_addr)`): **runs 284/289's
+    signature. Both crash forms in this project's history are this one double free.** Forced windows: 3 of 3 crash without
+    the keep.
+  - **Run 348 (`boot`, no switch): done, no `[BOSTALE]`/`[BOTEXT]` line, no `bostale.log`:** the off path stays silent.
+- **Not done:** no console run with either switch; the natural crash itself was not caught with the diagnostics on (0 of 6
+  natural windows in runs 343 and 346 had a submit inside).
+- Archived: `private/runs/run342-build219bostale` ... `run348-build219bostale` (LZX; ELF hardlinks
+  `private/console/keep/lotr-build219-bostale1.elf` for 342-343, `-bostale2.elf` for 344-346, `-bostale3.elf` for 347-348).
+  These builds are build 219's objects with only `bo_check.cpp` recompiled and the six wraps added (linked by hand from
+  `build/switch`).

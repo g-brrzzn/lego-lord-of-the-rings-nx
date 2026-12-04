@@ -25,7 +25,10 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 
 - **Waiting on Gabriel:** gameplay 15, and his answer on state 7 in the default (battery).
 - **The driver crash (open problem 3)** came back in gameplay 14 session 1 (131 s, level load): `nouveau_bo_del` with a NULL
-  device <- `pushbuf_flush` <- `arena_fence`. 2 of ~15 console sessions. Not located (TCS's `reviews/BO_OWNERSHIP_REVIEW.md`).
+  device <- `pushbuf_flush` <- `arena_fence`. 2 of ~15 console sessions. **Located 4 December (runs 342-348, progress log
+  "Open problem 3 located"):** Mesa's old shader code segment, freed by a submit inside a draw's validation after a code-segment
+  resize and taken back from the 3D bufctx's TEXT entry. Candidate fix `LSWTCS_TEXTKEEP=1` (off; emulator: 0 of 3 forced
+  windows crash); the proper fix is a Mesa edit (TCS side). Diagnostics: `LSWTCS_BOSTALE=1` (`=2` forces the window).
 - **Where his logs land:** he copies `sdmc:/lotr/logs/<date>` to `private/logs/<date>`, sometimes `glprogs2` beside it; find the
   newest with `ls -t private/logs`. A `crash.log`, if any, comes beside it. Move them into `private/runs/...` before analysing
   (a shell whose cwd is inside the folder blocks the move).
