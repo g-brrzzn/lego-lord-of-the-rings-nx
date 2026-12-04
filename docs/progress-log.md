@@ -2101,3 +2101,24 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
   while the render thread plans, the prelude's `glCopyBufferSubData` deferred until after the join and unmap (a copy from a mapped
   buffer is invalid), the held-frame path joining first; prefetch in plan_untile. Checked: nothing writes `f.arena` during the plan
   (lines 5136/5194/5240 copy out of it). Gameplay 16: `LSWTCS_GLGPUSPAN=1`, no bench, a docked session if possible.
+
+## Build 220: 7 and 3 in the default; state 5 (the arena copy beside the plan); gameplay 16 staged (4 December 2026, runs 349-350)
+
+- **Default:** `MPSHBIkwregdqnbmyz1i37` (7: gameplays 14-15, +5.1 % and +8.2 %; 3: gameplay 15's capture). `LSWTCS_ABSTATES=
+  MPSHBIkwregdqnbmyz1i` turns both off.
+- **State 5 (`gl_backend.cpp`, `arena_copy_start` / `arena_copy_finish`):** arena_upload maps the slot as before, a helper thread
+  (core 2, 0x2C, started once) does the memcpy, the render thread plans meanwhile; `arena_copy_finish` waits for the copy and unmaps
+  right after the plan (and before the held-frame path's uploads). The prelude's shared-memory copies wait until then (a
+  `glCopyBufferSubData` from a mapped buffer is an error). Also in 5: prefetch of the records three ahead and of the next record's
+  constant-block heads in plan_untile's key loop. `[ARENACOPY]` every 300 replays: the render thread's wait for the helper.
+- **Run 349 (emulator, `quick_test.py play`, states 1i37 / 1i375 every 8 s):** the emulator exited at 30 s in the menus: guest
+  stack `__wrap_nouveau_bo_ref` <- `pushbuf_flush` <- `nouveau_pushbuf_kick` <- `nvc0_flush` <- `fence_sync` <- `arena_fence`, x0 =
+  0x58: open problem 3's signature (the old shader code segment, located by the side session on branch
+  `claude/elated-knuth-be1637`, not merged here). State 5 was on in that window.
+- **Run 350 (state 1i375 the whole run):** to the level at 174 s, script done at 227 s, no crash, no GL error; `[ARENACOPY]` 0.00-0.04
+  ms a replay (the copy ends before the plan does); emulator upload 0.03 ms, plan 3.0 ms. One crash in two runs does not tell
+  whether 5 makes the known race likelier (unverified); the console session will show.
+- **PGO build 220p** (`build/switch-pgo3`, NACP 0.0.1-r220p; ELF in `private/console/keep/lotr-build220p-r220p.elf`).
+- **Gameplay 16 staged** (`private/console/LEIA-ME.md`, `stage-pgo220.json`): handheld, 12 min, pad left alone; states 1i37,
+  1i375, 1i3754 every 15 s; one capture of 1i375; `LSWTCS_GLGPUSPAN=1` ([GLSPAN]: the GPU's idle gap between frames); no GPU bench;
+  an optional docked session. lotr.nro c5ac0e6b... (58,013,893 B), env.txt 7692fd94... (12,062 B).

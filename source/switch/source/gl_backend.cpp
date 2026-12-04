@@ -3153,6 +3153,84 @@ void arena_fence_job(void* p) {
     g_ring[*static_cast<const uint32_t*>(p)].fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
 }
 
+// 5 (build 220): the arena copy of the default upload (unsynchronised map) on a helper thread, while the render thread plans the
+// frame. Console gameplay 15 (219p, handheld, level): both came before the first draw of every replay, upload 4.2 ms (memcpy of
+// ~7.5 MB into the map at ~2 GB/s, [GLUPLOAD]) and plan 6.8 ms ([GLPROF]), while the GPU had probably run out of work (gpu_load
+// ~81 %, GPU 42-44 ms against a 48-52 ms replay). The render thread maps the slot, the helper copies, the plan runs meanwhile, and
+// arena_copy_finish waits for the copy and unmaps before any GL command reads the arena: the prelude's shared-memory copies
+// (glCopyBufferSubData from a mapped buffer is an error) wait for it too. Nothing writes f.arena during the plan.
+// The helper is pinned to core 2 at 0x2C, like the texture decode helper there: the glthread worker's core, idle while the
+// render thread plans (the swap before has drained it). Not with LSWTCS_GLPIPE, whose upload runs on the worker.
+bool g_arena_async_ab = false;
+struct ArenaCopy {
+    std::mutex m;
+    std::condition_variable cv, done_cv;
+    uint8_t* dst = nullptr;
+    const uint8_t* src = nullptr;
+    size_t n = 0;
+    uint64_t gen = 0, done = 0;
+};
+ArenaCopy g_acopy;
+GLuint g_acopy_buf = 0;        // the mapped slot buffer, unmapped by arena_copy_finish
+bool g_acopy_pending = false;  // render thread only
+void arena_copy_helper() {
+    lsw_prof_register("arena_copy", -1);
+    pin_to_core(2, "arena copy helper");
+    svcSetThreadPriority(CUR_THREAD_HANDLE, 0x2C);
+    uint64_t seen = 0;
+    for (;;) {
+        uint8_t* d;
+        const uint8_t* s;
+        size_t n;
+        {
+            std::unique_lock<std::mutex> lk(g_acopy.m);
+            g_acopy.cv.wait(lk, [&] { return g_acopy.gen != seen; });
+            seen = g_acopy.gen;
+            d = g_acopy.dst; s = g_acopy.src; n = g_acopy.n;
+        }
+        memcpy(d, s, n);
+        {
+            std::lock_guard<std::mutex> lk(g_acopy.m);
+            g_acopy.done = seen;
+        }
+        g_acopy.done_cv.notify_all();
+    }
+}
+void arena_copy_start(uint8_t* dst, const uint8_t* src, size_t n, GLuint buf) {
+    static std::once_flag once;
+    std::call_once(once, [] { std::thread(arena_copy_helper).detach(); });
+    {
+        std::lock_guard<std::mutex> lk(g_acopy.m);
+        g_acopy.dst = dst; g_acopy.src = src; g_acopy.n = n;
+        ++g_acopy.gen;
+    }
+    g_acopy.cv.notify_one();
+    g_acopy_buf = buf;
+    g_acopy_pending = true;
+}
+// Waits for the helper's copy and unmaps the slot; a no-op when no copy is pending. Leaves the slot bound to GL_UNIFORM_BUFFER,
+// as arena_upload's own path does.
+uint64_t g_acopy_wait_ns = 0, g_acopy_n = 0;   // DIAG: render-thread wait for the helper ([ARENACOPY])
+void arena_copy_finish() {
+    if (!g_acopy_pending) return;
+    g_acopy_pending = false;
+    {
+        RpScope rp(RP_UPLOAD);
+        const uint64_t t0 = gp_now();
+        std::unique_lock<std::mutex> lk(g_acopy.m);
+        g_acopy.done_cv.wait(lk, [] { return g_acopy.done == g_acopy.gen; });
+        g_acopy_wait_ns += gp_now() - t0;
+    }
+    glBindBuffer(GL_UNIFORM_BUFFER, g_acopy_buf);
+    glUnmapBuffer(GL_UNIFORM_BUFFER);
+    if (++g_acopy_n == 300) {
+        printf("[ARENACOPY] state 5: the render thread waited %.2f ms a replay for the helper's arena copy (300 replays)\n",
+               g_acopy_wait_ns / 1e6 / double(g_acopy_n));
+        fflush(stdout);
+        g_acopy_wait_ns = g_acopy_n = 0;
+    }
+}
+
 void arena_upload(const LswGpuFrame& f) {
     static const int mode = [] {
         const char* e = getenv("LSWTCS_GLUPMODE");
@@ -3216,8 +3294,13 @@ void arena_upload(const LswGpuFrame& f) {
     } else if (mode == 1 && size) {
         static uint64_t t_map = 0, t_copy = 0, t_unmap = 0, n = 0;   // DIAG: split of the upload
         const uint64_t t0 = gp_now();
-        if (void* p = glMapBufferRange(GL_UNIFORM_BUFFER, 0, size,
-                                       GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT)) {
+        void* p = glMapBufferRange(GL_UNIFORM_BUFFER, 0, size, GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
+        if (p && g_arena_async_ab) {   // state 5: the helper copies; arena_copy_finish unmaps
+            arena_copy_start(static_cast<uint8_t*>(p), f.arena.data(), f.arena.size(), s.buf);
+            written = true;
+            p = nullptr;
+        }
+        if (p) {
             const uint64_t t1 = gp_now();
             memcpy(p, f.arena.data(), f.arena.size());
             const uint64_t t2 = gp_now();
@@ -3436,6 +3519,21 @@ void plan_untile(LswGpuFrame& f, UntilePlan& p) {
         const bool prev = j > 0 && (segs[j - 1].d1 - segs[j - 1].d0 == len || (align && near_n(ncl[j - 1], ncl[j]) && ncl[j] >= 8));
         if (!next && !prev) continue;
         for (size_t i = segs[j].d0; i < segs[j].d1; ++i) {
+            // State 5 (build 220): the records are ~1.7 KB apart and their fields miss the cache (gameplay 15 hwprof: the hottest
+            // lines of plan_untile were loads of tile_repeat and of draw_base_key's fields); fetch them a few records ahead, and the
+            // heads of the next record's constant blocks.
+            if (g_arena_async_ab) {
+                if (i + 3 < segs[j].d1) {
+                    const char* q = reinterpret_cast<const char*>(&f.draws[i + 3]);
+                    for (size_t o = 0; o < offsetof(LswGpuDrawRec, ps_smp); o += 64) __builtin_prefetch(q + o);
+                    __builtin_prefetch(q + offsetof(LswGpuDrawRec, tile_repeat));
+                }
+                if (i + 1 < segs[j].d1) {
+                    const LswGpuDrawRec& q = f.draws[i + 1];
+                    if (size_t(q.cb_vsf_off) < f.arena.size()) __builtin_prefetch(f.arena.data() + q.cb_vsf_off);
+                    if (size_t(q.cb_fetch_off) < f.arena.size()) __builtin_prefetch(f.arena.data() + q.cb_fetch_off);
+                }
+            }
             const LswGpuDrawRec& r = f.draws[i];
             // tile_skip_copy starts from a copy of the record; what it replaces is exactly what draw_tile_key reads. The
             // comparison keeps a damaged link from standing in for a real hash.
@@ -3958,7 +4056,12 @@ void ab_cycle_tick() {
     // gameplay 14's automatic captures: with i the grey band is gone (mountains, towers and the far army show) and the far blur
     // leaves the middle of the picture sharp (end_present sharpness 214.7 against 127.0; the bottom rows stay blurred: state 3
     // tries a fix). i is in the default since build 219; LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1 turns it off.
-    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1i");
+    // Console gameplays 14-15 (217p, 219p, handheld, still view): 7 (handheld configuration 0x92220007, memory 1600 MHz) +5.1 %
+    // (90 %: +0.7 to +9.4) and +8.2 % (+6.5 to +10.0) frames/s; main's CPU 39.0 against 41.1 ms a frame. Gameplay 15's capture of
+    // 3: the restored depth in rows 512-720 equals the G-buffer's (0.94664 / 0.95259 at (640,600) / (200,600); 0.99742 / 0.99690
+    // without 3), the bottom rows sharp, nothing missing; speed +0.3 % (neutral). 7 and 3 are in the default since build 220;
+    // LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i turns them off.
+    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1i37");
 #else
     static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MA,M,A");
 #endif
@@ -4115,6 +4218,7 @@ void ab_cycle_tick() {
     g_depth_restore_ab = has('i');
     g_deadclear_ab = has('2');   // 2 (build 218): clear rectangles whose depth target nothing reads are not issued (plan_dead_clears)
     g_restore_skip_ab = has('3');   // 3 (build 219): with i, the depth restore skips the stitched second tile's stale part
+    g_arena_async_ab = has('5');    // 5 (build 220): the arena copy on a helper thread while the frame is planned (arena_copy_start)
     lsw_shm_frame_hash_set(has('H'));
     lsw_free_main_ab_set(has('y'));   // y (stage 2): the main guest thread beside the turn, on core 2 at 0x3B
     lsw_free_job_ab_set(has('j'));    // j (gameplay 10): the job workers beside the turn, on core 1 at 0x3B
@@ -4841,7 +4945,9 @@ PresentSrc replay() {
         }
         ++copies;
     };
-    for (const LswGpuRange& rg : f.prelude) upload(rg);
+    // State 5: while the helper copies into the mapped arena, its prelude copies wait until arena_copy_finish (after the plan).
+    const bool prelude_held = g_acopy_pending;
+    if (!prelude_held) for (const LswGpuRange& rg : f.prelude) upload(rg);
     // All-or-nothing frames: if any draw's program is still compiling in the background, run none of
     // the frame (drawing a subset leaves render targets half-built and the composites show garbage:
     // stray texture atlases on black, Eden 2026-10-07) and keep showing the last complete frame. The
@@ -4864,6 +4970,7 @@ PresentSrc replay() {
             g_prog_pending_draws = pending0;   // the draw loop below finds them settled
         }
         if (const uint32_t waiting = g_prog_pending_draws - pending0) {
+            if (prelude_held) { arena_copy_finish(); for (const LswGpuRange& rg : f.prelude) upload(rg); }
             for (const LswGpuDrawRec& r : f.draws)
                 if (r.kind == 0) for (uint32_t k = 0; k < r.range_count; ++k) upload(f.ranges[r.first_range + k]);
             ++g_frames_held;
@@ -4919,6 +5026,7 @@ PresentSrc replay() {
     lsw_prof_note_draws(uint32_t(f.draws.size()));
     g_chain_draws = uint32_t(f.draws.size());
     rp_close(RP_PLAN, t_plan, t_plan_in);
+    if (prelude_held) { arena_copy_finish(); for (const LswGpuRange& rg : f.prelude) upload(rg); }   // state 5
     quad_expand_frame(f);   // state q
     GLuint ebo_bound = g_arena;   // arena_upload bound the arena as the index buffer
     const uint64_t t_loop = gp_now(), t_loop_in = g_rp_scoped;

@@ -17,16 +17,20 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   default.** If yes: add `7` to the default string in `ab_cycle_tick` (gl_backend.cpp) with the measurement in the comment.
 - **Gabriel launches from a sphaira forwarder with "CPU Cores: 4"** (process mask 0xF). Builds must keep working with mask 0x7
   (hbmenu); `4` falls back to 1 there.
-- **Staged for Gabriel:** gameplay 15 with **219p** (`private/console/LEIA-ME.md`): handheld, 12 min from launch, the pad left
-  alone after the script. States every 15 s: `...1i`, `...1i7`, `...1i4`, `...1i3`; captures of 1i and 1i3; the GPU bench every
-  20 s from 300 s after the script (`LSWTCS_GPUBENCH_AFTER`), each round a ~1 s freeze.
+- **Staged for Gabriel:** gameplay 16 with **220p** (`private/console/LEIA-ME.md`): handheld, 12 min, pad left alone; states
+  `...1i37`, `...1i375`, `...1i3754` every 15 s; one capture of 1i375; [GLSPAN] on; no bench; optional docked session.
 
 ## Open threads (check these first)
 
-- **Gameplay 15 is analysed (progress log, last section): 7 shown twice (+8.2 %), 3 right on the console; build 220 is not
-  started.** Its plan is at the end of that section (7 and 3 in the default, state 5 = arena copy beside the plan, GLGPUSPAN on).
+- **Build 220 is built and gameplay 16 is staged (progress log, last two sections):** 7 and 3 in the default; state 5 (the arena
+  copy on a helper thread while the frame is planned) against the default; [GLSPAN] on. When its logs arrive: `ab_windows.py
+  --base MPSHBIkwregdqnbmyz1i37` from the script's end (no bench now, the whole still view counts), `[GLSPAN]` idle gap per state,
+  `[GLPROF]` upload/plan per state, `[ARENACOPY]`, the 1i375 capture's picture; a docked session, if any, for 4.
+- **The driver crash is located** (side session, branch `claude/elated-knuth-be1637`, commit 2e0a917, not merged: Gabriel decides):
+  Mesa's old shader code segment re-acquired from the 3D bufctx TEXT entry after a resize; `LSWTCS_TEXTKEEP=1` removed it in 3 of 3
+  forced emulator runs. Emulator run 349 (build 220) hit the same signature in the menus.
 
-- **Waiting on Gabriel:** gameplay 15, and his answer on state 7 in the default (battery).
+- **Waiting on Gabriel:** gameplay 16; whether to merge the crash fix branch (below).
 - **The driver crash (open problem 3)** came back in gameplay 14 session 1 (131 s, level load): `nouveau_bo_del` with a NULL
   device <- `pushbuf_flush` <- `arena_fence`. 2 of ~15 console sessions. Not located (TCS's `reviews/BO_OWNERSHIP_REVIEW.md`).
 - **Where his logs land:** he copies `sdmc:/lotr/logs/<date>` to `private/logs/<date>`, sometimes `glprogs2` beside it; find the
