@@ -2013,3 +2013,68 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
 - Archived: `private/runs/run337-build218`, `run338-build218`, `run339-build218` (ELF hardlink `keep/lotr-build218-run339-emu.elf`;
   337-338's own ELF was overwritten, only the bench variants differ), LZX. The final 218 (with the bench delay):
   `keep/lotr-build218-emu.elf`. Gameplay 14 stays staged with 217p; build 218 waits for gameplay 15 (a handheld bench part).
+
+## Console gameplay 14 (build 217p, 4 December 2026): handheld only; state 7 +5.1 %; state i's picture; a known driver crash
+
+- **Two sessions, both handheld** (frames.log `# mode handheld` only; charger in): the docked part was not run, so state 4 in
+  the dock is still unmeasured. Archived as `private/runs/console-gameplay14-build217p` (ELF hardlink, LZX).
+- **Session 1 (`2026-12-04_11-22-31`): crash at 131 s, replay 3,742**, while the level loaded (the script still at its
+  `waitdraws`; `[TEXSLOW]` uploads and new shaders), 12 replays after the switch to state `14`. `crash.log`: pc
+  `nvAddressSpaceUnmap` (libnx address_space.c:93), `far = x0 = 0x58` (NULL device), <- `nouveau_bo_del` <- `nouveau_bo_ref`
+  <- `__wrap_nouveau_bo_ref` (bo_check.cpp:494) <- `pushbuf_flush` <- `nouveau_pushbuf_kick` <- `nvc0_flush` <- `fence_sync` <-
+  `arena_fence` (gl_backend.cpp:3260) <- `render_thread_main` (addr2line on `keep/lotr-build217p-r217p.elf`). The same double
+  free as console 7, emulator runs 282-289 and 308 (open problem 3; TCS's `reviews/BO_OWNERSHIP_REVIEW.md`: a buffer freed and
+  then kicked again reads as a NULL device). Not located; nothing changed for it here.
+- **Session 2 (`2026-12-04_11-27-57`): 497 s, no crash.** Script done at 240 s, then the still view (one window with a 1 s+
+  gap dropped). `ab_windows.py --mode handheld --from 245 --skip-gaps 1.0`, 4 windows a state:
+
+  | State | frames/s | sd | against 1 (90 %) | against 14 (90 %) |
+  |---|---|---|---|---|
+  | bmyz1 | 18.04 | 0.16 | | +0.6 % (-0.4 to +1.6) |
+  | bmyz14 | 17.93 | 0.08 | -0.6 % (-1.6 to +0.4) | |
+  | bmyz147 | 18.84 | 0.73 | +4.4 % (+0.0 to +8.8) | **+5.1 % (+0.7 to +9.4), shown** |
+  | bmyz1i | 18.13 | 0.25 | +0.5 % (-1.1 to +2.2) | |
+
+- **State 7 (handheld memory 1600 MHz) works and helps the GPU:** `[CLOCK]` reads emc 1600.0 with configuration 0x92220007 in
+  24 samples and 1331.2 with 0x92220008 in 77; no revert. `[GLGPU]` p50 from replay 5,733: 147 44.1 ms, 14 47.1, 1 46.3, 1i
+  46.6 (-6 % GPU time with 7). `[CHAIN]` medians: swap-to-swap 50.4 ms in 147 against 54.1-54.4; game (main's span) 41.7 in
+  147, 43.7 in 14, 47.4 in 1, 46.9 in 1i; replay 49.2 against 52-53. `[THREADCPU]` main 42-43.5 ms in every state, render
+  29.5-31.5. So with 7 the GPU (44 ms) and the main thread (41.7 ms span) are close: the next handheld gain needs both.
+- **State 4 (core 3): handheld -0.6 % (neutral) again; main's span -8 % again (47.4 -> 43.7 ms).** Docked still decides it.
+- **State i's picture (the two `[SHOTSTATE]` captures, 1i at replay 5,690 and 1 at 6,079, same field ~20 s apart):** with i
+  the grey band is gone (mountains, the towers and the far army show, as in the original) and the middle of the picture is
+  sharp; without it the whole scene is blurred. `sharpness.py` end_present 214.7 against 127.0 (lower six cells 268, 285, 138,
+  63, 107, 60 against 14, 12, 20, 9, 15, 25); the far blur's output (5E91DF66) 146.1 against 12.2; the composite before it
+  724.3 in 1i (sharp everywhere). **But the bottom rows (512-720) are still blurred in 1i:** `[GLDUMPZ]` under the far blur:
+  (640,360) 0.97512 and (640,470) 0.95877 equal the G-buffer's depth, while (640,600) 0.99742 and (200,600) 0.99690 differ
+  from the G-buffer's 0.94951 and 0.95168, with the very same values at replay 1,299 (a frame long before). `[DEPTHRESTORE]`
+  1,187,840 px a restore = 1280 x 720 from the composite + 1280 x 208 from the second tile's part: the part loop (build 211)
+  draws the second tile's own texture over the composite, and on the console that texture is stale (with stitching its
+  resolves go straight into the composite: `direct`/`stale`, gl_rt.inc). Build 219's state 3 skips it.
+- **Hitches (still part):** 6, 0.5 s beyond the frame in ~250 s. Placement: nothing away from its start.
+- **Decisions:** 1i in the default (picture better, speed neutral twice; build 219), the part skip as state 3; 7 shown (+5.1 %) but costs
+  battery: Gabriel's call; 4 stays out (handheld neutral, docked unmeasured).
+
+## Build 219: state i in the default; state 3 (the depth restore without the stale part) (4 December 2026, runs 340-341)
+
+- **Default A/B state `MPSHBIkwregdqnbmyz1i`** (was `...1`): gameplay 14's captures show i's picture better everywhere than
+  without it, and i is speed-neutral twice. `LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1` turns it off.
+- **State `3`** (`depth_restore_maybe`, stitched-composite path; `LSWTCS_GLRESTORESKIP=1` always): a part whose last resolve went
+  straight into the composite (`Resolved::direct`) is not drawn over it (its own texture is stale there). First built as the
+  default, then made a state after **run 340** (219 first form, `picture`, default 1i, done, level at 189 s, no crash):
+  `[DEPTHRESTORE]` 921,600 px in 10 restores (the part skipped) and 1,187,840 in 2; `[GLDUMPZ]` under the far blur (#2972):
+  (640,360) 0.97086, (640,470) 0.95082, but **(640,600) and (200,600) 0.00000**, 266,240 px (= 1280 x 208) below 0.9: in the
+  emulator the composite's rows 512-720 are empty, although the second tile's depth resolve (`12453000 1280x208 depth`) goes
+  through the CPU path into the composite. Not understood; the emulator's GPU-side reads are unreliable (open problem 2). Depth 0
+  there would hide later depth-tested draws in those rows, so the console decides with captures of 1i and 1i3 (gameplay 15).
+- **Run 341 (219, `play` 45 s, states 1i and 1i3 every 8 s):** done, level at 173 s, no crash. `[DEPTHRESTORE]` full-screen
+  restores: 1,187,840 px in all 4 of 1i's, 921,600 px in 6 of 1i3's (the part skipped) and 1,187,840 in 2 (before stitching
+  began). Sound 37,508 buffers; `[XAWAIT]` 8 waits past 16 ms, **longest 4,592 ms**, during the route's loads before the level
+  (swap ~6,780; runs 336-339: 343-637 ms): an emulator load stall, not seen on the console; watch it.
+- Archived: `private/runs/run340-build219` and `run341-build219` (ELF hardlink `keep/lotr-build219-emu.elf`, run 341's; run 340
+  ran the first form, where the skip was the default), LZX.
+- **Gameplay 15 staged with build 219p** (`stage-pgo219.json`, label r219p, PGO `use` as 217p): `lotr.nro` `921b79cd...`
+  (58,005,701 bytes), `env.txt` `4afb7f6d...` (11,609 bytes: states bmyz1i, bmyz1i7, bmyz1i4, bmyz1i3 every 15 s; `SHOTSTATES`
+  bmyz1i, bmyz1i3; `LSWTCS_GPUBENCH=20`, `LSWTCS_GPUBENCH_AFTER=300`), script unchanged; ELFs `keep/lotr-build219p-r219p.elf`,
+  `keep/lotr-build219-emu.elf`. Handheld, 12 min from launch, the pad left alone after the script; a docked session optional
+  (state 4). The gameplay 14 read-me is kept as `keep/LEIA-ME-gameplay14.md`.

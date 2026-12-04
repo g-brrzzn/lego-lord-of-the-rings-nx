@@ -2922,6 +2922,7 @@ GlStateCache g_sc;
 uint64_t g_depth_restores = 0, g_depth_restore_px = 0;
 // State i (build 210): the restore on for that state's windows, so a session can compare it in place (the A/B toggle combo).
 bool g_depth_restore_ab = false;
+bool g_restore_skip_ab = false;   // state 3 (build 219): the restore skips parts already in the stitched composite
 const Resolved* depth_resolve_at(uint32_t base) {
     auto it = g_resolved.find(base);
     if (it == g_resolved.end() || it->second.tfmt != 22 || !it->second.t.tex || it->second.t.fmt != kDxgiR32F) return nullptr;
@@ -2934,6 +2935,7 @@ __attribute__((noinline)) void depth_restore_maybe(const LswGpuFrame& f, const L
     // Build 210: run 242 was an emulator picture run, whose resolves go through glReadPixels, and Ryubing returns the depth there with
     // the bytes mixed up (run 311: the ground's depth in repeating bands), so its depth-of-field inputs were wrong anyway. And
     // CCD62F8B uses the 10x5 texture for colour only, not for the blur amount. The console has not tried it yet: state i turns it on.
+    // Build 219: state i is in the default A/B state (console gameplay 14: band gone, middle of the picture sharp, speed neutral).
     static const bool on = env_on("LSWTCS_GLDEPTHRESTORE", false);
     if (!(on || g_depth_restore_ab) || !drt || !drt->t.tex || r.edram_mode != 4 || !r.ps_dxbc || !r.ps_tex_count) return;
     const uint32_t cfmt = (r.color_info >> 16) & 0xF;
@@ -2997,9 +2999,19 @@ __attribute__((noinline)) void depth_restore_maybe(const LswGpuFrame& f, const L
         // 0-512); the second tile's resolve (0x12453000 = the region + 512 rows) is not stitched into it, so rows 512-720 of the restored
         // depth stayed 0. Depth resolves that start inside the region are drawn over it at their row. LSWTCS_GLRESTOREPARTS=0: as before.
         static const bool parts_on = env_on("LSWTCS_GLRESTOREPARTS", true);
+        // Build 219 (console gameplay 14, state 1i, [GLDUMPZ]): on the console the second tile's resolve does go straight into the
+        // composite (direct), and its own texture keeps the rows of the frame before stitching began: drawn over the composite, rows
+        // 512-720 of the restored depth were 0.997 at (640,600) in replays 1,299 and 5,689 alike, against 0.9495 in the G-buffer,
+        // so the far blur still blurred the bottom of the picture. State 3: a part whose last resolve went into the composite is
+        // skipped (LSWTCS_GLRESTORESKIP=1 always). Not the default: in the emulator (build 219's picture run, resolves through the
+        // CPU) the composite's rows 512-720 then read 0 under the far blur, so whether the composite holds them on the console is
+        // for gameplay 15's captures (1i against 1i3) to say. Depth 0 there would hide later depth-tested draws in those rows.
+        static const bool skip_forced = env_on("LSWTCS_GLRESTORESKIP", false);
+        const bool skip_direct = skip_forced || g_restore_skip_ab;
         const uint64_t row_bytes = uint64_t(comp->w) * 4u, region_end = uint64_t(base) + row_bytes * uint64_t(th ? th : 720);
         for (const auto& kv : parts_on ? g_resolved : decltype(g_resolved){}) {
             const Resolved& q = kv.second;
+            if (q.direct && skip_direct) continue;   // its rows are in the composite already (state 3)
             if (kv.first <= base || kv.first >= region_end || q.tfmt != 22 || !q.t.tex || q.t.fmt != kDxgiR32F || q.t.w != comp->w) continue;
             if ((uint64_t(kv.first - base) % row_bytes) != 0) continue;
             const int row = int(uint64_t(kv.first - base) / row_bytes);
@@ -3942,7 +3954,11 @@ void ab_cycle_tick() {
     // default since build 212; LSWTCS_ABSTATES=MPSHBIkwregdqnbm turns them off.
     // Console gameplay 12 (build 215p, handheld, level from 330 s, 15 s windows, 7-8 each): bmyz1 +30.8 % frames/s (90 %: +25.2 to
     // +36.3) against bmyz, 17.98 against 13.75; 1 is in the default since build 216; LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz turns it off.
-    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1");
+    // Console gameplays 13-14 (216p, 217p, handheld, still view): i (the EDRAM depth restore) +1.0 % and +0.5 % frames/s (neutral);
+    // gameplay 14's automatic captures: with i the grey band is gone (mountains, towers and the far army show) and the far blur
+    // leaves the middle of the picture sharp (end_present sharpness 214.7 against 127.0; the bottom rows stay blurred: state 3
+    // tries a fix). i is in the default since build 219; LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1 turns it off.
+    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1i");
 #else
     static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MA,M,A");
 #endif
@@ -4098,6 +4114,7 @@ void ab_cycle_tick() {
     // only the clear and the sky, so it blurs the whole picture (emulator runs 305-311, [GLDUMPZ]).
     g_depth_restore_ab = has('i');
     g_deadclear_ab = has('2');   // 2 (build 218): clear rectangles whose depth target nothing reads are not issued (plan_dead_clears)
+    g_restore_skip_ab = has('3');   // 3 (build 219): with i, the depth restore skips the stitched second tile's stale part
     lsw_shm_frame_hash_set(has('H'));
     lsw_free_main_ab_set(has('y'));   // y (stage 2): the main guest thread beside the turn, on core 2 at 0x3B
     lsw_free_job_ab_set(has('j'));    // j (gameplay 10): the job workers beside the turn, on core 1 at 0x3B

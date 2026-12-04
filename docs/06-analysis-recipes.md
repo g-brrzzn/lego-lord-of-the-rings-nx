@@ -238,6 +238,15 @@ what it showed, and why it works.
   (`grep "[GLPASS]" | awk` on the pass's signature); for a firm number, run the GPU bench (`LSWTCS_GPUBENCH=N`, one frame drawn
   again per change, `tools/bench_report.py`), which removes scene noise.
 
+## 25. A value identical in two distant frames is a stale copy
+
+- **What happened (gameplay 14, state 1i):** under the far blur, the restored depth at (640,600) and (200,600) read 0.99742 and
+  0.99690 at replay 1,299 (before the level) and again at replay 5,689 (in the level, the camera elsewhere), while the G-buffer
+  there read 0.9495. The upper rows matched the G-buffer. The second tile's own resolve texture had not been written since
+  stitching sent its resolves into the composite, and the restore still drew it.
+- **Rule:** when a pass reads a copy, compare `[GLDUMPZ]`/`[POSTDBG]` points across two captures far apart: the same value in
+  different scenes means a copy nobody refreshes. Then look for a cache flag (`direct`, `stale`, epochs) the reader ignores.
+
 ## Tools added for these
 
 | Tool | What it does |
