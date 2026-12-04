@@ -2078,3 +2078,26 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
   bmyz1i, bmyz1i3; `LSWTCS_GPUBENCH=20`, `LSWTCS_GPUBENCH_AFTER=300`), script unchanged; ELFs `keep/lotr-build219p-r219p.elf`,
   `keep/lotr-build219-emu.elf`. Handheld, 12 min from launch, the pad left alone after the script; a docked session optional
   (state 4). The gameplay 14 read-me is kept as `keep/LEIA-ME-gameplay14.md`.
+
+## Console gameplay 15 (219p, handheld, still view) analysed (4 December 2026; build 220 not started)
+
+- One session, 962 s, no crash (`private/runs/console-gameplay15-build219p`, ELF hardlink). Script done at 251 s; windows 252-550 s
+  (before the GPU bench), `--skip-gaps 1.0`, base `...1i`.
+- **1i7 +8.2 % (90 %: +6.5 to +10.0, shown; second time after gameplay 14's +5.1 %)**; 1i4 -0.3 % (-1.9 to +1.2); 1i3 +0.3 % (-1.4
+  to +2.0). Frames/s 18.66 / 20.20 / 18.60 / 18.72. State 7 also lowers CPU: main 39.0 against 41.1 ms, render 28.6 against 30.5.
+- **State 3's picture is right on the console:** capture 6090 (1i3), draw 5E91DF66: depth (640,600) 0.94664, (200,600) 0.95259 = the
+  G-buffer resolve's values; 1i (6294): 0.99742 / 0.99690, the stale part (recipe 25). `sharpness.py` on the 5E91DF66 output, bottom
+  row cells 630 / 1341 / 1018 (1i3) against 110 / 147 / 133 (1i). Nothing missing in the bottom rows. The 1i3 final picture also
+  has streaky dust over the middle rows, drawn by effects after the post chain (#2896-3015) in rows state 3 does not change (depth
+  identical above row 512): most likely a game effect at that moment (unverified).
+- **GPU bench (21 rounds, plain 43.56 ms a frame):** trivial pixel shaders -19.6, pixels off -21.6, pixels+verts off -30.9
+  (vertices ~9.4 ms), resolves off -7.6, resolve copies off -7.5, textures unbound -5.6, clear rectangles off -1.6, dead clears off
+  -0.5, epilogues not specialised +2.2, fetch constants not specialised +1.15 (medians against plain).
+- **Who limits the handheld frame (state 7):** swap-to-swap 47.9 ms = the render thread's replay (46.9) + present; main's span 43.0;
+  GPU 42.3 (`[GLGPU]` p50), gpu_load ~81 %. Before its first draw the replay spends **upload 4.2 ms** (arena memcpy, 7.5 MB at ~2 GB/s
+  into the unsynchronised map; `[GLUPLOAD]`) and **plan 6.8 ms** (hwprof: plan_untile ~5 ms, of it XXH3 in draw_base_key ~2.6 ms and
+  record cache misses at lines 3442/3314/3387). The GPU probably idles then (unverified: `LSWTCS_GLGPUSPAN` was off).
+- **Next, build 220 (not started):** 7 and 3 in the default; state 5: the arena memcpy on a helper thread (core 2, priority 0x2C)
+  while the render thread plans, the prelude's `glCopyBufferSubData` deferred until after the join and unmap (a copy from a mapped
+  buffer is invalid), the held-frame path joining first; prefetch in plan_untile. Checked: nothing writes `f.arena` during the plan
+  (lines 5136/5194/5240 copy out of it). Gameplay 16: `LSWTCS_GLGPUSPAN=1`, no bench, a docked session if possible.

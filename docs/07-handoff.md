@@ -23,6 +23,9 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 
 ## Open threads (check these first)
 
+- **Gameplay 15 is analysed (progress log, last section): 7 shown twice (+8.2 %), 3 right on the console; build 220 is not
+  started.** Its plan is at the end of that section (7 and 3 in the default, state 5 = arena copy beside the plan, GLGPUSPAN on).
+
 - **Waiting on Gabriel:** gameplay 15, and his answer on state 7 in the default (battery).
 - **The driver crash (open problem 3)** came back in gameplay 14 session 1 (131 s, level load): `nouveau_bo_del` with a NULL
   device <- `pushbuf_flush` <- `arena_fence`. 2 of ~15 console sessions. Not located (TCS's `reviews/BO_OWNERSHIP_REVIEW.md`).
