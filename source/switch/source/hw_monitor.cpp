@@ -99,9 +99,13 @@ void sample() {
     fflush(stdout);
 }
 
+// Build 217: once state 7 has asked for 0x92220007, memory at 1600 MHz is expected too (the clocks follow a change a little later,
+// so a sample may see either while the configuration changes).
+bool g_mem1600, g_mem1600_used;
 void boost_check(double gpu, double emc, bool handheld) {
     if (!g_boost_default || g_boost_reverted || !handheld || gpu < 460.0) return;
     if (emc > 1330.0 && emc < 1333.0) return;
+    if (g_mem1600_used && emc > 1599.0 && emc < 1601.0) return;
     g_boost_reverted = true;
     g_boost_default = false;
     lsw_gpu_boost_set(false);
@@ -132,16 +136,27 @@ void monitor_main(void*) {
 // for the handheld mode only (ApmPerformanceMode_Normal); docked keeps its own configuration. The original goes back when the
 // state ends. apmSetPerformanceConfiguration returns before the clocks change, so [CLOCK] shows the new clock a little later.
 // Until the monitor thread has opened apm the call does nothing and is retried at the next state change.
+// Build 217, A/B state 7 (lsw_gpu_mem_set, before lsw_gpu_boost_set): 0x92220007 instead of 0x92220008, the official handheld
+// configuration with the same GPU clock (460.8 MHz) and the memory at 1600 MHz instead of 1331.2 (the docked memory clock). Console
+// gameplay 13: handheld is GPU-bound (45 ms a level frame); TCS estimated about half of its handheld GPU time scales with the memory
+// clock (its progress log, before log39). Costs battery. Handheld only, as the configuration above; nothing changes when docked.
+extern "C" void lsw_gpu_mem_set(bool m1600) {
+    g_mem1600 = m1600;
+    if (m1600) g_mem1600_used = true;
+}
 extern "C" void lsw_gpu_boost_set(bool on) {
-    static int current = -1;
-    static u32 original = 0;
+    static bool set = false;
+    static u32 current = 0, original = 0;
     on = on || g_boost_default;   // log93: on by default; state v only matters with LSWTCS_GPUBOOST=0
-    if (!g_have_apm || current == int(on)) return;
-    if (current < 0 && R_FAILED(apmGetPerformanceConfiguration(ApmPerformanceMode_Normal, &original))) original = 0;
-    const u32 want = on ? 0x92220008u : (original ? original : 0x00020003u);
+    if (!g_have_apm) return;
+    if (!set && R_FAILED(apmGetPerformanceConfiguration(ApmPerformanceMode_Normal, &original))) original = 0;
+    const u32 want = on ? (g_mem1600 ? 0x92220007u : 0x92220008u) : (original ? original : 0x00020003u);
+    if (set && current == want) return;
     const Result rc = apmSetPerformanceConfiguration(ApmPerformanceMode_Normal, want);
-    current = int(on);
-    printf("[GPUCLK] state v %s: handheld configuration 0x%08X (original 0x%08X) rc=0x%X\n", on ? "on" : "off", want, original, rc);
+    set = true;
+    current = want;
+    printf("[GPUCLK] state v %s%s: handheld configuration 0x%08X (original 0x%08X) rc=0x%X\n", on ? "on" : "off",
+           on && g_mem1600 ? ", state 7 (memory 1600 MHz)" : "", want, original, rc);
 }
 
 extern "C" void lsw_hw_monitor_start() {

@@ -197,6 +197,35 @@ what it showed, and why it works.
 - **Read the window order too:** a state whose first window falls before the level (intro, 23.3 fps) inflates its spread; start
   `--from` at the level (heavy frames per 15 s bucket from frames.log).
 
+## 21. Who limits the frame: a thread's CPU against its wall time
+
+- **Read together, per state:** `[THREADCPU]` (CPU ms per replay of each thread), `[GLPROF]` `replay=` (the render thread's wall
+  time per replay), `[CHAIN]` "game (posted..next swap)" (the main thread's frame span) and `[GLGPU]` (GPU ms).
+- **What it found (gameplay 13, state 1):** the render thread used 29 ms of CPU in a 50 ms replay, so ~20 ms a frame it waited on
+  the GPU (45 ms); main used 42.8 ms of CPU in a 44.5 ms span. The frame (52 ms) followed the GPU; main was next. State 14 cut
+  main's span to 40.6 ms with the same CPU (less waiting for a core) and changed nothing in frames/s: a CPU gain hidden behind the
+  GPU, to be measured where the GPU is faster (docked).
+- **Rule:** a state that shortens a thread's span but not the frame is not "no effect"; name the stage that set the frame, and
+  say in which mode the gain can show.
+
+## 22. Check what a GPU timer stamp holds before crediting a GPU change
+
+- `[GLGPU]` times the work between two stamps. The clear rectangles turned into `glClearBuffer` (build 214) stayed inside the
+  draw's stamp, so "program 8, 12 draws, 3.4 ms" in gameplay 13 was the clears themselves (`[CLEARQUAD]`: ~11 converted a frame);
+  a resolve's stamp holds the copy and the resolve's own EDRAM clears (`do_resolve`).
+- **What it showed:** rects 2.2-3.5 ms (gameplay 11, drawn) against 4.0-4.2 ms (gameplays 12-13, cleared): on this GPU a full
+  1280x720 depth-stencil clear costs ~0.3 ms either way (memory-bound; no compression on this Mesa path, TCS log 39-40). The
+  conversion's estimated gain was never there.
+- **Rule:** before a GPU change, write down which stamp its cost sits in and what else that stamp holds; after it, compare that
+  stamp across sessions.
+
+## 23. A still view after the script gives tight A/B windows
+
+- **What happened (gameplay 13):** nobody touched the pad after the script, so the character stood in one view for 150 s. The
+  windows' spread fell to 0.13-0.31 frames/s (gameplay 12, free play: ~1-3), and 2-3 windows a state gave +-3 % intervals.
+- **Rule:** for speed questions, ask for the pad to be left alone after the script; free play is for stutters and stability.
+  Build 217's `LSWTCS_SHOTSTATES` takes the pictures a state needs in that still view, with no button press.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -204,6 +233,6 @@ what it showed, and why it works.
 | `tools/placement_report.py` | Thread placement per A/B window; flags guest threads away from their start placement |
 | `tools/glprof_states.py` | Render stages per state (`--list`: every interval in order) |
 | `tools/hwprof_where.py` | One thread's samples inside one function, by source line or caller chain, weighted by count; `--inline N`: the inline chain of the N hottest addresses |
-| `tools/ab_windows.py --skip-gaps 1.0` | Per-state frames/s; drops windows holding a capture's freeze |
+| `tools/ab_windows.py --skip-gaps 1.0` | Per-state frames/s; drops windows holding a capture's freeze; `--mode handheld\|docked` (build 217's `# mode` lines), `--to` |
 | `tools/state_metrics.py` | Per-state `[GLGPU]` GPU ms and `gpu_load` from stdout.log |
 | `tools/sharpness.py` | Laplacian variance of pictures (whole and 3x3 grid): the step where it drops is the pass that softens |

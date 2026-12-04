@@ -3864,6 +3864,9 @@ uint32_t g_ab_changes = 0;
 // above. A toggled state holds until the next press ([ABTOGGLE]; frames.log writes it as "# ab STATE" like any state). For a
 // fault that shows in one place: the tester stands there and steps through the suspects.
 extern "C" void lsw_gpu_boost_set(bool on);   // hw_monitor.cpp (log92, state v)
+extern "C" void lsw_gpu_mem_set(bool m1600);  // hw_monitor.cpp (build 217, state 7)
+uint64_t g_ab_since_ns = 0;   // gp_now() when the current A/B state began (build 217, LSWTCS_SHOTSTATES)
+extern "C" bool lsw_script_over();   // win32_switch.cpp: the input script is done, failed or was taken over (build 217)
 void ab_cycle_tick() {
     // LOTR (30 Nov 2026, console gameplay 4): without LSWTCS_ABCYCLE the measured state below is applied, as TCS's player profile
     // does with ABCYCLE=6 and one state (one state = the same settings re-applied every period). LSWTCS_ABCYCLE=0: none of them (as before).
@@ -4084,6 +4087,7 @@ void ab_cycle_tick() {
     lsw_nvc0_cb_dedupe = has('B');   // B: nouveau skips constant buffer binds that change nothing (mesa_cbdedupe_edits.py)
     lsw_nvc0_zcull = has('c');   // c (log62): ZCULL set up in nouveau (mesa_zcull_edits.py); out after run 62, exact but no gain
     g_quad_tris = has('q');   // q (log63): quad lists as indexed triangles, without the quad geometry shader (quad_expand_frame)
+    lsw_gpu_mem_set(has('7'));     // 7 (build 217): with the default v, the handheld configuration 0x92220007 (memory 1600 MHz; hw_monitor.cpp)
     lsw_gpu_boost_set(has('v'));   // v (log92): handheld GPU at 460.8 MHz, the official configuration 0x92220008 (hw_monitor.cpp)
     lsw_shm_age_set(has('E'));
     lsw_quantum_div_set(has('Q') ? 4 : 0);
@@ -4092,6 +4096,7 @@ void ab_cycle_tick() {
     g_sc.key_valid = false;
     stitch_set(has('S'));
     ++g_ab_changes;
+    g_ab_since_ns = gp_now();
     printf("[ABCYCLE] state %s from replay %llu, profile tag %u\n", g_ab_state.c_str(), (unsigned long long)g_replays, (unsigned)lsw_ab_tag);
     fflush(stdout);
 }
@@ -4206,6 +4211,14 @@ void frame_log(const LswGpuFrame& f, uint64_t replay_ns) {
         char level[128];
         lsw_level_name(level, sizeof level);
         fprintf(fl, "# level %s replay %llu t %.3f\n", level, (unsigned long long)g_replays, (now - t0) / 1e9);
+    }
+    // Build 217: "# mode handheld|docked" at the start and at each change (one session can now hold a docked and a handheld part;
+    // tools/ab_windows.py --mode keeps the windows of one mode and drops those that straddle a change).
+    static int mode_logged = -1;
+    const int op_mode = appletGetOperationMode() == AppletOperationMode_Handheld ? 0 : 1;
+    if (op_mode != mode_logged) {
+        mode_logged = op_mode;
+        fprintf(fl, "# mode %s replay %llu t %.3f\n", op_mode ? "docked" : "handheld", (unsigned long long)g_replays, (now - t0) / 1e9);
     }
     static uint32_t ab_logged = 0;
     if (g_ab_changes != ab_logged) {
@@ -4538,6 +4551,36 @@ PresentSrc replay() {
             return v;
         }();
         for (uint64_t a : shot_at) if (a == g_replays) g_capture_frame = true;
+        // Build 217, LSWTCS_SHOTSTATES=STATE,STATE,...: one capture in each listed A/B state per operation mode (handheld, docked),
+        // LSWTCS_SHOTSTATES_S seconds (default 7) into a window of that state, once the input script is over (done, failed or the player
+        // took over) and the frame is a level frame (1900+ records). Console gameplay 12 and 13 had no capture in a window of state i,
+        // so the depth restore's picture stayed unverified twice. [SHOTSTATE] names each.
+        {
+            static const std::vector<std::string> shot_states = [] {
+                std::vector<std::string> v;
+                const std::string list = getenv("LSWTCS_SHOTSTATES") ? getenv("LSWTCS_SHOTSTATES") : "";
+                for (size_t at = 0; at <= list.size();) {
+                    const size_t comma = std::min(list.find(',', at), list.size());
+                    if (comma > at) v.push_back(list.substr(at, comma - at));
+                    at = comma + 1;
+                }
+                return v;
+            }();
+            static const uint64_t shot_delay_ns = [] { const char* e = getenv("LSWTCS_SHOTSTATES_S"); return uint64_t(e ? atof(e) * 1e9 : 7e9); }();
+            // LSWTCS_SHOTSTATES_ANYTIME=1 (emulator tests: tools/emu_run.py stops at the script's end): also while the script runs.
+            static const bool shot_anytime = env_on("LSWTCS_SHOTSTATES_ANYTIME", false);
+            if (!shot_states.empty() && !g_capture_frame && f.draws.size() >= 1900 && (shot_anytime || lsw_script_over()) &&
+                std::find(shot_states.begin(), shot_states.end(), g_ab_state) != shot_states.end() && gp_now() - g_ab_since_ns >= shot_delay_ns) {
+                static std::set<std::string> taken;
+                const bool docked = appletGetOperationMode() != AppletOperationMode_Handheld;
+                if (taken.insert(g_ab_state + (docked ? "/docked" : "/handheld")).second) {
+                    g_capture_frame = true;
+                    printf("[SHOTSTATE] capture in state %s (%s) at replay %llu, %.1f s into the window%c", g_ab_state.c_str(),
+                           docked ? "docked" : "handheld", (unsigned long long)g_replays, (gp_now() - g_ab_since_ns) / 1e9, 10);
+                    fflush(stdout);
+                }
+            }
+        }
         if (g_cam_auto_capture) { g_cam_auto_capture = false; g_capture_frame = true; }   // frame_log: sudden camera turn
         static const bool file_trigger = env_on("LSWTCS_TRIGGERS", false);   // a query of the SD card each time; the combos need none
         if (file_trigger && g_replays >= next_check) {

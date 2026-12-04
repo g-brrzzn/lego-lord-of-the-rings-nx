@@ -58,6 +58,10 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
   console performance session, cost each diagnostic the profile turns on (hwprof_where on the last session, or an emulator
   `perf` A/B with and without it); the relative A/B survives, the absolute frame rate does not.
 - "No ZPD packets in the stream" (runs 151-153) was measured before the game ever reached the level; a census only rules out what the run reached.
+- Build 214 turned the clear rectangles into `glClearBuffer` and expected "most of 2.2-3.5 ms" back. Gameplay 13 showed the clears
+  inside the same `[GLGPU]` stamp still cost ~0.3 ms each (rects 4.0-4.2 ms): on this GPU a full-target clear is memory-bound,
+  drawn or cleared. Before estimating a GPU gain, ask what the hardware does with the cheaper-looking call (TCS had already found no
+  compression on this Mesa path); see recipe 22.
 
 - Took `shot_*.png` with md5 `4b9f2b10...` for the legal screen; it is the black frame. Compare images by looking at them, not only by hash.
 - Read the polled item of `sub_82B41588` from the queue head: the loop has already dequeued it (head was 0). Locals of generated code are not visible from a hook on the caller.

@@ -33,6 +33,9 @@ What each does:
   final shot (`shot_*`) is still cropped; the composite's dump is whole.
 - **`waitdraws ... LOADS=K`** (script): the draw condition counts only from load episode K on.
 - **`abtoggle`** (script step): the L + R + left-stick toggle, for an A/B of one view (with `LSWTCS_ABTOGGLE`).
+- **`LSWTCS_SHOTSTATES=STATE,...`** (build 217): one capture per listed A/B state and operation mode, `LSWTCS_SHOTSTATES_S` s
+  (default 7) into its window, once the script is over. `emu_run.py` stops at the script's end, so emulator tests add
+  `LSWTCS_SHOTSTATES_ANYTIME=1` (captures while the script runs).
 - **`LSWTCS_GLDUMPPS=hash,...`**: colour 0 after the first 2 draws of those pixel shaders on capture frames. Prefer it to
   `LSWTCS_GLDUMPAT` (draw indices), which shift between runs (runs 239-240).
 - `[POSTCONST]`, `[POSTALPHA]`, `post_*_rgb/_a.png`: on capture frames (docs/progress-log.md, build 188).

@@ -1894,3 +1894,84 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
   `env.txt` `5880be0e...` (9,365 bytes: states bmyz1, bmyz14, bmyz1i, bmyz; `ABTOGGLE` bmyz1i), script unchanged; ELFs
   `keep/lotr-build216p-r216p.elf`, `keep/lotr-build216-emu.elf`. Handheld, forwarder launch. The gameplay 12 read-me is kept as
   `keep/LEIA-ME-gameplay12.md`.
+
+## Console gameplay 13 (build 216p, handheld, forwarder launch, 4 December 2026): 1 confirmed (+30.9 %); 4 and i free in handheld; the converted clears cost what the rectangles did
+
+- **Session:** 404 s, `[NX] process core mask 0xF`, heap 3,093 MB (2,739 MB in use at replay 7,950). The script ran to its end
+  (done at 245.8 s, replay 5,244; level from ~180 s); then nobody touched the pad until the last seconds (`[PAD] press #1` near the
+  end: left stick right, then B), so from ~250 s the character stood still in one view: the windows are load-matched (sd 0.13-0.31
+  frames/s). 27 A/B switches of 15 s. No crash, no `[SCHEDWATCH]`, no `[PLACEMENT]` put-backs. Only the two automatic captures
+  (replays 800 and 1300, menus, states 14 and 1): **no capture in the level, none in an `i` window**. No notes from Gabriel yet.
+  Archived as `private/runs/console-gameplay13-build216p` (session folder, `glprogs2`, ELF hardlink, LZX).
+- **A/B (`tools/ab_windows.py --from 250 --skip-gaps 1.0`, the still part):**
+
+  | State | Windows | frames/s | dt p50 | Against bmyz1 (90 %) |
+  |---|---|---|---|---|
+  | bmyz | 3 | 14.18 | 69 ms | -23.6 % (-26.7 to -20.6) |
+  | **bmyz1** | 2 | **18.57** | 52 ms | |
+  | bmyz14 | 3 | 18.48 | 53 ms | -0.5 % (-3.2 to +2.3) |
+  | bmyz1i | 3 | 18.75 | 52 ms | +1.0 % (-1.9 to +3.8) |
+
+  1 against bmyz: **+30.9 % (+26.9 to +34.9)**, the same as gameplay 12's +30.8 % (two sessions, two scenes). From 180 s, with the
+  scripted walk, the order is the same (bmyz -20.9 %), with wider intervals; the first bmyz14 window (182-197 s, 11.7 frames/s) was
+  the level's entry.
+- **Who limits the handheld frame (state 1, still part):** `[THREADCPU]` ms of CPU per replay: main (guest_00000000/0) 42.8, render
+  29.3, worker 8244C688/7 25.4, XAudio 16.8, mesa_worker 14.7, 82D1CB50/1 12.7. `[GLPROF]` replay 50 ms of which the render thread
+  uses 29 ms of CPU: it waits ~20 ms a frame on the GPU (`draw` 19.5 ms of it). `[GLGPU]` p50 45.5-46.9 ms in every state,
+  `gpu_load` 88-93 % in 1 and 1i. `[CHAIN]` game (posted..next swap) 44.5 ms in 1, **40.6 ms in 14** (-9 %; main's own CPU unchanged
+  at 42.5: it waits less with core 3), replay 50-52 ms in both, so the frame stays at the GPU's pace. **Handheld is GPU-bound, with
+  the main thread ~2 ms behind:** a GPU cut alone buys at most ~10-15 % before main binds; 14's -9 % can only show where the GPU is
+  faster (docked, never measured for LOTR).
+- **GPU split (`[GLGPU]`, 91 level frames from replay 5,316, ms a frame):** plain ~30 (1,780 draws), rects ~4.1 (14), resolves ~9.5
+  (39), texsrc 0.35, present 0.9. Programs (top 10 a frame, means): PS 6A920C7F 5.6 (273 draws), PS 4AC0A42C 4.2 (1 draw), program
+  1325 (no PS, depth-only) 4.0 (778), program 8 (the clear VS) 3.4 (12), PS E89B71FB 3.3 (3), PS D61A30A1 1.2 (4).
+- **`[CLEARQUAD]` (build 216's new line):** a 15 s window (~277 frames) converts ~3,100 clear rectangles (~11 a frame), refuses 0,
+  and leaves ~200-280 unmarked (~1 a frame), all "not 3 vertices" (the n=6 draw), as in emulator run 335. So **program 8's 12 draws
+  a frame are the converted clears themselves:** the `[GLGPU]` stamp sits around `clear_quad_issue` too. A full 1280x720 D24S8 clear
+  costs ~0.28 ms on this GPU whether drawn or cleared (rects 2.2-3.5 ms in gameplay 11 before build 214, 4.0-4.2 since): **build
+  214's conversion bought nothing measurable on the console**; its estimate ("most of 2.2-3.5 ms") was wrong. Memory-bound work, as
+  TCS found (its log 39-40: compression is not available on this Mesa path).
+- **`[GLPASS]` (replay 5,190, a level frame, per pass):** the G-buffer pass (MRT 3, 493 draws) 13.7 ms; the eight resolves after it
+  2.16 ms; the shadow passes (pitch 960 depth, 211 + 533 + 300 draws) 4.6 ms with their three clears 1.45 + 0.42 + 0.43 ms; the
+  additive PS 4AC0A42C 4.57 ms (one draw, 384 vertices); a 69-draw pass 5.9 ms; two 1280x720 k_8_8_8_8 resolves at **1.63 and
+  1.64 ms** each (passes 52 and 54) against ~0.27-0.5 ms for the other 1280x720 copies. A `[GLGPU]` resolve stamp holds the copy
+  and the resolve's own EDRAM clears (`do_resolve`: `rs_clear_depth`, `rs_clear_color`), so those two are a copy plus clears.
+- **Hitches in the still part:** 4 in ~150 s, 0.2 s beyond the frame (`hitch_report.py --from 257`).
+- **i:** speed-neutral in handheld (+1.0 %); the picture is still unverified (no capture in its windows, two sessions running).
+- **Decisions:** 1 stays the default (shown twice). 14 stays out of the default (nothing in handheld); a docked session decides it.
+  1i stays out until a picture shows it right. Next: a session with a docked part and a handheld part, the script then the pad left
+  alone, automatic captures in the states that need pictures (build 217).
+
+## Build 217: state 7 (handheld memory 1600 MHz), automatic captures per state, the operation mode in frames.log (4 December 2026, run 336)
+
+- **State `7`** (hw_monitor.cpp `lsw_gpu_mem_set`, before `lsw_gpu_boost_set`): with the default `v`, the official handheld
+  configuration **0x92220007** (CPU 1020, GPU 460.8, memory 1600 MHz) instead of 0x92220008 (memory 1331.2). Handheld only (the
+  Normal mode's configuration); docked keeps its own (memory already 1600). Why: gameplay 13's handheld frame follows the GPU, and
+  TCS estimated about half of its handheld GPU time scales with the memory clock (its progress log, before log 39; an estimate
+  from two clock points). The boost check, which reverts the configuration for good when the memory clock moves, accepts 1600 once
+  state 7 has been asked for. The exit path clears state 7 first. Costs battery: the default is Gabriel's call if it measures well.
+- **`LSWTCS_SHOTSTATES=STATE,...`** (gl_backend.cpp): one capture per listed state and operation mode, `LSWTCS_SHOTSTATES_S` s
+  (default 7) into a window of that state, once the input script is over (`lsw_script_over`, win32_switch.cpp: done, failed or taken
+  over) and the frame has 1900+ records. `[SHOTSTATE]` names each. `LSWTCS_SHOTSTATES_ANYTIME=1` for emulator tests (`emu_run.py`
+  stops at the script's end).
+- **frames.log `# mode handheld|docked replay N t T`** at the start and at each change (`appletGetOperationMode`, kept current by
+  `appletMainLoop`); **`tools/ab_windows.py --mode handheld|docked`** keeps only windows wholly in that mode (drops those that
+  straddle a change) and `--to` ends the frames at a time.
+- **A dead depth clear found on the way (gameplay 11's level capture 4, 211p, read-only analysis):** the four clear rectangles
+  at the frame's start (EDRAM bases 512 and 1024, pitch 640 4x, once per tile: draws #73, #74, #100, #101) write colour and
+  depth-stencil (`cmask=FFFF zctl=8777`); no other draw of the frame tests, writes or resolves depth at bases 512 or 1024 (the
+  other 48 draws there write nothing). On the 360 colour and depth share EDRAM; here the depth half is a separate host texture
+  nobody reads: ~4 x 0.28 ms a frame of handheld GPU, unverified. Not changed yet (the next GPU step, with the resolve list).
+- **Run 336 (217, `play` 45 s, states 1, 14, 147, 1i every 8 s, `SHOTSTATES` 1i and 1, `ANYTIME`, delay 3 s):** done, level at
+  191 s, no crash; sound 39,386 buffers, `[XAWAIT]` 16 waits past 16 ms (longest 637 ms, around the two captures). `[SHOTSTATE]`:
+  state 1i at replay 1,388 (6.4 s into its window: the first 1900+ frame) and state 1 at replay 6,110 (3.0 s), both "handheld"
+  (Ryubing reports handheld); no third capture (one per state and mode). frames.log: `# mode handheld replay 1`. `ab_windows.py
+  --mode handheld`: 30 windows, 1-2 per state in the level (too few; and the emulator's mask 0x7 makes 14 = 1). State 7 cannot run
+  in the emulator (no clock monitor in the quick profile, no apm). Archived as `private/runs/run336-build217` (ELF hardlink to
+  `keep/lotr-build217-emu.elf`, LZX).
+- **`tools/capture_passes.py`** (new): one capture frame's passes, clear rectangles and resolves in order, and the depth bases the
+  clears write against those the draws use (it flags the dead depth clears above in all five of gameplay 11's level captures).
+- **Gameplay 14 staged with build 217p** (`stage-pgo217.json`, label r217p): `lotr.nro` `4a05c265...` (57,997,509 bytes),
+  `env.txt` `a5c4cc72...` (10,549 bytes: states bmyz1, bmyz14, bmyz147, bmyz1i; `SHOTSTATES` bmyz1i, bmyz1), script unchanged;
+  ELFs `keep/lotr-build217p-r217p.elf`, `keep/lotr-build217-emu.elf`. **Docked first** (~10 min from launch, the pad left alone
+  after the script), **then handheld** (6 min). The gameplay 13 read-me is kept as `keep/LEIA-ME-gameplay13.md`.

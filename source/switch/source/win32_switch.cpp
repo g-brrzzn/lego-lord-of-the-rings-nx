@@ -28,6 +28,10 @@ std::atomic<uint32_t> g_frame_marks{0};   // tester marks, written to frames.log
 std::atomic<uint32_t> g_capture_request{0};   // capture combos: 1 light, 2 full; taken by gl_backend.cpp
 std::atomic<uint32_t> g_ab_toggle_request{0};   // A/B toggle combo (L + R + left stick), taken by gl_backend.cpp (LSWTCS_ABTOGGLE)
 std::atomic<uint32_t> g_resolve_cpu_on{0};       // script step resolvecpu (emulator picture tests), read by gl_rt.inc do_resolve
+// Build 217: set once the input script is done, failed or was taken over (script_poll); read by the render thread (gl_backend.cpp
+// LSWTCS_SHOTSTATES).
+std::atomic<bool> g_script_over{false};
+extern "C" bool lsw_script_over() { return g_script_over.load(std::memory_order_relaxed); }
 extern std::atomic<uint32_t> g_last_frame_draws;   // gl_backend.cpp (30 Nov 2026): the input script's waitdraws
 std::atomic<bool> g_frame_light{false};   // set by gl_backend.cpp: the frames are light (title, menus, loading); pad layout "auto"
 
@@ -838,7 +842,11 @@ void record_poll(const XiState& st) {
 void script_poll(XiState& st) {
     static std::once_flag once;
     std::call_once(once, script_init);
-    if (!g_script_on || g_script.finished()) { record_poll(st); return; }
+    if (!g_script_on || g_script.finished()) {
+        if (g_script_on) g_script_over.store(true, std::memory_order_relaxed);
+        record_poll(st);
+        return;
+    }
     LswScriptWorld w;
     w.now_ms = armTicksToNs(armGetSystemTick()) / 1000000ull;
     w.light = g_frame_light.load(std::memory_order_relaxed);

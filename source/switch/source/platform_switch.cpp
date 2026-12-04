@@ -27,6 +27,7 @@
 #include <new>
 
 extern "C" void lsw_gpu_boost_set(bool on);   // hw_monitor.cpp (log92, A/B state v)
+extern "C" void lsw_gpu_mem_set(bool m1600);   // hw_monitor.cpp (build 217, A/B state 7)
 #ifdef LSW_PGO_GENERATE
 extern "C" void lsw_pgo_start(unsigned long long run_id);   // lsw_pgo.cpp (log93)
 extern "C" void lsw_pgo_exit();
@@ -1119,6 +1120,7 @@ int main(int argc, char** argv) {
     pthread_attr_destroy(&a);
     void* result = nullptr;
     if (pthread_join(t, &result) != 0) return 1;
+    lsw_gpu_mem_set(false);     // build 217: state 7's memory clock back first
     lsw_gpu_boost_set(false);   // log92: the handheld configuration back to the original before leaving (state v)
 #ifdef LSW_PGO_GENERATE
     lsw_pgo_exit();
