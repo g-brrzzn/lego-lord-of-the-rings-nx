@@ -2122,3 +2122,30 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
 - **Gameplay 16 staged** (`private/console/LEIA-ME.md`, `stage-pgo220.json`): handheld, 12 min, pad left alone; states 1i37,
   1i375, 1i3754 every 15 s; one capture of 1i375; `LSWTCS_GLGPUSPAN=1` ([GLSPAN]: the GPU's idle gap between frames); no GPU bench;
   an optional docked session. lotr.nro c5ac0e6b... (58,013,893 B), env.txt 7692fd94... (12,062 B).
+
+## Main thread's lock wait in gameplay 15 (analysis only, no build; 4 December 2026)
+
+- **Data:** gameplay 15's hwprof (219p, handheld, still view), state `1i7`, heavy band, tag 2 (`hwprof_where.py`). Host threads and
+  a guest thread's samples off the turn come at the wall rate (~23,400 per thread in this band); a turn holder's samples come ~4x
+  denser (sched 1: 26,428 on the turn against ~6,600 wall samples left; sched 7: 47,212 against ~11,840), so turn shares are not
+  converted to ms directly.
+- **The wait:** main (sched 0) is in `svcArbitrateLock` 21.6 % of its samples; 80.8 % of that is `RtlEnterCriticalSection` <-
+  `sub_824E5FB0` (CS 83010AB4, the game's D3D section): **17.5 % of wall time, ~8.7 ms of a 49.5 ms frame**. The rest: the audio
+  worker's `GilYield`/`WaitForSingleObject` 7 %, `KeWaitForMultipleObjects` 3 %, `sub_82C9D9C0`'s section 2 %.
+- **The holder:** sched 7 (`guest_8244C688`, the render loop `sub_824EB080` that keeps CS 83010AB4 across `sub_824EAD68` and VdSwap:
+  runs 22 and 31, gameplay 10's `[CSLONG]`). Off the turn it waits in `VdSwap` <- `gpu_d3d12_present` <- `lswtcs_gil_blocking` (the
+  one-frame-in-flight hold until the previous frame is presented): 3,496 samples, **14.9 % of wall time, ~7.4 ms a frame**, with the
+  section held. So in handheld most of main's lock wait is the GPU/replay bound reaching it through the game's lock, not CPU work:
+  cutting the walk will not raise handheld frames/s; docked is where it can.
+- **The walk's CPU (for docked):** sched 1 (`guest_82D1CB50`) spends ~85 % of its turn samples in the walk/record (pm4_extract_ib
+  ~20 %, gpu_record_draw_impl ~12, gpu_shm_track 7.8, pack_floats 7.4, memcmp 7.2, memset 7.0, memmove 6.1, fill_fetch_derived 3.8,
+  prepare_full 3.5, get_shader 2.8); sched 7 ~1/3 of its turn samples (the rest guest D3D code: sub_82D0D2E0, 82521B58, 82564A58).
+  On the turn: sched 7 ~25 ms and sched 1 ~14 ms of a 49.5 ms frame (converted at ~4x, unverified): the turn is ~80 % busy.
+- **Call-site lines in sched 1 (`--frame 1`), share of its turn samples:** `put_block`'s reuse compare (`lsw_gpu_frame.h:159`) 5.3 %,
+  its copy of a changed block (line 164) 5.7 %, its zero pad (line 166) 1.8 %; the record's zero fill by the value-initialised
+  `f.draws.emplace_back()` (`stl_construct.h:110`, kernel_stubs.cpp:7303, 1,760 B a draw) 4.7 %; get_shader's microcode compare
+  (`gl_bridge.cc:151`) 1.8 %. Candidates for a docked CPU cut, unpriced.
+- **Handheld idea from it:** `LSWTCS_GLPIPE` (two frames in flight on the glthread worker; TCS hardware 2026-10-09: median 39.7 ->
+  35.8 ms, p90 unchanged, one frame of input latency the user noticed) was never tried in LOTR. It would let the render thread
+  plan frame N+1 while the GPU draws frame N. A latency trade: Gabriel's call, after gameplay 16's `[GLSPAN]` says how long the GPU idles.
+- Recipe 26.

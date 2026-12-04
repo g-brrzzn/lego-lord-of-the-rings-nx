@@ -247,6 +247,17 @@ what it showed, and why it works.
 - **Rule:** when a pass reads a copy, compare `[GLDUMPZ]`/`[POSTDBG]` points across two captures far apart: the same value in
   different scenes means a copy nobody refreshes. Then look for a cache flag (`direct`, `stale`, epochs) the reader ignores.
 
+## 26. A thread's lock wait: name the lock, then ask what its holder waits on
+
+- **Run:** `tools/hwprof_where.py <hwprof.txt> <elf> <waiting thread> svcArbitrateLock --chains --depth 7` names the guest function
+  that enters the lock; then the holder's (from `[CSLONG]` or an earlier GDB sample) `svcWaitProcessWideKeyAtomic --chains`: a chain
+  through `VdSwap` <- `gpu_d3d12_present` is the one-frame-in-flight hold. `--frame 1` on memset/memcmp/memmove gives their call-site
+  lines (`stl_construct.h:110` is a value-initialised `emplace_back`).
+- **Convert with care:** host threads and a guest thread's samples off the turn come at the wall rate (share x frame time = ms a
+  frame); a turn holder's samples come ~4x denser, so divide before converting.
+- **What it found (gameplay 15):** main waited 17.5 % of wall time (~8.7 ms a frame) on CS 83010AB4; its holder waited 14.9 %
+  (~7.4 ms) inside VdSwap's hold with the section held: in handheld the main thread's lock wait was the GPU bound, not CPU to cut.
+
 ## Tools added for these
 
 | Tool | What it does |

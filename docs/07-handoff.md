@@ -1,20 +1,22 @@
-# Handoff: where the work stands and where it goes next (4 December 2026, build 219)
+# Handoff: where the work stands and where it goes next (4 December 2026, build 220)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
-- **Last commit:** build 219: state `i` (the EDRAM depth restore) in the default (`MPSHBIkwregdqnbmyz1i`); state `3` (the restore
-  skips the stitched second tile's stale part; console to decide). Before it, build 218: state `2` (dead depth clears, ~0.1 ms),
-  GPU bench variants and `LSWTCS_GPUBENCH_AFTER`, `tools/bench_report.py`.
+- **Last commit:** the main thread's lock wait analysed from gameplay 15 (docs only, progress log's last section). Before it,
+  build 220: `7` and `3` in the default (`MPSHBIkwregdqnbmyz1i37`); state `5` (the arena copy on a helper thread while the frame
+  is planned), `[ARENACOPY]`; gameplay 16 staged with 220p.
 - **Console speed (handheld, level, still view, frames/s):** gameplay 13 (216p): bmyz 14.2, bmyz1 18.6; **gameplay 14 (217p):
   bmyz1 18.0, bmyz147 18.8** (147 against 14: +5.1 %, 90 %: +0.7 to +9.4). **Docked: never measured** (gameplay 14's docked
   part was not run).
 - **Who limits the handheld frame (gameplay 14):** GPU 46-47 ms a frame (44.1 with 7), main thread span 47 ms in 1, 43.7 in 14,
   41.7 in 147 (CPU ~43 ms in all). With 7 the GPU and the main thread are close: a further handheld gain needs both.
-- **State 7 (memory 1600 MHz in handheld) is shown once (+5.1 %) but costs battery: asked Gabriel whether it goes in the
-  default.** If yes: add `7` to the default string in `ab_cycle_tick` (gl_backend.cpp) with the measurement in the comment.
+- **State 7 (memory 1600 MHz in handheld) is in the default since build 220** (shown twice: +5.1 %, +8.2 %); it costs some
+  battery, and Gabriel was told he can ask for it off (`LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i3`).
+- **Main thread's lock wait (gameplay 15, state 7):** ~8.7 ms a frame on CS 83010AB4, while its holder (sched 7) sits ~7.4 ms a
+  frame in VdSwap's one-frame-in-flight hold: in handheld that wait is the GPU bound, not CPU to cut (recipe 26).
 - **Gabriel launches from a sphaira forwarder with "CPU Cores: 4"** (process mask 0xF). Builds must keep working with mask 0x7
   (hbmenu); `4` falls back to 1 there.
 - **Staged for Gabriel:** gameplay 16 with **220p** (`private/console/LEIA-ME.md`): handheld, 12 min, pad left alone; states
@@ -32,7 +34,7 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 
 - **Waiting on Gabriel:** gameplay 16; whether to merge the crash fix branch (below).
 - **The driver crash (open problem 3)** came back in gameplay 14 session 1 (131 s, level load): `nouveau_bo_del` with a NULL
-  device <- `pushbuf_flush` <- `arena_fence`. 2 of ~15 console sessions. Not located (TCS's `reviews/BO_OWNERSHIP_REVIEW.md`).
+  device <- `pushbuf_flush` <- `arena_fence`. 2 of ~15 console sessions. Located on the side branch above, not merged.
 - **Where his logs land:** he copies `sdmc:/lotr/logs/<date>` to `private/logs/<date>`, sometimes `glprogs2` beside it; find the
   newest with `ls -t private/logs`. A `crash.log`, if any, comes beside it. Move them into `private/runs/...` before analysing
   (a shell whose cwd is inside the folder blocks the move).
@@ -80,15 +82,20 @@ Handheld (GPU 44-47 ms a level frame; the main thread's span ~42-47 ms right beh
    unconverted 6-vertex clear #2186 right before clear #2187 on the same depth target, so one of them may be redundant), the
    G-buffer resolves' colour clears (`clr c1` on #821-823 and #1420-1422). The frame's list: `python tools/capture_passes.py
    <stdout.log> --capture N`. State 2 (dead depth clears) is built: ~0.1 ms, not worth a window on its own.
-2. **State 7 (memory 1600 MHz):** +5.1 % in gameplay 14 (shown once); in the default only if Gabriel says yes (battery).
+2. **Two frames in flight (`LSWTCS_GLPIPE=1`), never tried in LOTR:** the render thread would plan frame N+1 while the GPU draws
+   frame N (TCS hardware: median 39.7 -> 35.8 ms, p90 unchanged, one frame of input latency noticed). A latency trade: ask Gabriel
+   once gameplay 16's `[GLSPAN]` shows how long the GPU idles; check it in the emulator with state 5 off first (both touch the upload).
 3. **PS 4AC0A42C, 4.2-4.6 ms for one additive draw** (128 triangles over the screen): a lower-resolution pass would be a visual
    change (ask Gabriel).
 4. Internal resolution in handheld (a scaled 1280x720 target) is the blunt fallback: a quality trade, Gabriel's call.
 
 Docked / CPU (main thread ~43 ms of CPU a frame; docked is likely bound by it):
 5. **State 4 in the default** if a docked session shows a gain (gameplay 14's docked part was not run; handheld neutral twice).
-6. **The walk under the game's D3D critical section 83010AB4** (main waits on it 53 %): shorten the walk (hwprof `ring`,
-   recipe 17). The async walker was worse (run 232).
+6. **The walk's CPU on the turn** (docked): sched 1 ~85 % walk/record, sched 7 ~1/3; the turn ~80 % busy in handheld (estimate).
+   Lines from gameplay 15 (share of sched 1's turn samples): `put_block`'s compare 5.3 % and copy 5.7 % (lsw_gpu_frame.h:159/164;
+   more blocks matched by `cb_token` would skip both), the record's zero fill at `emplace_back` 4.7 % (kernel_stubs.cpp:7303;
+   zero only the fields not always written), pad 1.8 %, get_shader's compare 1.8 %, pm4_extract_ib ~20 %. In handheld main's wait
+   on CS 83010AB4 is mostly VdSwap's hold (recipe 26), so this is for docked. The async walker was worse (run 232).
 7. **Core 3 for host threads:** `LSWTCS_CORE3=1` moves the XMA worker, file writer and log writer there; untested with the
    forwarder.
 8. Main thread's own CPU (42.8 ms): hwprof per function in state 1 (recipe 17), the stretched triangles (VS 949E25BE, 2x
