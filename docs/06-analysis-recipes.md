@@ -226,6 +226,18 @@ what it showed, and why it works.
 - **Rule:** for speed questions, ask for the pad to be left alone after the script; free play is for stutters and stability.
   Build 217's `LSWTCS_SHOTSTATES` takes the pictures a state needs in that still view, with no button press.
 
+## 24. Price a cut from its own stamps over many frames, not by analogy
+
+- **What happened (build 218):** the four dead depth clears (bases 512 and 1024) were priced at ~4 x 0.28 ms a frame because
+  other full-target clears cost that. Their own `[GLPASS]` passes (one clear each, `draws 0/0/1/0`, `d 512/0` or `d 1024/0`),
+  averaged over gameplay 13's 48 logged replays (182 passes), cost **0.025 ms** each: ~0.1 ms a frame, not 1.1. The cut was
+  built first and priced after.
+- **Also seen there:** pass 52 (the composite, one draw) reads 0.04 ms and its resolve 1.63 ms; a stamp holds everything since
+  the previous one, so a short pass's cost may land in the next stamp (a hypothesis; the GPU bench below can tell).
+- **Rule:** before building a GPU cut, average the target's own passes over all logged replays
+  (`grep "[GLPASS]" | awk` on the pass's signature); for a firm number, run the GPU bench (`LSWTCS_GPUBENCH=N`, one frame drawn
+  again per change, `tools/bench_report.py`), which removes scene noise.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -236,3 +248,5 @@ what it showed, and why it works.
 | `tools/ab_windows.py --skip-gaps 1.0` | Per-state frames/s; drops windows holding a capture's freeze; `--mode handheld\|docked` (build 217's `# mode` lines), `--to` |
 | `tools/state_metrics.py` | Per-state `[GLGPU]` GPU ms and `gpu_load` from stdout.log |
 | `tools/sharpness.py` | Laplacian variance of pictures (whole and 3x3 grid): the step where it drops is the pass that softens |
+| `tools/capture_passes.py` | One capture frame's passes, clear rectangles and resolves; flags depth clears no draw uses |
+| `tools/bench_report.py` | GPU bench rounds (`LSWTCS_GPUBENCH`): each change's GPU ms against the same frame drawn plainly |

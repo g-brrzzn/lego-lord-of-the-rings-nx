@@ -1798,6 +1798,10 @@ bool g_bench_copy_quarter = false;
 // after, from the origin into the origin, leaves the source's contents dead: the destination could take the render target's texture and
 // the target a fresh one, cleared as it would be anyway. Run 55's capture: three of the five full-size copies and most small ones.
 bool g_bench_nocopy_cleared = false;
+// Build 218 bench: "dead clears off" (state 2's plan_dead_clears for that replay) and "clear rectangles off" (every clear rectangle
+// that writes only depth and stencil left out; the picture of that replay is wrong): what clears cost in one frame. Gameplay 13's
+// [GLPASS] put ~0.03 ms on each dead clear and 0.3-1.45 ms on others, but a stamp holds everything since the previous one.
+bool g_bench_deadclear = false, g_bench_noclear = false;
 bool bench_skips_copy(const LswGpuDrawRec& r) {
     if (g_bench_nocopy) return true;
     if (g_bench_nocopy_cleared)
@@ -3762,6 +3766,43 @@ void plan_dead_work(const LswGpuFrame& f, std::vector<uint8_t>& dead) {
     }
 }
 
+// Build 218 (state 2; LSWTCS_GLDEADCLEAR=1 always, =0 never, =2 always and on capture frames too): clear rectangles whose
+// depth-stencil target nothing on the host ever reads. The 360 shares EDRAM between colour and depth, and the game clears some EDRAM
+// ranges through the depth path (gameplay 11's level capture 4: four clear rectangles a frame at depth bases 512 and 1024,
+// tools/capture_passes.py; gameplay 13's [GLPASS] puts only ~0.025 ms on each, so ~0.1 ms a frame); here depth is its own host
+// texture (rt_key), which no draw of the frame tests, writes or resolves. Such a record writes only depth and
+// stencil (no pixel shader), so it is not issued (dead 3) when its depth target is used by no other record of this frame (depth or
+// stencil enabled, or a depth resolve) and by none of an earlier frame. Capture frames keep them, so [GLDRAWCAP] still lists them.
+// Risk (not seen): a pass that appears later and reads that target before its own clear, in its first frame only.
+uint64_t g_deadclear_skipped = 0;
+bool g_deadclear_ab = false;
+void plan_dead_clears(const LswGpuFrame& f, std::vector<uint8_t>& dead) {
+    // =2: also on capture frames (a picture test of the skip itself; [GLDRAWCAP] then leaves them out).
+    static const int forced = [] { const char* e = getenv("LSWTCS_GLDEADCLEAR"); return e && *e ? atoi(e) : -1; }();
+    static std::unordered_set<uint64_t> ever_used;   // depth targets some record has used, this session
+    const size_t n = f.draws.size();
+    if (dead.size() != n) return;
+    if (g_bench_noclear) {
+        for (size_t i = 0; i < n; ++i)
+            if (f.draws[i].kind == 0 && f.draws[i].clear_quad && draw_color_targets(f.draws[i]) == 0 && !dead[i]) dead[i] = 3;
+        return;
+    }
+    if (!g_bench_deadclear && (forced == 0 || (forced < 0 && !g_deadclear_ab) || (g_capture_frame && forced != 2))) return;
+    bool any = false;
+    for (const LswGpuDrawRec& r : f.draws)
+        if (r.kind == 0 && r.clear_quad && draw_color_targets(r) == 0) { any = true; break; }
+    if (!any) return;
+    for (const LswGpuDrawRec& r : f.draws) {
+        const bool use = r.kind == 1 ? r.rs_src >= 4 : !r.clear_quad && (r.depthcontrol & 7u);
+        if (use) ever_used.insert(rt_key(true, r.surf_info, r.depth_info));
+    }
+    for (size_t i = 0; i < n; ++i) {
+        const LswGpuDrawRec& r = f.draws[i];
+        if (r.kind != 0 || !r.clear_quad || draw_color_targets(r) != 0 || dead[i]) continue;
+        if (!ever_used.count(rt_key(true, r.surf_info, r.depth_info))) dead[i] = 3;
+    }
+}
+
 // ---- frame log (LSWTCS_FRAMELOG, default on): sdmc:/lswtcs/frames.log, one line per replay ---------------------
 // Timing rows do not need camera analysis. LSWTCS_CAMLOG=1 opts into matrix probing;
 // explicit CAMDUMP/CAMCAPTURE requests also enable it. Camera history is only needed for CAMCAPTURE.
@@ -3996,6 +4037,10 @@ void ab_cycle_tick() {
             printf("[CLEARQUAD] state %s: clear rectangles cleared %llu, writing nothing %llu, drawn (state not a clear) %llu%c", g_ab_state.c_str(),
                    (unsigned long long)(g_clearquad_done - l_cd), (unsigned long long)(g_clearquad_empty - l_ce), (unsigned long long)(g_clearquad_refused - l_cr), 10);
             l_cd = g_clearquad_done; l_ce = g_clearquad_empty; l_cr = g_clearquad_refused;
+            static uint64_t l_dc;
+            printf("[DEADCLEAR] state %s: clear rectangles not issued (their depth target is never tested, written or resolved) %llu%c",
+                   g_ab_state.c_str(), (unsigned long long)(g_deadclear_skipped - l_dc), 10);
+            l_dc = g_deadclear_skipped;
             unsigned long long miss[6];
             lsw_clearquad_misses(miss);
             printf("[CLEARQUAD] state %s: the clear VS not marked: not a rect list %llu, not auto-index %llu, not 3 vertices %llu, viewport under 4096 %llu, fetch %llu, z differs %llu%c",
@@ -4052,6 +4097,7 @@ void ab_cycle_tick() {
     // i (build 210): the EDRAM depth restore (depth_restore_maybe). Off, the far blur PS 5E91DF66 is tested against a depth buffer that holds
     // only the clear and the sky, so it blurs the whole picture (emulator runs 305-311, [GLDUMPZ]).
     g_depth_restore_ab = has('i');
+    g_deadclear_ab = has('2');   // 2 (build 218): clear rectangles whose depth target nothing reads are not issued (plan_dead_clears)
     lsw_shm_frame_hash_set(has('H'));
     lsw_free_main_ab_set(has('y'));   // y (stage 2): the main guest thread beside the turn, on core 2 at 0x3B
     lsw_free_job_ab_set(has('j'));    // j (gameplay 10): the job workers beside the turn, on core 1 at 0x3B
@@ -4825,6 +4871,7 @@ PresentSrc replay() {
     std::vector<uint8_t> dead;   // per record: 1 = skip the draw, 2 = skip the resolve's copy
     const uint64_t t_plan = gp_now(), t_plan_in = g_rp_scoped;
     if (gpurt) plan_dead_work(f, dead); else dead.assign(f.draws.size(), 0);
+    if (gpurt) plan_dead_clears(f, dead);   // build 218, state 2: clear rectangles whose depth target nothing reads (dead 3)
     static UntilePlan ut;
     g_frame_copies = 0;
     if (gpurt) plan_untile(f, ut); else { ut.act.assign(f.draws.size(), UT_NONE); ut.clear.assign(f.draws.size(), 0); ut.order.resize(f.draws.size()); for (size_t i = 0; i < f.draws.size(); ++i) ut.order[i] = uint32_t(i); ut.arg.assign(f.draws.size(), 0); ut.arg2.assign(f.draws.size(), 0); }
@@ -4937,6 +4984,7 @@ PresentSrc replay() {
         //    shares tile 0's ranges, uploaded with tile 0's record.
         if (!r.tile_repeat) for (uint32_t k = 0; k < r.range_count; ++k) upload(f.ranges[r.first_range + k]);
         if (dead[rec_i] == 1) { ++dead_draws; continue; }   // output only feeds a skipped resolve
+        if (dead[rec_i] == 3) { ++g_deadclear_skipped; continue; }   // build 218: a clear rectangle whose depth target nothing reads
         // Build 213 (LSWTCS_GLSKIPNOOUT=0 off): a draw that can change nothing here is not issued: every colour write masked off
         // (RB_COLOR_MASK 0), no depth write (RB_DEPTHCONTROL bit 2, with bit 1) and no stencil (bit 0). Memory-exporting shaders are
         // dropped by the bridge already, and nothing reads occlusion counts. Console gameplay 11: ~1,000 such point draws a level
@@ -5708,6 +5756,14 @@ PresentSrc gpu_bench(const PresentSrc& shown) {
     g_bench_prewarm = every_s != 0;
     const LswGpuFrame& f = g_gpu_frame_render;
     if (!every_s || f.draws.size() < 1300 || g_capture_frame || g_frame_hold_ns || gp_now() < next_ns) return shown;
+    // Build 218: LSWTCS_GPUBENCH_AFTER=S, rounds only once the input script has been over for S s (a session's A/B part first, then
+    // the bench in the same still view; each round holds the game about a second).
+    static const int64_t after_s = [] { const char* e = getenv("LSWTCS_GPUBENCH_AFTER"); return int64_t(e ? atoi(e) : -1); }();
+    if (after_s >= 0) {
+        static uint64_t over_ns = 0;
+        if (!over_ns) { if (!lsw_script_over()) return shown; over_ns = gp_now(); }
+        if (gp_now() - over_ns < uint64_t(after_s) * 1000000000ull) return shown;
+    }
     next_ns = gp_now() + every_s * 1000000000ull;
     const bool early0 = g_early_z;
     const int dedupe0 = lsw_nvc0_cb_dedupe;
@@ -5723,6 +5779,8 @@ PresentSrc gpu_bench(const PresentSrc& shown) {
         {"textures unbound", 0, false, false, false},
         {"resolve copies off", 0, false, false, false},
         {"copies with a clear after off", 0, false, false, false},
+        {"dead clears off", 0, false, false, false},        // build 218: state 2's skip
+        {"clear rectangles off", 0, false, false, false},   // build 218: every depth-stencil clear rectangle left out
         {"pixels off", 1, false, false, false},
         {"pixels+verts off", 2, false, false, false},
         {"pixels+verts+UBO off", 3, false, false, false},
@@ -5748,6 +5806,8 @@ PresentSrc gpu_bench(const PresentSrc& shown) {
         g_bench_nocopy_size = !strcmp(v.label, "full-size resolve copies off") ? 1 : !strcmp(v.label, "reduced-size resolve copies off") ? 2 : 0;
         g_bench_copy_quarter = false;
         g_bench_nocopy_cleared = !strcmp(v.label, "copies with a clear after off");
+        g_bench_deadclear = !strcmp(v.label, "dead clears off");
+        g_bench_noclear = !strcmp(v.label, "clear rectangles off");
         g_bench_trivial = !strcmp(v.label, "trivial pixel shaders");
         g_epi_ab = g_ab_state.find('e') != std::string::npos && strcmp(v.label, "epilogues not specialised") != 0;
         g_bench_epi = !strcmp(v.label, "epilogues specialised");
@@ -5767,6 +5827,7 @@ PresentSrc gpu_bench(const PresentSrc& shown) {
         gpu_prof_finish();
     }
     g_bench_kind = -1; g_bench_label = nullptr; g_bench_noresolve = false; g_bench_nocopy = false; g_bench_nocopy_size = 0; g_bench_copy_quarter = false; g_bench_nocopy_cleared = false; g_bench_trivial = false; g_bench_texnone = false; g_bench_noaniso = false;
+    g_bench_deadclear = false; g_bench_noclear = false;
     g_bench_epi = false; g_epi_ab = g_ab_state.find('e') != std::string::npos;
     g_bench_prepass = false; g_prepass_ab = g_ab_state.find('p') != std::string::npos;
     g_epi_derived = g_ab_state.find('d') != std::string::npos;

@@ -1975,3 +1975,41 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
   `env.txt` `a5c4cc72...` (10,549 bytes: states bmyz1, bmyz14, bmyz147, bmyz1i; `SHOTSTATES` bmyz1i, bmyz1), script unchanged;
   ELFs `keep/lotr-build217p-r217p.elf`, `keep/lotr-build217-emu.elf`. **Docked first** (~10 min from launch, the pad left alone
   after the script), **then handheld** (6 min). The gameplay 13 read-me is kept as `keep/LEIA-ME-gameplay13.md`.
+
+## Build 218: state 2 (dead depth clears not issued), GPU bench variants and delay, tools/bench_report.py (4 December 2026, runs 337-339)
+
+- **State `2`** (gl_backend.cpp `plan_dead_clears`, after `plan_dead_work`): a clear rectangle (`r.clear_quad`, no pixel shader,
+  so it writes only depth and stencil) is not issued (dead 3) when its host depth target (`rt_key`) is used by no record of the
+  frame (a non-clear draw with stencil, depth test or depth write on, or a depth resolve) and by none of any earlier frame (a
+  session-wide set). Capture frames keep them, so `[GLDRAWCAP]` and `capture_passes.py` still list them. `LSWTCS_GLDEADCLEAR=0`
+  never, `=1` always, `=2` always and on capture frames too (picture test). `[DEADCLEAR] state ...` counts them per window.
+  Host-side reads of depth textures checked: draws through the framebuffer, depth resolves, the depth restore (writes only); the
+  rest (`[GLDUMPZ]`, the depth probe) are diagnostics. Risk not seen: a pass that appears later and reads such a target before its
+  own clear, in its first frame only.
+- **Priced after building it (recipe 24):** gameplay 13's `[GLPASS]` passes of these clears (one clear each, depth base 512 or
+  1024), averaged over its 48 logged replays (182 passes), cost **0.025 ms** each: ~0.1 ms a frame, not build 217's "~4 x 0.28 ms".
+  The other clear passes cost more (base 1536: 0.30 ms mean over 92). So state 2 is kept (exact, off by default) but is not worth
+  a console window on its own.
+- **GPU bench variants** (`LSWTCS_GPUBENCH=N`, from TCS, never run for LOTR before): "dead clears off" (state 2's skip for that
+  replay) and "clear rectangles off" (every depth-stencil clear rectangle left out; that replay's picture is wrong, the shown
+  frame is the last, plain one). The bench draws one 1300+ record frame again per change, GPU-timed, every N s; with the other
+  variants (resolves off, resolve copies off, copies with a clear after off, trivial pixel shaders, textures unbound, pixels off
+  ...) it prices the handheld GPU's 45 ms per item without scene noise. **`tools/bench_report.py`**: per change, the median over
+  rounds of (change - plain), plain = mean of "plain" and "plain again" (their gap = noise).
+- **Run 337 (218, `picture`, `LSWTCS_GLDEADCLEAR=2`):** done, level at 184 s, no crash. `[DEADCLEAR]` 408 not issued against 714
+  cleared in a level window (~4 a frame, as gameplay 11's capture); the capture's `capture_passes.py` lists no clear at bases 512
+  or 1024 any more, and every clear left (bases 720 and 1328) has draws using it. The composite (1B9B267C) is a clean scene like run
+  328's (build 214), sharpness 567 against 622 at another moment of the same view (camera and soldiers moved); nothing missing.
+- **Run 338 (218, `play` 45 s, states 1 and 12 every 8 s):** done, level at 194 s, no crash; sound 41,258 buffers, `[XAWAIT]` 16
+  waits past 16 ms (longest 389 ms). `[DEADCLEAR]` 0 in all 15 windows of state 1, 432-1,828 in the 12 windows of state 12 that
+  drew (2 windows had 0, 1 had 3: menus). The ELF of runs 337-338 was overwritten by the next build (only the bench variants
+  differ); `keep/lotr-build218-emu.elf` is run 339's.
+- **Run 339 (218, `play` 45 s, `LSWTCS_GPUBENCH=10`):** done, level at 199 s, no crash; sound 41,263 buffers, `[XAWAIT]` 16
+  (longest 343 ms). 20 bench rounds (replays 484-9,221, 1,435-3,865 records), each with all 18 variants; `bench_report.py` reads
+  them. The emulator's GPU times are ~0 (no meaning there): the console prices. First bench run for LOTR.
+- **`LSWTCS_GPUBENCH_AFTER=S`** (after run 339, compiled, not run: the emulator test stops at the script's end): bench rounds only
+  once the input script has been over for S s (counted from the first 1300+ record frame after it), so a session can run its A/B
+  windows first and the bench after them in the same still view.
+- Archived: `private/runs/run337-build218`, `run338-build218`, `run339-build218` (ELF hardlink `keep/lotr-build218-run339-emu.elf`;
+  337-338's own ELF was overwritten, only the bench variants differ), LZX. The final 218 (with the bench delay):
+  `keep/lotr-build218-emu.elf`. Gameplay 14 stays staged with 217p; build 218 waits for gameplay 15 (a handheld bench part).

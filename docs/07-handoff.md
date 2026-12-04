@@ -1,13 +1,14 @@
-# Handoff: where the work stands and where it goes next (4 December 2026, build 217)
+# Handoff: where the work stands and where it goes next (4 December 2026, build 218)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
-- **Last commit:** build 217: state `7` (handheld configuration 0x92220007, memory 1600 MHz), `LSWTCS_SHOTSTATES` (automatic
-  captures per A/B state and mode after the script), `# mode handheld|docked` lines in frames.log, `ab_windows.py --mode/--to`;
-  gameplay 13 analysed (progress log), recipes 21-23.
+- **Last commit:** build 218: state `2` (clear rectangles whose depth target nothing reads are not issued; exact, off by default,
+  worth ~0.1 ms a frame by gameplay 13's own stamps), GPU bench variants "dead clears off" and "clear rectangles off",
+  `tools/bench_report.py`, recipe 24. Before it, build 217: state `7` (handheld memory 1600 MHz), `LSWTCS_SHOTSTATES`, `# mode`
+  lines in frames.log, `ab_windows.py --mode/--to`.
 - **Console speed (handheld, level, frames/s):** gameplay 6: 7.9; gameplay 11 (211p): bmyz 12.9; gameplay 12 (215p): bmyz 13.8,
   bmyz1 18.0; **gameplay 13 (216p, still view): bmyz 14.2, bmyz1 18.6** (+30.9 %, 90 %: +26.9 to +34.9; shown twice). Default is
   bmyz1. **Docked: never measured.**
@@ -16,7 +17,7 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   ~10-15 % in handheld; state 14 cut main's span to 40.6 ms and only a faster GPU (docked) can show it.
 - **Gabriel launches from a sphaira forwarder with "CPU Cores: 4"** (process mask 0xF). Builds must keep working with mask 0x7
   (hbmenu); `4` falls back to 1 there.
-- **Staged for Gabriel:** gameplay 14 with **217p** (see the progress log's last section and `private/console/LEIA-ME.md`): docked
+- **Staged for Gabriel:** gameplay 14 with **217p** (not restaged: 218 adds nothing gameplay 14 needs) (see the progress log's last section and `private/console/LEIA-ME.md`): docked
   first (~10 min from launch, the pad left alone after the script), then handheld (6 min). States every 15 s: `...1`, `...14`,
   `...147`, `...1i`; four automatic captures (1i and 1, docked and handheld).
 
@@ -25,10 +26,9 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 - **Waiting on Gabriel:** the gameplay 14 session, and whether the picture turned sharp now and then (state i, on the TV).
 - **Where his logs land:** he copies `sdmc:/lotr/logs/<date>` to `private/logs/<date>`, sometimes `glprogs2` beside it; find the
   newest with `ls -t private/logs`. A `crash.log`, if any, comes beside it.
-- **While no console logs are in:** idea 1 below (resolves and clears) in the emulator: `python tools/quick_test.py picture`
-  gives a level capture with `[GLDRAWCAP] RESOLVE` lines (source, rectangle, destination, format, `clr c d`: the resolve's clears).
-  List the frame's 39 resolves with their clears, and which full-target clears a later draw covers entirely before anything reads
-  the target.
+- **While no console logs are in:** prepare gameplay 15 (idea 1 below). Per-pass GPU prices from `[GLPASS]` are unreliable for
+  short passes (recipe 24: a stamp holds everything since the previous one); the GPU bench is the firm tool, never run on the
+  console for LOTR yet (emulator run 339 checked that it runs).
 
 ## Gotchas met in this stretch
 
@@ -59,14 +59,15 @@ Archive first (`private/runs/console-gameplay14-build217p`, ELF hardlink from `p
 ## Ranked next ideas
 
 Handheld (GPU, 45 ms a level frame; ~10-15 % of headroom before the main thread binds):
-1. **Clears and resolves, ~13.6 ms a frame (rects 4.1 over 14, resolves 9.5 over 39, which include the resolves' EDRAM
-   clears).** A full 1280x720 depth-stencil clear costs ~0.3 ms (memory-bound). First lead, ready to build: the four clear
-   rectangles at EDRAM bases 512 and 1024 (draws #73, #74, #100, #101 of gameplay 11's capture 4) write depth-stencil that no draw
-   of the frame uses (progress log, build 217): skip a clear's depth-stencil half when no later record of the frame tests, writes
-   or resolves that depth base (~1.1 ms, with an off switch and a state letter). Then: clears whose target is fully overwritten
-   before it is read, the shadow passes' clears (1.45 + 0.42 + 0.43 ms in replay 5,190's `[GLPASS]`; the 1.45 ms stamp may hold
-   more than the clear), and the two 1280x720 k_8_8_8_8 resolves at 1.63 ms each (copy plus clears). The frame's list:
-   `python tools/capture_passes.py <stdout.log> --capture N` (passes, clears, resolves, dead depth clears).
+1. **Price the handheld GPU's 45 ms per item with the GPU bench first** (gameplay 15: a handheld part with
+   `LSWTCS_GPUBENCH=20` in the still view, after the A/B part, since each round holds the game ~1 s): resolves off, resolve copies
+   off, copies with a clear after off, dead clears off, clear rectangles off, trivial pixel shaders, textures unbound, pixels off.
+   `python tools/bench_report.py <stdout.log>`. Then cut the largest. Suspects from `[GLPASS]` (unpriced): the two 1280x720
+   k_8_8_8_8 resolves at 1.63 ms each (passes 52 and 54; the composite 1B9B267C and far blur 5E91DF66 draws before them read
+   0.04-0.08 ms, so their cost may sit in the resolve's stamp), the shadow passes' clears (1.45 + 0.42 + 0.43 ms; pass 19 is the
+   unconverted 6-vertex clear #2186 right before clear #2187 on the same depth target, so one of them may be redundant), the
+   G-buffer resolves' colour clears (`clr c1` on #821-823 and #1420-1422). The frame's list: `python tools/capture_passes.py
+   <stdout.log> --capture N`. State 2 (dead depth clears) is built: ~0.1 ms, not worth a window on its own.
 2. **State 7 (memory 1600 MHz)** if gameplay 14 shows it: Gabriel decides the default (battery).
 3. **PS 4AC0A42C, 4.2-4.6 ms for one additive draw** (128 triangles over the screen): a lower-resolution pass would be a visual
    change (ask Gabriel).
@@ -100,3 +101,4 @@ Docked / CPU (main thread ~43 ms of CPU a frame; docked is likely bound by it):
 - Backslashes in edits: Write/Edit tools or a script file, never a Bash heredoc.
 - Never shorten `progress-log.md`; new analysis moves go to `06-analysis-recipes.md`.
 - At most 2 compile jobs.
+- Price a GPU cut from its own passes over all logged replays (recipe 24) before building it.
