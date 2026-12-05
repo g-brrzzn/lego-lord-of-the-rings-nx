@@ -2476,3 +2476,91 @@ Gabriel: "trouxe os logs do gameplay 18, pode analisar". Archive `private/runs/c
   band fix), every 15 s, `LSWTCS_TICKPROF=0`. NRO sha256 f436f45c...d1f2 (58,517,701 bytes), ELF kept as
   `private/console/keep/lotr-build224p-r224p.elf`; the emulator build's as `keep/lotr-build224-emu.elf`. Read-me in Portuguese:
   `private/console/LEIA-ME.md` (gameplay 18's in `keep/LEIA-ME-gameplay18.md`).
+
+## Stretched triangles: the draw ran a VS slot D3D re-patched after its IM_LOAD; the 360 runs the IM_LOAD's copy (side session, 4-5 December 2026, runs 360-364, 371-378)
+
+Side session on branch `claude/kind-elbakyan-871bfa`; run numbers 360+ to stay clear of the main session's. Test NROs relinked
+in `build/vsstale/` from build/switch's objects with only kernel_stubs.o from the branch (runs 360-361 also gl_bridge.o). From
+run 363 on, build/switch held the main session's build-223 work in progress (gl_backend.o / gl_rt: `[GLRT] new ... (storage
+...)` lines); the census below is all kernel_stubs code. Emulator `quick_test.py play --secs 60` with `LSWTCS_VFBOUNDS_EVERY=1`.
+
+- **Not the CPU memexport copy.** `lotr_memexport_cpu` against run 195's disassembly of shader 91708C9D: export 1's eM0-eM3 are
+  the fetches at word offsets 0, 2, 4, 6 (r8, r7, r6, r5), export 2's are 8, 10, 12, 14; `.yxwz` is the halves swap; 8in32 fetch
+  and 8in16 export (c0.z 0x4B021A01: endian 1, format 26, unsigned integer) make a byte copy; element = mantissa of
+  (i - c1.x) x c255.w + 2^23, plus c255.z for export 2. Byte for byte the same.
+- **Not the translation's stride.** 949E25BE's GLSL (gameplay 16 `capglsl`) fetches `index x 8` words from slot 95: position
+  (words 0-1, 16_16_16_16_FLOAT), normal (2), bone indices (6), weights (7). Words 6-7 need a vertex of 32 bytes or more, so no
+  16-byte form of this shader exists: the 16-byte buffers belong to another shader's stream.
+- **The buffers fit another stride exactly** (`tools/vfbounds_strides.py`, new; recipe 32, numbered 30 on the branch). Gameplay 16: every over-reading
+  draw's fetch size is (max index + 1) x 16 bytes (949E25BE: 320, 672, 1,024, 1,632, 1,936; C71A71AC 5,232 = 327 x 16;
+  65A304F4, stride 7 words, 6,144 = 384 x 16). Index buffer and vertex buffer agree; only the VS does not.
+- **Not the shader memos** (`[VSSTALE]`, new, `LSWTCS_VSSTALE=1`: each draw's VS bytes hashed at record time against the
+  translation used). Run 360: 0 of 8,760,816 draws differed.
+- **One VS slot, several patches.** Run 360 (`[VFBOUNDS]` now prints the VS address): over-reads in 87 of 5,628 frames. The
+  address 840433A0 came as 4 microcodes (2AE05593 6 words, 118E3B04 7, 39277F0A 10, F67EE481 11), and the over-reading draws'
+  buffers fit another patch's stride exactly: F67EE481 (11 words) 112 draws from 22,920 = 955 x 24 bytes and 4 from 40-byte
+  buffers; 39277F0A (10) from 24-, 28- and 32-byte buffers; 118E3B04 (7) from 12,552 = 523 x 24; 7D9AD1A1 (8, at 840E81E0)
+  from 2,280 = 95 x 24. Run 362 shows gameplay 16's 949E25BE in the emulator too (slot 84052960, 1,632 = 102 x 16).
+  LOTR's D3D patches vfetch strides into 416-byte VS slots in place (`sub_82D20D20`, patcher `sub_82D20218`) once
+  `(put - slot fence) >= (put - GET)`, GET = `*[dev+11024]`, put = `[dev+11036]` (ppc_recomp.193.cpp); when the slot is busy it
+  patches an inline copy instead (`sub_82D20B18`, into the command buffer).
+- **The BlockOnFence hook lied about GET, but that is not the wedges.** `sub_82D0E980` returns at once for fence 0 (`cmplwi
+  cr6,r4,0; beq` to its epilogue). Our hook (lotr_game_hooks.inc, since run 66) turned fence 0 into put and stored GET = put, and
+  for the open fence (fence = put) stored GET = put before the function's own kick (`sub_82D0FDC0`), so the function returned
+  without kicking. `[SLOTPATCH]` (new, `LSWTCS_SLOTPATCH=1`, a hook of `sub_82D20D20`) counts in-place patches and EARLY ones
+  (slot fence newer than the last GET the walk itself wrote; D3D ends each segment with a write of its fence to GET):
+  | Run | Setting | Hook's GET = put stores | In-place patches | EARLY | Frames with over-reads |
+  |---|---|---|---|---|---|
+  | 360 | old model | (not counted) | - | - | 87 of 5,628 |
+  | 361 | `LSWTCS_LOTR_FENCE0=1` (fence 0 only; renamed) | 3 (open fence) | - | - | 200 of 6,134 |
+  | 362 | old model | 5,089 (5,052 fence 0) | 27,991 | 72 (67 with fence = put) | 439 of 6,000 |
+  | 363 | `LSWTCS_LOTR_HONESTGET=1` | 0 (3 open fences kicked by the hook) | 30,521 | 0 | 200 of 5,129 |
+  Run 362's early patches: slot fence = put = GET, GET written by the hook, the walk's own last GET one segment behind; D3D
+  patched the same slot again and again inside the segment it was still recording. `LSWTCS_LOTR_HONESTGET=1` (off by default):
+  fence 0 leaves GET alone; an open fence is kicked first, as the function does, and the walk's own fence writes move GET.
+  No hang or crash in 363. The lie is real (a candidate fix with its switch) but **not** what makes the wedges: with no early
+  patch at all the over-reads stay. Run-to-run spread of the over-read count is large (87 to 439 frames, same setting).
+- **Not a late walk of the IM_LOAD** (`[SLOTRACE]`, with `LSWTCS_SLOTPATCH=1`): at each segment submit (`sub_82D0F880`) every
+  VS IM_LOAD in the segment (and one level of called IBs) is noted with a hash of its microcode; the walk hashes it again when it
+  reaches that IM_LOAD. Runs 364 and 371-374: 2 to 10 of 280,000-440,000 checked loads changed between submit and walk (0-2 in
+  chained segments), submit to walk 1.7-3.8 ms on average; ~60 % of VS IM_LOADs sit in IBs no submit saw (not checked). The
+  over-reading draws' loads all read "microcode as at the submit".
+- **Not the free guest threads, the float constants or a second walker.** Run 371 (A/B state without m/y/z, guest threads on
+  the turn): 200 of 3,858 frames. `[FCRACE]` (LOAD_ALU_CONSTANT blocks hashed at submit and at the walk, runs 372-374): 0 of
+  400,000 changed. No `[WALKOFF]` line in run 374 (0 second ring walkers).
+- **The over-reading draw has no VS IM_LOAD of its own.** `[VFBOUNDS]` now prints the draw's last VS IM_LOAD and the IM_LOADs
+  walked in this IB pass before the draw (0 in every case). Runs 373-374: that IM_LOAD lies in the previous segment (168 of 177,
+  102 of 132 details) or later in the draw's own IB, i.e. a second pass of the same IB (9 and 30). Run 375 dumps the packets
+  (with the first 40 over-read details): segment A = VS IM_LOAD of slot 84052960 (285 dwords), SQ_PROGRAM_CNTL, draws (DRAW_INDX,
+  predicated), then at its end INVALIDATE_STATE 0x7FFF, a NOP marker and two fence writes (op 0x58); segment B starts with
+  constants, fetch constants and draws and no IM_LOAD: D3D keeps the shader bound across the segment boundary.
+- **Cause: our walk reads the VS slot at the draw; the 360 runs the IM_LOAD's copy.** Xenos IM_LOAD copies the microcode into
+  the GPU's instruction memory when the command processor reaches it, so D3D's slot fence means "the IM_LOAD has run": once
+  segment A's fence passes, the slot's memory is free and D3D re-patches it for a later draw's stride, while segment B's draws
+  still run A's copy on the 360. Our walk of B, after that patch, translated the slot's new bytes. `[VSIMEM]` (new; counts with
+  `LSWTCS_SLOTPATCH=1`): run 375, 29,037 of 11,000,000 checked draw preparations ran a slot whose bytes changed after its
+  IM_LOAD, and **all 116 over-read details** were such draws; only 245 distinct VS microcodes over 1.5 M IM_LOADs.
+- **Candidate fix, `LSWTCS_VSIMEM=1` (off by default):** each VS IM_LOAD (and IM_LOAD_IMMEDIATE) takes a copy of the microcode,
+  content-addressed (one buffer per distinct microcode, never freed, at most 8,192, so the bridge's pointer-keyed memos stay
+  right), and the draws get that copy instead of the slot's bytes. Cost: one FNV hash and a compare per VS IM_LOAD (1.56 M in
+  run 376's 258 s), no per-draw hashing with `LSWTCS_SLOTPATCH` off; not measured on the console.
+  | Run | Build (`build/vsstale`, 11) | Setting | Frames with over-reads | Notes |
+  |---|---|---|---|---|
+  | 375 | VSIMEM census | `LSWTCS_SLOTPATCH=1`, fix off | 200 of 6,032 | 29,037 draws with a re-patched slot |
+  | 376 | same ELF | `LSWTCS_VSIMEM=1` | **0 of 6,000** | 36,808 draws given the IM_LOAD's copy; no crash, no GL error line |
+  | 377 | same ELF, `picture` | `LSWTCS_VSIMEM=1` | - | level reached, no crash; composite (1B9B267C) and scene copies whole |
+  | 378 | same ELF, `picture` | fix off | - | scene copies whole; composite noise (the known emulator artifact, runs 305-329, 367-369) |
+  Runs 375-376 with `LSWTCS_VFBOUNDS_EVERY=1` and `LSWTCS_LOTR_HONESTGET=1`; all four with the main checkout's
+  `profiles/lotr-quick.env` (`LSWTCS_TEXTKEEP=1` since the main session's runs 365-370). Earlier runs (360-374, all
+  settings): 87 to 439 frames.
+  The picture with the fix is not worse (377: the level's scene and composite whole, as the fix-off scene in 378). The wedges
+  themselves were seen in neither picture (they come in a few % of frames); whether they are gone needs a console session or a
+  capture.
+- Logs and ELFs: `private/runs/run360-vsstale1`, `run361-fence0`, `run362-slotpatch`, `run363-honestget`, `run364-slotrace`,
+  `run371-nofree`, `run372-fcrace`, `run373-imlorigin`, `run374-tilepass`, `run375-vsimem`, `run376-vsimem-on`,
+  `run377-picture-vsimem`, `run378-picture-off` (NTFS LZX; one ELF, hardlinked, for 375-378). Runs 371-374 were numbered
+  365-368 in this session's notes before the main session used 365-370.
+- **Emulator sharing:** one emulated SD card and save for every session. Run 364's first try hung at boot (`[SAVEFS] native save
+  mount ... failed: 0xE02`) while the main session's `picture` test ran in a second emulator; runs 362-363 overlapped the main
+  session's tests (half speed; the logs were checked to be this build's). Main session's rule: no run while
+  `private/emu/BUSY` exists or Ryujinx runs.

@@ -281,6 +281,11 @@ PPC_FUNC(sub_82D0F880) {
     // Run 73: the 11152 != 0 path appends a {header, address, NOP} stub to the command buffer and links it (sub_82D0EB58) instead of kicking the ring.
     const bool chain = PPC_LOAD_U32(ctx.r3.u32 + 11152) != 0 && PPC_LOAD_U32(ctx.r3.u32 + 13600) == 0;
     const uint32_t a4 = ctx.r4.u32, a8 = ctx.r8.u32;
+    if ((ctx.r6.u32 & 0xFFFFFu) && ctx.r5.u32) {   // [SLOTPATCH]: the segment's range, D3D's put and the time (size in dwords)
+        SubmitRec& s = g_submits[g_submit_n++ % 1024];
+        s.lo = ctx.r5.u32 & 0x1FFFFFFFu; s.hi = s.lo + (ctx.r6.u32 & 0xFFFFFu) * 4u; s.put = PPC_LOAD_U32(ctx.r3.u32 + 11036); s.t = slot_now(); s.chained = chain;
+        if (slotpatch_on()) lotr_snap_segment(s.lo, ctx.r6.u32 & 0xFFFFFu, chain ? 1u : 0u, s.put, 0);   // [SLOTRACE]
+    }
     static std::atomic<int> nc{0}; const int kc = chain ? nc++ : 1000000;
     const bool dumpc = kc < 8 || (kc % 3000) == 0;
     if (dumpc) { printf("[LOTRCHAIN] #%d pre  r8[0..5]=%08X %08X %08X %08X %08X %08X | r4-16..r4+16:", kc, PPC_LOAD_U32(a8), PPC_LOAD_U32(a8 + 4), PPC_LOAD_U32(a8 + 8), PPC_LOAD_U32(a8 + 12), PPC_LOAD_U32(a8 + 16), PPC_LOAD_U32(a8 + 20)); for (int i = -4; i < 5; ++i) printf(" %08X", PPC_LOAD_U32(a4 + i * 4)); printf("\n"); }
@@ -295,24 +300,66 @@ PPC_FUNC(sub_82D0F880) {
 // (822AE048) that LOTR's generated code does not have. LOTR's BlockOnFence is sub_82D0E980(dev r3, fence r4): it loops while (put - fence) < (put - get),
 // get = *[dev+11024] (TCS +10896), put = [dev+11036] (TCS +10908). Same model as ppc_ringbuf_advance_get: execute what was submitted (walk the ring), then
 // let the awaited fence read as completed. LSWTCS_LOTR_GPUWALK=0 turns it off.
+// 4 Dec 2026 (the stretched triangles; LSWTCS_LOTR_HONESTGET=1, off by default): this hook let D3D see the segment it is still
+// recording as retired. D3D's vertex-shader slot check (sub_82D20D20, 416-byte slots) patches a slot's vfetch strides in place
+// (sub_82D20218) once (put - slot fence) >= (put - GET); with GET = put, every slot of the open segment qualifies, so D3D re-patched
+// one slot for draw after draw of that segment, and when the segment was kicked and walked all its IM_LOADs read the last patch:
+// draws with another stream's stride, the wedges. Run 362 ([SLOTPATCH]): the early patches had slot fence = put = GET, GET written
+// by this hook, the walk's own last GET one segment behind. Two paths stored GET = put:
+//  - fence 0: the function returns at once for it (`cmplwi r4,0; beq` to its epilogue), so on the 360 GET never moves there; this hook
+//    turned it into put (run 362: 5,052 of 14,001 calls);
+//  - fence = put (the open segment): the function kicks it (sub_82D0FDC0, when (r7 & 0xFF) == 0 and [dev+13600] == 0) and then waits;
+//    this hook stored GET = put before the kick, the original then saw the fence done and returned without kicking (3 calls).
+// With the switch: fence 0 leaves GET alone; an open fence is kicked here first, as the function would, so the walk below reads it and
+// D3D's own end-of-segment fence write moves GET. GET is still stored as before if the walk did not reach the fence (counted:
+// "fallback"); in a 360-like model that should stay 0. Run 361 tried the fence-0 half alone (LSWTCS_LOTR_FENCE0, same idea): the
+// over-reads stayed. TCS hit the same with its old GET model (kernel_stubs.cpp, LSWTCS_GETMODE 0, "wrong vfetch strides in the
+// shadow pass"). [LOTRFENCE] counts calls, fence 0, open fences, kicks done here, and GET stores (of them GET = put).
 extern "C" PPC_FUNC(__imp__sub_82D0E980);
+PPC_FUNC(sub_82D0FDC0);   // D3D's kick of the open segment (dev r3)
 PPC_FUNC(sub_82D0E980) {
     static const bool on = [] { const char* e = getenv("LSWTCS_LOTR_GPUWALK"); return !(e && e[0] == '0'); }();
+    static const bool honest = [] { const char* e = getenv("LSWTCS_LOTR_HONESTGET"); return e && e[0] == '1'; }();
+    static uint64_t n_calls = 0, n_zero = 0, n_open = 0, n_kicked = 0, n_get_put = 0, n_get_set = 0;
     if (on) {
         const uint32_t dev = ctx.r3.u32, fence = ctx.r4.u32;
         g_fence_dev = dev;
+        const uint32_t mirror0 = PPC_LOAD_U32(dev + 11024), put0 = PPC_LOAD_U32(dev + 11036);
+        const bool open = fence && fence == put0;
+        // [dev+13600] != 0: the function returns at once even for the open fence (its `bne` to the epilogue), so GET must not move.
+        const bool returns_at_once = open && PPC_LOAD_U32(dev + 13600) != 0;
+        if (honest && open && !returns_at_once && mirror0 >= 0x80000000u && (ctx.r7.u32 & 0xFFu) == 0) {
+            PPCContext saved = ctx;   // the call clobbers volatile registers; the original then runs with its own arguments
+            sub_82D0FDC0(ctx, base);
+            ctx = saved;
+            ++n_kicked;
+        }
         pm4_walk_site(&ctx, WALK_FENCE);
         const uint32_t mirror = PPC_LOAD_U32(dev + 11024);
         if (mirror >= 0x80000000u) {
             const uint32_t put = PPC_LOAD_U32(dev + 11036), get = PPC_LOAD_U32(mirror);
+            g_getw_phys = mirror & 0x1FFFFFFFu;   // [SLOTPATCH]: who writes GET
+            ++n_calls;
+            if (!fence) ++n_zero;
+            else if (open) ++n_open;
             uint32_t f = fence;
-            if (!f) f = put;
-            if ((uint32_t)(put - f) <= (uint32_t)(put - get)) {   // not completed yet
+            if (!f && !honest) f = put;
+            if (honest && returns_at_once) f = 0;
+            if (f && f != get && (uint32_t)(put - f) <= (uint32_t)(put - get)) {   // not completed yet
                 if ((uint32_t)(f - put) < 0x80000000u && f != put) f = put;
                 PPC_STORE_U32(mirror, f);
+                g_getw_kind = !fence ? 0u : open ? 1u : 2u;
+                getw_note(mirror & 0x1FFFFFFFu, f, 3);
+                ++n_get_set; n_get_put += f == put;
             }
             static std::atomic<int> n{0}; const int k = n++;
-            if (k < 8 || (k % 2000) == 0) { printf("[LOTRFENCE] BlockOnFence #%d dev=%08X fence=%08X put=%08X get(before)=%08X rptr=%u wptr=%u" "%c", k, dev, fence, put, get, g_rb_rptr_dwords, PPC_LOAD_U32(0x7FC80714u), 10); fflush(stdout); }
+            if (k < 8 || (k % 2000) == 0) {
+                printf("[LOTRFENCE] BlockOnFence #%d dev=%08X fence=%08X put=%08X get(before)=%08X rptr=%u wptr=%u | calls %llu: fence 0 %llu, open (fence = put) %llu, "
+                       "kicked here %llu; GET stores %llu, of them GET = put %llu (%s)" "%c", k, dev, fence, put, get, g_rb_rptr_dwords, PPC_LOAD_U32(0x7FC80714u),
+                       (unsigned long long)n_calls, (unsigned long long)n_zero, (unsigned long long)n_open, (unsigned long long)n_kicked,
+                       (unsigned long long)n_get_set, (unsigned long long)n_get_put, honest ? "LSWTCS_LOTR_HONESTGET=1: stores are fallbacks" : "old model", 10);
+                fflush(stdout);
+            }
         }
     }
     __imp__sub_82D0E980(ctx, base);
@@ -345,6 +392,74 @@ PPC_FUNC(sub_82D0E410) {
         if (k < 6 || (k % 2000) == 0) { printf("[LOTRFENCE] ring window wait #%d dev=%08X start=%08X len=%08X" "%c", k, dev, start, ctx.r5.u32, 10); fflush(stdout); }
     }
     __imp__sub_82D0E410(ctx, base);
+}
+// 4 Dec 2026 [SLOTPATCH] (LSWTCS_SLOTPATCH=1, diagnostic, off by default): sub_82D20D20(dev r3, shader r4, stream state r5, slot r6) is
+// D3D's vertex-shader slot binding. Slot = r4 + r6 * 416: key at +40, stream state at +48/+56, fence at +64 (the put of the segment
+// that last drew with it). Same key and stream state: nothing to do. Else, if the slot's fence is retired ((put - fence) >= (put -
+// GET), GET = *[dev+11024]), it patches the slot's microcode in place (sub_82D20218: the vfetch strides for the new stream) and
+// returns 1; else 0 (busy). The stretched triangles: draws whose VS slot carries another stream's stride (run 360: the slot at
+// 840433A0 seen with 4 microcodes). A patch is EARLY when the walk has not yet read the segment of the slot's old fence: that
+// segment's IM_LOADs will then read the new strides. "Read" = the walk itself has written a GET value at or past that fence (D3D ends
+// each segment with a write of its fence to GET; getw_note keeps the walk's last one apart from the hook's). TCS's seg_read cannot
+// say it here: its kick marks come from TCS's kick (sub_822AE048), which LOTR does not call. Counts patches and early ones; the first
+// 60 early ones print the fence, GET, put, the walk's last GET, who wrote GET last (1/2 the walk, 3 the BlockOnFence hook) and the
+// slot's microcode address.
+extern "C" PPC_FUNC(__imp__sub_82D20D20);
+PPC_FUNC(sub_82D20D20) {
+    static const bool on = [] { const char* e = getenv("LSWTCS_SLOTPATCH"); return e && e[0] == '1'; }();
+    if (!on) { __imp__sub_82D20D20(ctx, base); return; }
+    const uint32_t dev = ctx.r3.u32, obj = ctx.r4.u32, slot = ctx.r6.u32, sp = obj + slot * 416u;
+    const uint32_t key0 = PPC_LOAD_U32(sp + 40), fence = PPC_LOAD_U32(sp + 64);
+    const uint64_t st0 = PPC_LOAD_U64(sp + 48), st1 = PPC_LOAD_U64(sp + 56);
+    const uint32_t mirror = PPC_LOAD_U32(dev + 11024), put = PPC_LOAD_U32(dev + 11036);
+    const uint32_t get = mirror >= 0x80000000u ? PPC_LOAD_U32(mirror) : 0u;
+    const uint32_t getw_val = g_getw_val, getw_src = g_getw_src, getw_pos = g_getw_rptr, walked = g_getw_walk, getw_kind = g_getw_kind;
+    const bool walk_seen = g_getw_n[1] + g_getw_n[2] > 0;
+    __imp__sub_82D20D20(ctx, base);
+    static uint64_t n_calls = 0, n_patch = 0, n_early = 0, n_busy = 0, n_fence_put = 0;
+    static uint64_t n_early_by[5];   // last GET writer: 0 the walk, 1 hook fence 0, 2 hook open fence, 3 hook other fence, 4 nobody seen
+    ++n_calls;
+    if (ctx.r3.u32 == 0) ++n_busy;
+    const bool patched = ctx.r3.u32 == 1 && (PPC_LOAD_U32(sp + 40) != key0 || PPC_LOAD_U64(sp + 48) != st0 || PPC_LOAD_U64(sp + 56) != st1);
+    if (patched) {
+        ++n_patch;
+        {   // the slot's last patch, for [VFBOUNDS]
+            const uint32_t uc = PPC_LOAD_U32(obj + PPC_LOAD_U32(obj + (slot + 112u) * 8u) + 872u) + PPC_LOAD_U32(obj + 32);
+            SlotPatchRec& r = g_slotp[(uc >> 5) & 255];
+            if (r.ucode != uc) r = SlotPatchRec{};
+            r.ucode = uc; r.fence = fence; r.put = put; r.get = get; r.walk_get = walked; ++r.n; r.t = slot_now();
+        }
+        // A fence equal to put is the segment D3D is still recording: never kicked, so never walked.
+        const bool read = fence == 0 || !walk_seen || int32_t(fence - walked) <= 0;
+        n_fence_put += fence != 0 && fence == put;
+        if (!read) {
+            ++n_early;
+            ++n_early_by[getw_src == 1 || getw_src == 2 ? 0 : getw_src == 3 ? 1 + std::min<uint32_t>(getw_kind, 2) : 4];
+            static int shown = 0;
+            if (shown < 60) {
+                ++shown;
+                const uint32_t ucode = PPC_LOAD_U32(obj + PPC_LOAD_U32(obj + (slot + 112u) * 8u) + 872u) + PPC_LOAD_U32(obj + 32);
+                printf("[SLOTPATCH] EARLY patch #%llu: shader %08X slot %u (microcode %08X) | slot fence %08X, GET %08X, put %08X, walk's last GET %08X | "
+                       "GET last written by %s (value %08X, walk at %u), walk now %u, wptr %u, sid %d\n",
+                       (unsigned long long)n_patch, obj, slot, ucode, fence, get, put, walked,
+                       getw_src == 1 ? "the walk (IB)" : getw_src == 2 ? "the walk (ring)" : getw_src != 3 ? "nobody seen" :
+                       getw_kind == 0 ? "the BlockOnFence hook (fence 0)" : getw_kind == 1 ? "the BlockOnFence hook (open fence)" : "the BlockOnFence hook (other fence)",
+                       getw_val, getw_pos, g_walk_pos.load(std::memory_order_relaxed), PPC_LOAD_U32(0x7FC80714u), g_sched_id);
+                fflush(stdout);
+            }
+        }
+    }
+    static uint64_t next_report = 1000;
+    if (n_calls >= next_report) {   // every 1,000 calls up to 10,000, then every 10,000
+        next_report = n_calls < 10000 ? n_calls + 1000 : n_calls + 10000;
+        printf("[SLOTPATCH] %llu calls: %llu patches in place, %llu of them EARLY (old fence's segment not read yet; fence = put %llu), %llu busy | "
+               "EARLY by last GET writer: walk %llu, hook fence 0 %llu, hook open fence %llu, hook other %llu, none %llu | "
+               "GET writes: walk IB %llu, walk ring %llu, BlockOnFence hook %llu\n", (unsigned long long)n_calls, (unsigned long long)n_patch,
+               (unsigned long long)n_early, (unsigned long long)n_fence_put, (unsigned long long)n_busy, (unsigned long long)n_early_by[0],
+               (unsigned long long)n_early_by[1], (unsigned long long)n_early_by[2], (unsigned long long)n_early_by[3], (unsigned long long)n_early_by[4],
+               (unsigned long long)g_getw_n[1], (unsigned long long)g_getw_n[2], (unsigned long long)g_getw_n[3]);
+        fflush(stdout);
+    }
 }
 #include "lotr_fn_counts.inc"   // generated by tools/gen_fn_counts.py: D3D region call counters ([FNCOUNT])
 

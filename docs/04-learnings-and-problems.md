@@ -57,6 +57,11 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
   of a 76-106 ms frame in every state; it showed only when hwprof put 90 % of `gpu_record_draw_impl` on its two lines. Before a
   console performance session, cost each diagnostic the profile turns on (hwprof_where on the last session, or an emulator
   `perf` A/B with and without it); the relative A/B survives, the absolute frame rate does not.
+- The walk kept a vertex shader's address and read its bytes at each draw; the 360's IM_LOAD copies the microcode into the GPU
+  when the command processor reaches it, and LOTR's D3D re-patches a VS slot (vfetch strides) as soon as the fence after that
+  IM_LOAD passes, while later draws still run the copy. Draws that inherited the shader across a segment boundary ran another
+  stream's stride (stretched triangles; runs 375-376: `LSWTCS_VSIMEM=1`, the IM_LOAD's copy, took the over-reads from 200 of
+  6,032 frames to 0 of 6,000). Emulate a packet that copies as a copy taken when the walk reaches it.
 - "No ZPD packets in the stream" (runs 151-153) was measured before the game ever reached the level; a census only rules out what the run reached.
 - Build 214 turned the clear rectangles into `glClearBuffer` and expected "most of 2.2-3.5 ms" back. Gameplay 13 showed the clears
   inside the same `[GLGPU]` stamp still cost ~0.3 ms each (rects 4.0-4.2 ms): on this GPU a full-target clear is memory-bound,

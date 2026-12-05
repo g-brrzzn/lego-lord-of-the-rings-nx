@@ -320,6 +320,28 @@ what it showed, and why it works.
 - **Rule:** for host helpers called often from many places, quote self time (`pc` in it, plus its own callees checked by hand);
   quote an inclusive share only when its callee list makes sense.
 
+## 32. A vertex over-read: ask which stride the buffer fits, and group the draws by VS address
+
+- **Run:** `python tools/vfbounds_strides.py <stdout.log>` on `[VFBOUNDS]` lines (every frame: `LSWTCS_VFBOUNDS_EVERY=1`). For each
+  over-reading draw: fetch size / (max index + base + 1). An exact multiple of a stride other than the VS's means the buffer
+  and the indices agree with each other and the VS is the odd one out.
+- **Then ask whether the VS address holds more than one microcode.** One address with several keys and strides is a D3D shader
+  slot patched in place per stream stride; a draw with another patch's stride read the slot after D3D re-patched it.
+- **Rule out the cheap explanations first:** `LSWTCS_VSSTALE=1` compares the bytes at the VS address with the translation used
+  (the shader memos); and check that the attribute offsets of the VS (its GLSL's `xe_var_vfetch_address + N`) can fit the
+  smaller stride at all (949E25BE reads words 6 and 7: no 16-byte patch of it exists).
+- **What it found (run 360):** the slot at 840433A0 held 4 microcodes (strides 6, 7, 10, 11 words); F67EE481 (11 words) drew 112
+  times from a buffer of exactly 24 bytes a vertex: D3D re-patches the slot in place (`sub_82D20D20`), and the walk read a later
+  patch. Then ask who let D3D reuse the slot (`LSWTCS_SLOTPATCH=1`); a plausible culprit can still be wrong: the BlockOnFence
+  hook's GET = put for fence 0 is a real lie, yet removing it (run 361) left the over-reads (200 of 6,134 frames).
+- **Then find the draw's own IM_LOAD, and compare the bytes at the draw with the bytes at that IM_LOAD** (not only at the
+  segment's submit): the GPU runs the copy the IM_LOAD made, while a walk that keeps only the address reads the memory at the
+  draw. Print the IM_LOADs walked in the IB before the draw and the packets around the segment boundary: a draw with none
+  inherits the shader from an earlier segment. **What it found (runs 373-376):** every over-reading draw inherited the VS from
+  the previous segment; D3D re-patched the slot once that segment's fence passed (its fence means "the IM_LOAD has run");
+  `[VSIMEM]` counted 29,037 such draws in run 375, all 116 over-read details among them, and giving draws the IM_LOAD's copy
+  (`LSWTCS_VSIMEM=1`) took the over-reads from 200 of 6,032 frames to 0 of 6,000.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -338,3 +360,4 @@ what it showed, and why it works.
 | `tools/tick_states.py` | Per state: `[TICKPROF]` root frame wall/CPU and its first-level parts (recipe 30) |
 | `tools/edge_rows.py` | The last rows (or columns) of pictures: brightness and dark share, for edge bands (recipe 30) |
 | `tools/tick_paths.py` | `[TICKPROF]` calling-context tree (build 224) folded to a median tree per state, and the paths with the most self time |
+| `tools/vfbounds_strides.py` | `[VFBOUNDS]` over-reads by VS address: the stride each buffer fits exactly, and VS addresses with several microcodes (recipe 32) |
