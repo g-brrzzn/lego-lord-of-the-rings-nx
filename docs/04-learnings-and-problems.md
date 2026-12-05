@@ -134,6 +134,14 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
    Seen again without the pool: emulator run 308 (default states, ~20 s) and **console gameplay 14 session 1** (217p, handheld,
    131 s, the level loading, 12 replays after a switch to state 14; same stack through `arena_fence`). Sightings so far: 2 of ~15
    console sessions.
+   **Located (4 December 2026, runs 342-348, `LSWTCS_BOSTALE`):** the BO is Mesa's old shader code segment. `nvc0_draw_vbo`
+   lists `screen->text` in the 3D bufctx's TEXT bin (no reference) before validating; a program upload there that finds the
+   segment full makes `nvc0_screen_resize_text_area` replace it, leaving the pushbuf the old one's last reference; a submit before
+   that validation ends deletes it, the validation's `nouveau_pushbuf_validate` takes the stale TEXT entry (refcnt 0 -> 1 on the
+   freed block), and the next submit deletes it again. A forced submit at that point crashes 3 of 3 runs (both signatures seen:
+   the console's NULL device, and runs 284/289's `free(map_addr)`); holding the old segment (`LSWTCS_TEXTKEEP=1`, off by
+   default) removes it (0 of 3 forced windows). Fix: Mesa should refresh the TEXT bins after a resize (a TCS-side Mesa edit), or
+   the runtime keeps `LSWTCS_TEXTKEEP` on once the console agrees.
 4. **Heap headroom:** 176 MB vs ~190-200 MB estimated; the console's `[LOTRHEAP]` minimum decides.
 5. **"Skip (Y)" (answered in the emulator, run 167):** Y at poll 541 skips the intro cutscene ("Load Successful" follows). Not yet checked on the console.
 6. **State word 0x83114BE4 stays 12** while the game runs on; 12 is also the value through the level in run 177, so it is a normal in-game state, not a stall (written by `sub_8274AEC0`).

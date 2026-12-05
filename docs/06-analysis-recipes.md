@@ -247,7 +247,20 @@ what it showed, and why it works.
 - **Rule:** when a pass reads a copy, compare `[GLDUMPZ]`/`[POSTDBG]` points across two captures far apart: the same value in
   different scenes means a copy nobody refreshes. Then look for a cache flag (`direct`, `stale`, epochs) the reader ignores.
 
-## 26. A thread's lock wait: name the lock, then ask what its holder waits on
+## 26. A rare double free: generations at the holder, then force the window
+
+- **What happened (open problem 3, runs 342-348):** a driver object reached its final deletion twice, about once in seven
+  console sessions. Recording each object's generation at creation and each container entry's generation at insertion
+  (`LSWTCS_BOSTALE`) turned "freed twice" into names: the entry (Mesa's 3D bufctx TEXT bin, made in `nvc0_draw_vbo`), the
+  freer (`pushbuf_flush`, after `nvc0_screen_resize_text_area`) and the window between them. Forcing a submit at the window's
+  start (`=2`) made the rare crash come in 3 of 3 runs with the console's exact registers; holding the object across the window
+  made it go away (0 of 3 windows).
+- **Rule:** for a use-after-free in reference-counted code, wrap the containers' insert and acquire points, compare generations
+  at acquire (a mismatch names both holder and freer, even when the address was reused and nothing crashes), then force the
+  suspected window open to turn a 1-in-N crash into a yes/no test. Write the report synchronously: a fault in the emulator
+  loses the async log's last lines.
+
+## 27. A thread's lock wait: name the lock, then ask what its holder waits on
 
 - **Run:** `tools/hwprof_where.py <hwprof.txt> <elf> <waiting thread> svcArbitrateLock --chains --depth 7` names the guest function
   that enters the lock; then the holder's (from `[CSLONG]` or an earlier GDB sample) `svcWaitProcessWideKeyAtomic --chains`: a chain

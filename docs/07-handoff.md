@@ -16,7 +16,7 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 - **State 7 (memory 1600 MHz in handheld) is in the default since build 220** (shown twice: +5.1 %, +8.2 %); it costs some
   battery, and Gabriel was told he can ask for it off (`LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i3`).
 - **Main thread's lock wait (gameplay 15, state 7):** ~8.7 ms a frame on CS 83010AB4, while its holder (sched 7) sits ~7.4 ms a
-  frame in VdSwap's one-frame-in-flight hold: in handheld that wait is the GPU bound, not CPU to cut (recipe 26).
+  frame in VdSwap's one-frame-in-flight hold: in handheld that wait is the GPU bound, not CPU to cut (recipe 27).
 - **Gabriel launches from a sphaira forwarder with "CPU Cores: 4"** (process mask 0xF). Builds must keep working with mask 0x7
   (hbmenu); `4` falls back to 1 there.
 - **Staged for Gabriel:** gameplay 16 with **220p** (`private/console/LEIA-ME.md`): handheld, 12 min, pad left alone; states
@@ -34,7 +34,10 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 
 - **Waiting on Gabriel:** gameplay 16; whether to merge the crash fix branch (below).
 - **The driver crash (open problem 3)** came back in gameplay 14 session 1 (131 s, level load): `nouveau_bo_del` with a NULL
-  device <- `pushbuf_flush` <- `arena_fence`. 2 of ~15 console sessions. Located on the side branch above, not merged.
+  device <- `pushbuf_flush` <- `arena_fence`. 2 of ~15 console sessions. **Located 4 December (runs 342-348, progress log
+  "Open problem 3 located"):** Mesa's old shader code segment, freed by a submit inside a draw's validation after a code-segment
+  resize and taken back from the 3D bufctx's TEXT entry. Candidate fix `LSWTCS_TEXTKEEP=1` (merged into main for build 221, on in gameplay 16's profile; off by default in code; emulator: 0 of 3 forced
+  windows crash); the proper fix is a Mesa edit (TCS side). Diagnostics: `LSWTCS_BOSTALE=1` (`=2` forces the window).
 - **Where his logs land:** he copies `sdmc:/lotr/logs/<date>` to `private/logs/<date>`, sometimes `glprogs2` beside it; find the
   newest with `ls -t private/logs`. A `crash.log`, if any, comes beside it. Move them into `private/runs/...` before analysing
   (a shell whose cwd is inside the folder blocks the move).
@@ -95,7 +98,7 @@ Docked / CPU (main thread ~43 ms of CPU a frame; docked is likely bound by it):
    Lines from gameplay 15 (share of sched 1's turn samples): `put_block`'s compare 5.3 % and copy 5.7 % (lsw_gpu_frame.h:159/164;
    more blocks matched by `cb_token` would skip both), the record's zero fill at `emplace_back` 4.7 % (kernel_stubs.cpp:7303;
    zero only the fields not always written), pad 1.8 %, get_shader's compare 1.8 %, pm4_extract_ib ~20 %. In handheld main's wait
-   on CS 83010AB4 is mostly VdSwap's hold (recipe 26), so this is for docked. The async walker was worse (run 232).
+   on CS 83010AB4 is mostly VdSwap's hold (recipe 27), so this is for docked. The async walker was worse (run 232).
 7. **Core 3 for host threads:** `LSWTCS_CORE3=1` moves the XMA worker, file writer and log writer there; untested with the
    forwarder.
 8. Main thread's own CPU (42.8 ms): hwprof per function in state 1 (recipe 17), the stretched triangles (VS 949E25BE, 2x
