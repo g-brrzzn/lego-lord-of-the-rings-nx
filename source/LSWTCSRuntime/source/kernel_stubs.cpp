@@ -5377,7 +5377,14 @@ static inline uint64_t slot_ucode_hash(uint32_t gaddr, uint32_t dwords) {   // g
 // previous segment). LSWTCS_VSIMEM=1 snapshots the VS microcode at each VS IM_LOAD (content-addressed, so the bridge's
 // pointer-keyed memos stay right; never freed, at most 8,192 contents) and gives the draws that copy, as the GPU does.
 // With LSWTCS_SLOTPATCH=1 it also counts the draws whose slot bytes changed since their IM_LOAD.
-static bool vsimem_on() { static const bool on = [] { const char* e = getenv("LSWTCS_VSIMEM"); return e && e[0] == '1'; }(); return on; }
+// Build 225: also the A/B letter 0 (gl_backend.cpp), so a console session can compare it in-session. Switching is safe between
+// IM_LOADs: vsimem_load clears the copy first, and a draw with no copy for its VS reads the guest bytes as before.
+static std::atomic<int> g_vsimem_ab{0};
+extern "C" void lsw_vsimem_ab_set(int on) { g_vsimem_ab.store(on != 0, std::memory_order_relaxed); }
+static bool vsimem_on() {
+    static const bool env = [] { const char* e = getenv("LSWTCS_VSIMEM"); return e && e[0] == '1'; }();
+    return env || g_vsimem_ab.load(std::memory_order_relaxed) != 0;
+}
 static std::unordered_map<uint64_t, std::unique_ptr<std::vector<uint32_t>>> g_vsimem_map;
 static const uint32_t* g_vsimem_ptr = nullptr;   // the copy taken at the current VS's IM_LOAD (nullptr: none, read the guest bytes)
 static uint32_t g_vsimem_addr = 0, g_vsimem_n = 0;
@@ -5404,13 +5411,15 @@ static const uint32_t* vsimem_ucode_for_draw(uint32_t vs_addr, uint32_t vs_dword
     const uint32_t* guest = reinterpret_cast<const uint32_t*>(lsw_host(vs_addr));
     g_vsimem_draw_changed = false;
     if (!g_vsimem_ptr || g_vsimem_addr != vs_addr || g_vsimem_n != vs_dwords) return guest;
-    if (slotpatch_on()) {
+    // Build 225: counted with the fix on too (one compare of the microcode a draw), so a console session shows how often the copy
+    // differed from the slot (the draws that would have run another stream's stride).
+    if (slotpatch_on() || vsimem_on()) {
         ++g_vsimem_checked;
         if (std::memcmp(guest, g_vsimem_ptr, vs_dwords * 4u) != 0) { ++g_vsimem_changed; g_vsimem_draw_changed = true; }
         if ((g_vsimem_checked % 1000000) == 0) {
             printf("[VSIMEM] %llu draws checked: %llu ran a VS slot whose bytes changed after its IM_LOAD (%s) | %llu VS IM_LOADs copied, "
                    "%zu contents, %llu refused\n", (unsigned long long)g_vsimem_checked, (unsigned long long)g_vsimem_changed,
-                   vsimem_on() ? "given the IM_LOAD's copy, LSWTCS_VSIMEM=1" : "given the slot's bytes now", (unsigned long long)g_vsimem_loads,
+                   vsimem_on() ? "given the IM_LOAD's copy, LSWTCS_VSIMEM=1 or letter 0" : "given the slot's bytes now", (unsigned long long)g_vsimem_loads,
                    g_vsimem_map.size(), (unsigned long long)g_vsimem_refused);
             fflush(stdout);
         }

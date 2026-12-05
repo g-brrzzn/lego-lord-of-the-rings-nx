@@ -2564,3 +2564,28 @@ run 363 on, build/switch held the main session's build-223 work in progress (gl_
   mount ... failed: 0xE02`) while the main session's `picture` test ran in a second emulator; runs 362-363 overlapped the main
   session's tests (half speed; the logs were checked to be this build's). Main session's rule: no run while
   `private/emu/BUSY` exists or Ryujinx runs.
+
+## Build 225: the stretched-triangle fix merged as the A/B letter 0; gameplay 19 restaged (5 December 2026, run 380)
+
+Gabriel: "Sim, junta" (the side session's branch into main, and gameplay 19 redone with it).
+- **Merge:** branch `claude/kind-elbakyan-871bfa` (the side session's two commits; its section above, runs 360-364 and 371-378)
+  into main; conflicts only where both appended to `progress-log.md` and `06-analysis-recipes.md` (its recipe renumbered 32). All
+  of its code is off by default (`LSWTCS_VSIMEM`, `LSWTCS_SLOTPATCH`, `LSWTCS_VSSTALE`, `LSWTCS_LOTR_HONESTGET`).
+- **Letter 0 (`kernel_stubs.cpp`, `gl_backend.cpp`):** `LSWTCS_VSIMEM=1` or the A/B letter `0` gives the draws the VS microcode
+  copied at its IM_LOAD. Switching between IM_LOADs is safe: `vsimem_load` clears the copy first, and a draw with no copy reads
+  the guest bytes as before. With the fix on, `[VSIMEM]` now counts (every 1,000,000 draws checked) the draws whose slot bytes
+  differ from their IM_LOAD's copy without `LSWTCS_SLOTPATCH=1` (one microcode compare a draw): on the console, how often the fix
+  acts. `tools/vfbounds_states.py`: `[VFBOUNDS]` over-read frames and `[VSIMEM]` per A/B state.
+- **Emulator, run 380 (build 225 emulator, `play --secs 120`, states `...1i375` and `...1i3750` every 10 s,
+  `LSWTCS_VFBOUNDS_EVERY=1`):** level at 162 s, script done at 322 s, 0 crash lines, no GL error; 16 windows of
+  `...1i375`, 17 of `...1i3750`. Frames with over-reads (`tools/vfbounds_states.py`; the per-frame lines stop after 200 such frames,
+  so these counts lean to the run's first part): **197 in `...1i375` windows (1,460 over-reading draws), 3 in `...1i3750` (11)**,
+  2 of those 3 within a few frames of a switch into `0` (the draws before the next IM_LOAD read the guest bytes); run total 225 of
+  6,000 frames checked. `[VSIMEM]`: 22,699 of 6,000,000 draws checked in `0` ran a slot whose bytes changed after its IM_LOAD,
+  given the copy instead. Console cost: gameplay 19.
+- **Gameplay 19 restaged (225p, handheld, 15 min):** `...1i375`, `...1i375V` (the timers), `...1i3750` (the fix; against `...1i375`
+  its cost on the turn), `...1i3758` (the band at 7/8); captures of `...1i375`, `...1i3750` and `...1i3758`. 5/8 left out: the
+  band had one cause at both scales, and four states keep more windows each.
+  NRO sha256 47041961...61ae (58,513,605 bytes), ELF kept as `private/console/keep/lotr-build225p-r225p.elf`; the emulator
+  build's as `keep/lotr-build225-emu.elf`. On the console the every-frame over-read census stays off (gameplay 12: ~90 % of the
+  draw record); its default check every 300 frames and `[VSIMEM]` in `0` windows are the measures.

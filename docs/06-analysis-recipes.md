@@ -361,3 +361,4 @@ what it showed, and why it works.
 | `tools/edge_rows.py` | The last rows (or columns) of pictures: brightness and dark share, for edge bands (recipe 30) |
 | `tools/tick_paths.py` | `[TICKPROF]` calling-context tree (build 224) folded to a median tree per state, and the paths with the most self time |
 | `tools/vfbounds_strides.py` | `[VFBOUNDS]` over-reads by VS address: the stride each buffer fits exactly, and VS addresses with several microcodes (recipe 32) |
+| `tools/vfbounds_states.py` | `[VFBOUNDS]` over-read frames and `[VSIMEM]` (draws given the IM_LOAD's copy) per A/B state (build 225, letter 0) |
