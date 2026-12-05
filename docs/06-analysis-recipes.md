@@ -308,6 +308,18 @@ what it showed, and why it works.
   frames/s. For any scale, every guest edge goes through one rounding function, viewport included; check the captures' edges at
   each scale, not only the middle.
 
+## 31. An inclusive share from scanned stacks: check that its callees can be called from it
+
+- **Run:** `tools/hwprof_inclusive.py <hwprof.txt> <elf> <thread> <function>` lists the frames found just under the function.
+  If those include code the function cannot call (a guest `sub_` under `steady_clock::now`, a libc helper calling the game),
+  the chains carry stale return addresses: hwprof scans stack words for anything that follows a call, and a frame's unwritten
+  slots still hold return addresses from earlier, deeper calls.
+- **What it found (gameplay 18):** `free_report` read 6.9 % of the main thread's samples inclusive and `steady_clock::now` 4.8 %,
+  with `sub_82522978` the top "callee" of the clock; self time (pc in the function) was 0.15 % and 0.44 %. Together with
+  `free_switch` the real cost was ~1.3 % (build 224 cut its clock read).
+- **Rule:** for host helpers called often from many places, quote self time (`pc` in it, plus its own callees checked by hand);
+  quote an inclusive share only when its callee list makes sense.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -325,3 +337,4 @@ what it showed, and why it works.
 | `tools/span_states.py` | Per state: `[GLSPAN]` GPU ms (draws..present, idle gap, swap-to-swap) and `[THREADCPU]` per thread (recipe 30) |
 | `tools/tick_states.py` | Per state: `[TICKPROF]` root frame wall/CPU and its first-level parts (recipe 30) |
 | `tools/edge_rows.py` | The last rows (or columns) of pictures: brightness and dark share, for edge bands (recipe 30) |
+| `tools/tick_paths.py` | `[TICKPROF]` calling-context tree (build 224) folded to a median tree per state, and the paths with the most self time |

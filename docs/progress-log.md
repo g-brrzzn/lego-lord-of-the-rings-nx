@@ -2428,3 +2428,51 @@ Gabriel: "trouxe os logs do gameplay 18, pode analisar". Archive `private/runs/c
   console split and next timers, the order). Side session `locate-the-stretched-blu` used runs 360-364; this session 365-370.
 - **Asked Gabriel:** the lowest acceptable scale (captures in `private/console/gameplay18-capturas/`), and whether gameplay 18
   was closed at ~8.3 min or froze.
+
+## Build 224: the main-thread timers as a calling-context tree, eight levels deep (5 December 2026, run 378)
+
+- **Why:** gameplay 18 put ~95 % of the main thread's ~42 ms of CPU a frame in 82769148 and 82495BA8, whose work is reached
+  through function pointers; hwprof's 8-frame chains reach 82769148 in only 14.8 % of main's samples and 82495BA8 in 5.7 %.
+- **The timers (`lotr_tick_prof.inc`, C1 of docs/08):**
+  - a calling-context tree instead of build 223's dense caller x callee table: a timed call adds its wall time to the node for
+    its exact path of timed callers (parent node, function id) in an 8192-node hash table; seven timed levels below the root
+    (was three); build 223's edge model merged a function's time across all its callers;
+  - memory ~0.75 MB with the report's copies, against ~4.5 MB of .bss in build 223 (the table and its two copies, taken from the
+    heap the game and GL share; gameplay 18 had one `GL_OUT_OF_MEMORY`);
+  - cheaper per call: gameplay 18's hwprof put `tickprof::leave` at 1.37 % of the main thread's samples and the thread-local
+    reads behind the timers (`__aarch64_read_tp`) at 0.68 %. The thread is now recognised by its guest context (the wrappers'
+    `ctx`), the stack is a plain global, time is `cntpct_el0` read inline;
+  - the list (`tools/tick_prof_fns.txt`): the 240 functions of build 223 plus 320 guest functions holding >= 0.2 % of the main
+    thread's console samples in gameplay 18 (inclusive, counted once a sample, as far as the chains reach), which include the
+    22 indirect targets of the two; 550 wrappers (10 hooked elsewhere);
+  - `[TICKPROF]` lines: the header adds timed calls a tick and nodes; first-level nodes keep their format plus `self` (wall time
+    outside timed callees); deeper nodes print one line each with their path (`d<depth> A>B>C ms (xcalls) self ms`), 0.2 ms a
+    tick or more. `tools/tick_paths.py` folds the windows into a median tree per state and lists the paths with the most self time;
+  - **A/B letter `V`** turns them on for some states only (LSWTCS_TICKPROF=1 still turns them on everywhere). Switching off
+    mid-tick is safe: `leave` runs for every call `enter` opened.
+- **free_report:** the clock is read once every 256 calls a thread makes, not at every FREE stub a candidate thread enters
+  (`free_switch`, `free_report` and the clock reads under them were ~1.3 % of main's console samples in gameplay 18).
+  `LSWTCS_FREEREPORT_EVERY=1` = before. Too small to show in a console A/B.
+- **Read on the way (gameplay 18's hwprof):** `free_report` looked like 6.9 % of main inclusive, but most of those chains put a
+  guest function *under* `steady_clock::now`: stale return addresses left in stack slots by earlier calls, picked up by the
+  stack scan. Self time is the trustworthy number there (recipe 31). Main's lock wait (`svcArbitrateLock` self) per state:
+  17.1 % full, 18.7 % 7/8, 16.7 % 3/4, 9.1 % 5/8: the D3D lock wait did not shrink at 7/8 and 3/4 although the GPU did, so it
+  follows something besides the GPU there (the turn or the render thread: not separated).
+- **Emulator, run 378 (build 224 emulator, `play --secs 120`, states `...1i375` and `...1i375V` every 10 s):** level at 202 s,
+  script done at 354 s, 0 crash lines, sound on. 26 `[TICKPROF]` windows, only in `V` windows but for a few ticks in the window
+  after each switch-off (`--min-ticks 30` in `tick_paths.py` and `tick_states.py` leaves them out). In the level: 21,600 timed
+  calls a tick, up to 1,861 of 8,192 nodes, 0 calls lost; root 29.4 ms a tick, CPU 25.4 (emulator). The tree (emulator ms, not the
+  console's):
+  - 82769148 14.0 ms (CPU 12.9): 82812FF8 3.7 (> 82812F58 > 82812ED0 > 828123A0 3.0: 827F5160 x1,522 a tick 1.6, 823E4E28 x985
+    0.6), 8260F198 2.6 (> 827DA3C8 x7 > ... > 825BB188), 825F6540 2.4 (> 827E09D8 > 827D6318 > 828C9288), 826255C8 0.8, 82BE8018
+    0.7, 827AF7C0 0.7, 82B5B4C8 0.6; its own code 0.8;
+  - 82496408 > 82495BA8 11.0 ms (CPU 10.8): 82762BD8 > 82762898 9.8: **82812DF8 > 828126A8 > 82811780 4.0 ms self in one call a
+    tick** (a walk of a linked list, `next` at +4: a test 827EF130, a plane distance, a test 827FE168, then 828110C0 for the
+    ones that pass; 827FE168 and 828110C0 are timed and stay under 0.2 ms a tick there, so the time is the walk itself and the
+    untimed 827EF130: a long list, not yet counted), 825D7130 > 827D0C78 x7 > 825C2D40 2.3 self, 8273B658 2.2
+    (x308 824C9B30 and 8249A8E8);
+  - the update 824662C8 3.6 ms wall, 1.3 CPU (the sleep-poll 82CFC408 1.4, the D3D lock 824E5FB0 0.6).
+- **Gameplay 19 staged (224p, handheld):** `...1i375`, `...1i375V`, `...1i3758` and `...1i3759` (captures at 7/8 and 5/8 for the
+  band fix), every 15 s, `LSWTCS_TICKPROF=0`. NRO sha256 f436f45c...d1f2 (58,517,701 bytes), ELF kept as
+  `private/console/keep/lotr-build224p-r224p.elf`; the emulator build's as `keep/lotr-build224-emu.elf`. Read-me in Portuguese:
+  `private/console/LEIA-ME.md` (gameplay 18's in `keep/LEIA-ME-gameplay18.md`).

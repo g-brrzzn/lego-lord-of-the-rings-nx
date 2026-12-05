@@ -85,6 +85,9 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
   check was at 3/4 only, where 180 maps exactly. One rounding function for every edge, and a picture check at each scale's edges.
 - Docs/08 estimated ~25 frames/s once the GPU was ~31 ms; gameplay 18 gave ~21, because the main thread's frame is 48-52 ms of wall
   (its ~42 ms of CPU plus ~7 ms of waits). Budget a chain by its wall time a frame, not its CPU alone.
+- Gameplay 18's hwprof put `free_report` at 6.9 % of the main thread inclusive; its chains showed guest code *under*
+  `steady_clock::now`, stale return addresses picked up by the stack scan, and its self time was 0.15 %. Quote host helpers by
+  self time; an inclusive share only when its callees make sense (recipe 31).
 
 ## Open problems
 0a. **Page hashing replaced by write marks (build 189, state `b`, emulator only so far):** guest stores clear a per-page byte

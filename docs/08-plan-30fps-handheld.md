@@ -98,6 +98,11 @@ leaf function is flat (top 2.3 %), so the cut has to come from a subsystem or fr
   the update 2.0 (8.2 wall with the tick's waits), the same at every scale. The next timers go on their indirect targets
   (console hwprof): 82769148 -> 82812FF8, 825F6540, 8260F198, 826255C8, 82BE8018, ...; 82495BA8 -> 82762BD8 (83 %) > 82762898 >
   8273B658. Timed wrappers nest at run time, so listing those functions shows them under their callers.
+- **Built (224):** a calling-context tree (each node one exact path of timed callers), seven levels below the root, ~560 functions
+  (build 223's 240 plus every function with >= 0.2 % of main's console samples, which includes those indirect targets), ~0.75 MB
+  instead of ~4.5 MB, cheaper per call, A/B letter `V`; `tools/tick_paths.py`. Emulator run 378 (emulator ms): under 82495BA8 one
+  call a frame of **82811780 (a walk of a linked list) holds ~4 ms of its own time**, 825C2D40 2.3 (x7); under 82769148 the time
+  spreads over 82812FF8 3.7 (827F5160 x1,522 a frame), 8260F198 2.6, 825F6540 2.4. Gameplay 19 (staged) gives the console's tree.
 
 **C2. Then either:**
 - a subsystem's hot helpers done natively (copies, math, a crowd or animation loop if the army is simulated there); or

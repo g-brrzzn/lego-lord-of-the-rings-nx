@@ -2460,6 +2460,13 @@ static bool free_candidate_here() {
     return t_free_candidate > 0;
 }
 static void free_report() {
+    // Build 224: the clock is read once every 256 calls a thread makes. Gameplay 18 (console hwprof): free_switch, this and the clock
+    // reads under it were ~1.3 % of the main thread's samples, a clock read at every FREE stub (RtlEnter/LeaveCriticalSection ...)
+    // a candidate thread called. LSWTCS_FREEREPORT_EVERY=1: every call, as before.
+    static thread_local uint32_t t_calls = 0, t_every = 0;
+    if (__builtin_expect(!t_every, 0)) { const char* e = getenv("LSWTCS_FREEREPORT_EVERY"); const unsigned long v = e ? strtoul(e, nullptr, 0) : 256ul; t_every = v ? uint32_t(v) : 1u; }
+    if (++t_calls < t_every) return;
+    t_calls = 0;
     static std::atomic<uint64_t> last{0};
     const uint64_t now = free_now_ns();
     uint64_t l = last.load(std::memory_order_relaxed);
