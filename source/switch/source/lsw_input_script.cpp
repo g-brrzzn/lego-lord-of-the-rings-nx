@@ -232,7 +232,12 @@ void LswInputScript::poll(const LswScriptWorld& w, LswPadOut* pad, LswScriptActi
     if (state_ != State::Running) return;
     // The player can always take over: a button really pressed on the pad (sticks are left out, they drift) ends the
     // script, so a menu path that went wrong cannot go on choosing for them.
-    if (pad->buttons || pad->lt > 127 || pad->rt > 127) {
+    // Build 228: the buttons of the capture, A/B toggle and mark combos alone (L, R, ZL, ZR, the stick clicks) do not count: a
+    // capture ended the console scripts of gameplays 19 and 20 at 79 and 138 s. The pad stays the script's while it runs
+    // (*pad = held_ below), so those presses never reach the game. LSWTCS_SCRIPT_COMBOTAKE=1: any button takes over (old).
+    static const bool combo_takes = [] { const char* e = getenv("LSWTCS_SCRIPT_COMBOTAKE"); return e && e[0] == '1'; }();
+    constexpr uint16_t kComboButtons = 0x0040 | 0x0080 | 0x0100 | 0x0200;   // XInput left/right thumb, left/right shoulder
+    if (combo_takes ? (pad->buttons || pad->lt > 127 || pad->rt > 127) : (pad->buttons & ~kComboButtons) != 0) {
         if (!t_begin_) t_begin_ = w.now_ms ? w.now_ms : 1;
         fail(w, "a button was pressed on the pad: the player took over", log);
         return;

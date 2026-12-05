@@ -33,7 +33,8 @@
 // BUTTONS: 360 names joined by '+': A B X Y START BACK LB RB LT RT LS RS UP DOWN LEFT RIGHT. They are the 360 pad's buttons,
 // so a script does not depend on the face-button layout (LSWTCS_PADLAYOUT).
 // A wait past its timeout (default 180 s) ends the script with "[SCRIPT] failed", as does the end of the file without "done",
-// and so does any button really pressed on player 1's pad while it runs (the player takes over).
+// and so does any button really pressed on player 1's pad while it runs (the player takes over), except the combo buttons alone
+// (L, R, ZL, ZR, the stick clicks; build 228; LSWTCS_SCRIPT_COMBOTAKE=1: those too).
 #pragma once
 #include <cstdint>
 #include <string>

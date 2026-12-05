@@ -2703,3 +2703,65 @@ Gabriel: "pode seguir da melhor forma. a ideia é não ter mais aqueles bugs vis
 - **Visual check on gameplay 19's captures:** besides the stretched triangles (fixed, default), some objects on the ground draw
   black with lit studs (e.g. replay 4283, bottom middle): likely black LEGO pieces, not a bug as far as one capture shows
   (no reference picture of the original to compare). Gabriel's "shadows change size" (gameplay 16) has no capture yet.
+
+## Console gameplay 20 (227p, handheld) analysed (5 December 2026)
+
+Gabriel: "trouxe os logs, continue da melhor forma"; then "(e sim, temos alguns bugs de algumas coisas que ficam pretas que não
+eram pra tar, isso é verdade)". Folder `private/runs/console-gameplay20-build227p/2026-12-05_18-30-47` (ELF hardlinked).
+- **The script ended at 138.5 s:** the capture combo was pressed during the intro's Ring cutscene (replay 4079), which ends the
+  script (the second session in a row; gameplay 19: 78.7 s). The level came at ~204 s with the player standing; the log ends at
+  405.7 s (6.8 of the 15 minutes; closed or froze is unknown; no crash.log, 0 crash and 0 GL error lines).
+- **A/B from 205 s** (`ab_windows.py <run> --from 205 --skip-gaps 1.0`, 4-5 windows a state): base `...1i375` 19.18 frames/s;
+  **`+` -1.0 % (90 %: -4.4 to +2.5), not shown**; **`V` -5.2 % (-7.8 to -2.6), shown** (the timers' cost with the skip list is
+  larger than gameplay 19's -2.2 % with the 7-level tree). `[GLSPAN]` swap to swap 50.0 / 49.3 / 52.8 ms (base / `+` / `V`),
+  draws..present 44.2 ms; `[THREADCPU]` main 42.87 / 42.73 / 50.29 ms a replay. No `[FINESLEEP]` line: it prints every 20,000
+  sleeps (~17 min at one a frame), so the session was too short to show it; `+` stays a letter.
+- **The console's flat table (`tick_flat.py --from-line 32586`, tag 3 = `V`, 8 windows, 31,894 timed calls a tick):** own time
+  per function, ms a tick: 82522978 2.92 (x991, inclusive 5.47), 82809C78 2.21 (x754, inclusive 6.41), 8249F5E0 1.65 (x752,
+  inclusive 6.71), 824FCA28 1.37 (x984), 82452068 1.31 (x183), the update's Sleep(1) 82CFC408 1.23 (x1), 82512620 1.22 (x19),
+  the D3D lock 824E5FB0 1.21 (x1), 828C9288 1.15, 828123A0 0.98, 82769148's own code 0.97 (inclusive 22.72), 82812290 0.96,
+  8273B658 0.95, 8280EAA0 0.94 (x1,494, inclusive 9.37), 824F95E0 0.93 (x833), 824A4AA0 0.81. As in the emulator, no single
+  function holds more than ~6 % of the main thread's ~50 ms: the render-list path (8280EAA0 > ... > 82809C78 > 8249F5E0 >
+  82523758 > 82522978, ~750-990 object parts a frame) is the largest group, ~9.4 ms inclusive. Six more skip candidates
+  (827F5160, 827F4978, 82523758, 823E4E28, 824CAAC0, 824FBC48: 6,510 calls a tick).
+- **Captures:** 4079 (Gabriel's, the Ring cutscene) shows the Ring black with only its glowing inscription, and large black angular
+  shapes behind it; 4085 (`...1i375`, automatic) a fade, nearly black; 4439 (`...1i375+`, automatic) the army cutscene. No
+  stretched triangles. The black surfaces are the bug of the next section: 65 of capture 4079's draws (298 in 4085, 76 in 4439)
+  sampled the DXT1 texture at 0D08E000 as a resolved target.
+
+## Build 228: block-compressed fetches never take resolved data (the black objects, the black Ring) (5 December 2026, runs 384-387)
+
+Gabriel: "(e sim, temos alguns bugs de algumas coisas que ficam pretas que não eram pra tar, isso é verdade)".
+- **Where the black came from (gameplay 19 capture 4283, [GLDRAWCAP] unit lists):** 68 of the level's G-buffer draws (pixel
+  shaders 38AFB130 x52, unit 2; 4881FE1E x16, units 1 and 3) bound the 2048x2048 DXT1 texture at 0D08E000 as `RESOLVED`, a host
+  texture standing for resolved render-target data; 705 such binds across gameplay 19's captures (and 2 of a 256x256 DXT1 at
+  0D5F5000), 65 / 298 / 76 in gameplay 20's three. No resolve targets 0D08E000. `texture_source` (gl_rt.inc) also takes the
+  resolves that start inside the fetch's bytes at a row boundary as parts of it (predicated tiling), and sized the fetch with
+  `tfmt_bpp`, 4 bytes a pixel for any format it does not list: a 2 MB DXT1 texture spanned 16 MB, and the 1280x720 resolve at
+  0D604000 fell on its row 699 (0x576000 / 8,192 bytes a row; row 60 of the 0D5F5000 one). The texture became a composed target,
+  cleared black except where that resolve landed, and `[GLSTITCH]` even made 0D08E000 a stitch region. Those surfaces drew black
+  with only their highlights (studs, the Ring's inscription).
+- **Fix (gl_rt.inc `texture_source`):** a resolve writes only uncompressed formats, so a block-compressed fetch (DXT1, DXT2_3,
+  DXT4_5, DXN, their `_AS_16_16_16_16` forms, DXT3A, DXT5A, CTX1) returns "no resolved source" and reads guest memory, as the 360
+  does. `LSWTCS_TEXSRC_BC=1`: the old rule. `[TEXSRCBC]` (capture frames, first 16) names fetches the old rule would have replaced.
+  Not changed: `tfmt_bpp` gives 2 bytes for k_16_16_16_16 (26), which holds 8; it can only miss parts, not invent them, and no
+  capture shows such a texture with parts.
+- **Emulator, run 384 (build 228, `picture`; `private/runs/run384-build228`):** the scene copy (`post_11373000_rgb`) shows the two
+  objects that run 377 drew black (a rock on the left, a long fallen object on the right) textured and lit; `[TEXSRCBC]` names
+  0D08E000 and the resolve at 0D604000; 0 crash lines. **The composite's output came out as noise** (also in run 385, the same
+  build), while run 386 (`LSWTCS_TEXSRC_BC=1`, the old rule) drew a clean composite with the black objects. Both runs bind the
+  composite's three sources identically (0EDD5000, 0E691000, 11373000, all resolved); `post_11373000` (a framebuffer read) is
+  clean in all three. **Run 387 (build 228, `picture --warm 90`; `run384-build228/run387-warm90`): the composite is clean** and
+  shows the rock, the fallen object, a golden object and the towers' orange parts textured and lit where run 377 had black
+  shapes (`private/console/antes-depois-build228.png`, not in Git). So the noise of runs 384-385 is most likely the emulator's
+  known sampling of resolved targets with too few warm-up frames (open problem 2; 3 of 5 noisy at 30 s in runs 365-369), not
+  the fix (one clean run with it; the console's captures decide).
+- **Build 227's note** on gameplay 19's captures ("likely black LEGO pieces, not a bug") was wrong: the captures' unit lists
+  showed it (recipe 35; docs/04 mistake line).
+- **The script keeps going through a capture (lsw_input_script.cpp):** the combo buttons alone (L, R, ZL, ZR, the stick clicks)
+  no longer count as the player taking over; any other button still does. The pad stays the script's while it runs, so those
+  presses never reach the game. `LSWTCS_SCRIPT_COMBOTAKE=1`: any button ends it (old). A capture ended gameplay 19's and 20's
+  scripts at 79 and 138 s.
+- **Gameplay 21 staged (228p, handheld, 15 min):** `...1i375` (the default, with the fix) and `...1i375+` every 15 s (two states
+  for more windows each), captures of both. NRO 0e8c6dd8... (58,587,333 B), env.txt 3d5259f0... (16,879 B); ELF kept as
+  `keep/lotr-build228p-r228p.elf`; gameplay 20's read-me in `keep/LEIA-ME-gameplay20.md`.

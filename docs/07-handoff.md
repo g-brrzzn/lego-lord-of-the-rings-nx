@@ -1,11 +1,18 @@
-# Handoff: where the work stands and where it goes next (5 December 2026, build 227, gameplay 20 staged)
+# Handoff: where the work stands and where it goes next (5 December 2026, build 228, gameplay 21 staged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
-- **Last commit:** build 227 (progress log's last section): the timers' flat table of own time per function at any depth
+- **Last commit:** build 228 (progress log's last section): **the black objects fixed** (gl_rt.inc `texture_source`: a
+  block-compressed fetch never takes resolved data; `LSWTCS_TEXSRC_BC=1` = old). The 2048x2048 DXT1 texture at 0D08E000 was
+  sized at 4 bytes a pixel, so the 1280x720 resolve at 0D604000 counted as its row 699 and the texture became a black composed
+  target: rocks and fallen objects in the level, the Ring in the intro drew black. Emulator: those objects textured and lit in
+  the scene copy and in a clean composite (run 387, `--warm 90`; runs 384-385's composites were emulator noise, the known
+  warm-up problem). The combo buttons alone no longer end the input script (`LSWTCS_SCRIPT_COMBOTAKE=1` = old). Gameplay 20 analysed
+  before it (section "Console gameplay 20"): `+` -1.0 % not shown, `V` -5.2 % shown, the console's flat table.
+- **Build 227 before it:** the timers' flat table of own time per function at any depth
   (`[TICKFLAT]`, `tools/tick_flat.py`), the tree at nine levels, `LSWTCS_TICKPROF_SKIP`; state `+` (the free main thread's 1 ms
   guest sleeps at 100 us; `LSWTCS_FINESLEEP=1`); env.txt lines up to 4,095 characters. Emulator runs 382-383: 0 crash lines; own
   time flat (largest 82522978 ~4 % of the frame); `+` took the update's sleep from 1.36 to 0.40 ms a frame (emulator).
@@ -42,15 +49,19 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   Main tree: frame 53.5 ms wall; 82811780 8.4 and 825C2D40 4.5 sat at the tree's last level (inclusive, recipe 33); hwprof below:
   828110C0 75 % of 82811780 (a thin wrapper of 8280FDE8 > 8280EAA0), 825B8438 96 % of 825C2D40. Gameplay 17 (docked, 221p) was
   never run: docked is still unmeasured.
-- **Gameplay 20 staged (227p, handheld, 15 min, `private/console/LEIA-ME.md`):** `...1i375` (default, with the triangle fix),
-  `...1i375+` (fine sleep), `...1i375V` (timers with the skip list), every 15 s; captures of `...1i375` and `...1i375+`. Read:
-  `ab_windows.py --from <script end> --skip-gaps 1.0` (`+` against base), `tick_flat.py --tag <V's tag>` (the console's own time
-  per function), `tick_states.py` (the update's wall in `+`), `[FINESLEEP]`, the captures (no triangles), and any later level
-  Gabriel plays (the LEIA-ME asks for one: is the prologue the worst case?).
+- **Gameplay 20 (227p, handheld) analysed:** the capture combo ended the script at 138.5 s (Ring cutscene); level from ~204 s;
+  log ends at 405.7 s, no crash. Base 19.18 frames/s; `+` -1.0 % (90 %: -4.4 to +2.5, not shown; 4-5 windows a state); `V`
+  -5.2 % (shown). Main ~42.9 ms CPU a replay (50.3 with `V`). Console flat table: no function over ~6 % of the frame;
+  82522978 2.92 ms own, 82809C78 2.21, 8249F5E0 1.65; the render-list path ~9.4 ms inclusive. Captures: the Ring and rocks black
+  (the bug fixed in build 228), no stretched triangles.
+- **Gameplay 21 staged (228p, handheld, 15 min, `private/console/LEIA-ME.md`):** `...1i375` (default, with the black-object
+  fix) and `...1i375+`, every 15 s; captures of both. The combo buttons alone no longer end the script. Read: the captures (no
+  black rocks, fallen objects or Ring; `[TEXSRCBC]` lines), `ab_windows.py --from <script end> --skip-gaps 1.0` (`+` against
+  base, ~2x gameplay 20's windows), base frames/s against gameplay 20's 19.18 (across sessions: suggestive only).
 
 ## Open threads (check these first)
 
-- **Waiting on Gabriel (asked 5 December):** the lowest acceptable scale from the captures (`private/console/gameplay18-capturas/`:
+- **Asked 5 December, passed over twice (do not ask again unless he brings it up):** the lowest acceptable scale from the captures (`private/console/gameplay18-capturas/`:
   full from gameplay 16, 7/8, 3/4, 5/8; the band in two of them is fixed in 224a), and whether gameplay 18 was closed at ~8.3 min
   (log ends at 500.5 s, right after the 31st scale change, no crash.log) or froze.
 - **C1's tree (build 226, thirteen levels):** Emulator run 381 (emulator ms, inflated by ~70,000 timed calls a
@@ -102,18 +113,20 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 - addr2line is `/c/devkitPro/msys2/opt/devkitpro/devkitA64/bin/aarch64-none-elf-addr2line.exe`.
 - Edits with backslashes in C strings: the Edit tool, never a Bash heredoc.
 
-## Next (after gameplay 20)
+## Next (after gameplay 21)
 
-1. **Gabriel's answers** (scale floor; closed or froze). With a scale chosen, put its letter in the default (each with its off
-   switch) only if a console A/B shows it; gameplay 18 shows 7/8 +4.4 % and 3/4 +5.7 % (both 90 % intervals clear 0); gameplay
-   19 showed 7/8 +1.0 % (not shown): the scale pays only once the CPU chains shrink.
-2. **Gameplay 20's answers:** `+` into the default if shown; the console's flat table. Own time is flat in the emulator (run
-   382: no function over ~4 % of the frame), so main's -14 ms has to come from many cuts: 82522978 / 8249F5E0 / 82809C78 (the
-   render-list path, ~840 object parts a frame) natively or with fewer calls, more waits like `+` (the D3D lock 824E5FB0, ~2.9 ms
-   a frame), fewer objects (a visual trade, Gabriel's call), or code generation for all guest code (C2).
-3. **CPU (C2) and the turn:** a native version of the heaviest walk (82811780 leads in the emulator) or skipping work,
-   each as a letter; B1 (the turn's walk and record: `put_block` matches, the record's zero fill at `emplace_back`, 76 % of the
-   turn threads' memset in gameplay 18) as letters; B3 (PGO retrain); the FNCOUNT and timed wrappers' cost when off.
+1. **The black-object fix on the console:** the captures must show the rocks, fallen objects, towers and (if captured) the Ring
+   textured. If something still draws black, grep its capture's unit lists (recipe 35) for `RESOLVED` / `DUMMY` / `DIM-MISMATCH`.
+   Also suspicious, unproven: `tfmt_bpp` gives k_16_16_16_16 (26) 2 bytes instead of 8 (can only miss parts); the 8 `DUMMY`
+   binds of a 256x256 k_32_32_32_32_FLOAT texture (fmt 38, unit 16) in gameplay 19's early captures (no host format for it).
+2. **`+`:** into the default (with `LSWTCS_FINESLEEP=0` to turn it off) if gameplay 21 shows it; else drop the letter.
+3. **Gabriel's answers** (scale floor; closed or froze) were passed over twice: do not ask again unless he brings them up.
+   Gameplay 18 shows 7/8 +4.4 % and 3/4 +5.7 %; gameplay 19 7/8 +1.0 % (not shown): the scale pays only once the CPU shrinks.
+4. **Main thread (C2):** the console's flat table (gameplay 20) puts the render-list path first: 8280EAA0 > 8280DE40 > 82809C78
+   > 822D0AE8 > 8249F5E0 > 82523758 > 82522978, ~9.4 ms inclusive a frame, ~750-990 object parts. Read 82522978 / 8249F5E0 for
+   a native version or for parts that need no new entry each frame; more waits like `+` (the D3D lock 824E5FB0, ~1.2 ms own);
+   fewer objects is a visual trade (Gabriel's call); code generation for all guest code.
+5. **The turn (B1) and PGO retrain (B3)** as before.
 
 ## Ranked next ideas
 

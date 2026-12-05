@@ -366,6 +366,19 @@ what it showed, and why it works.
   console in gameplay 19) while a counter beside the D3D lock was ahead of another; 100 us sleeps (state `+`) took the wait from
   1.36 to 0.40 ms a frame in emulator run 383 and the main thread's frame from 30.5 to 29.4 ms. The console decides.
 
+## 35. Black or noisy surfaces: read the draws' texture units before the shaders
+
+- A surface that draws black but keeps its highlights (studs, an inscription, specular) lost its base texture, not its lighting.
+  Each capture's `[GLDRAWCAP]` line ends with the draw's units: `u<unit>:f<fetch> fmt<Xenos format> <w>x<h> ... base<address>`
+  and how it was bound: nothing (guest memory), `RESOLVED` (a host render-target copy), `CUBE-FROM-2D`, `DUMMY` (the black
+  1x1), `DIM-MISMATCH`, `NOT-TEXTURE`.
+- Count them per capture: `grep -a -o "fmt[0-9]* [0-9]*x[0-9]* dim[0-9]/[0-9] swz[0-7]* base[0-9A-F]* \(RESOLVED\|DUMMY\|DIM-MISMATCH\)" stdout.log | sort | uniq -c`.
+  A block-compressed format (18 DXT1, 19 DXT2_3, 20 DXT4_5, 49 DXN, 51-53, 58-61) can never be `RESOLVED`; `DUMMY` on a draw
+  that shows is black by construction. Then group the suspect binds by pixel shader and check the picture where those draw.
+- **What it found (build 228):** 705 binds of the 2048x2048 DXT1 at 0D08E000 as `RESOLVED` across gameplay 19's captures (pixel
+  shaders 38AFB130 and 4881FE1E): the fetch was sized at 4 bytes a pixel, so a resolve 5.5 MB further on counted as its row 699.
+  The emulator's scene copy then showed the black rock and fallen object textured and lit.
+
 ## Tools added for these
 
 | Tool | What it does |

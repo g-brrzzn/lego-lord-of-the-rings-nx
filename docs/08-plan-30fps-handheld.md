@@ -120,6 +120,11 @@ leaf function is flat (top 2.3 %), so the cut has to come from a subsystem or fr
   next are the update's 1 ms sleep, 82809C78, 8249F5E0, each 2-4 %. No single function to rewrite pays 14 ms: C2 has to come from
   many small cuts, fewer objects, or code generation for all guest code. A first small cut: state `+` (the update's 1 ms sleeps
   at 100 us; emulator run 383: the wait 1.36 -> 0.40 ms a frame). Gameplay 20 measures it and the console's flat table.
+- **Console (gameplay 20, 227p):** `+` -1.0 % (90 %: -4.4 to +2.5, not shown, 4-5 windows a state; gameplay 21 measures it
+  again with two states); the timers `V` -5.2 % (shown). The console's flat table agrees with the emulator: 82522978 2.92 ms own
+  a frame (x991), 82809C78 2.21, 8249F5E0 1.65, 824FCA28 1.37, 82452068 1.31, then ~1.2 ms each for the update's sleep,
+  82512620 and the D3D lock 824E5FB0; the render-list path (8280EAA0 inclusive 9.4 ms) is the largest group. Main ~42.9 ms of CPU
+  a replay. C2's first target is that path (natively, or fewer object parts a frame).
 
 **C2. Then either:**
 - a subsystem's hot helpers done natively (copies, math, a crowd or animation loop if the army is simulated there); or

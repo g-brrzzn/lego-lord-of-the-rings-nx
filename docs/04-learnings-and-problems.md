@@ -34,6 +34,12 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 13. **A bounded wait lost the sound's credits (gameplay 6, runs 224-226).** XAudio's render-driver callback waits with no timeout for its next frame and submits only when that wait succeeds. Our `KeWaitForMultipleObjects` answers STATUS_TIMEOUT after 16 ms; each late frame cost the audio worker one of its 8 credits, and after 8 the sound stopped for good (gameplay 6 at 272 s, run 224 at 229 s). The leak got faster once item 12 made XAudio do its full work. Fix: wait without a limit at that call site (`LSWTCS_LOTR_XAWAITINF=0` off), and give a credit back when a callback submits nothing (`LSWTCS_XACREDIT=0` off). Run 226: sound to the end, 16+ waits past 16 ms (the longest 153 ms). Not yet on the console.
    - Found by: frames.log's played column stopping while the device's empty time kept growing, then `[LOTRWAIT]` (XAudio's thread alive), then the callback's listing (`tools/ppcdis.py`: where it returns without submitting).
    - The general rule: a guest wait with a NULL timeout is infinite on the 360; our cooperative policy bounds it, which is safe only when the caller loops.
+14. **Black objects: a DXT1 texture taken for resolved data (gameplays 19-20, build 228).** `texture_source` (gl_rt.inc) counts the
+   resolves starting inside a fetch's bytes at a row boundary as its parts, and sized a DXT1 fetch at 4 bytes a pixel: the 2 MB
+   texture at 0D08E000 spanned 16 MB and the 1280x720 resolve at 0D604000 fell on its row 699, so it became a black composed
+   target (rocks and fallen objects in the level, the Ring in the intro). A resolve writes only uncompressed formats: block-compressed
+   fetches no longer take resolved data (`LSWTCS_TEXSRC_BC=1` = old). Found from the captures' `[GLDRAWCAP]` unit lists:
+   `fmt18 ... RESOLVED` (recipe 35).
 
 ## Techniques that worked
 - Diff the console log against the emulator log at the same point (job pushes, draw counts) before reading code: it points at the divergence.
@@ -97,6 +103,10 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
   timer tree's last level (depth 7 of `kDepth` 8), where nothing below is timed and "self" is inclusive; on the console's hwprof
   the walk's own code was ~1 % and the callee 828110C0 75 % (gameplay 19). Check a node's depth before calling its time its own
   (recipe 33).
+
+- Build 227's notes called the black objects in gameplay 19's captures "likely black LEGO pieces, not a bug" from one picture.
+  They were a texture bound wrong; the capture's own unit lists showed it (`RESOLVED` on a DXT1 fetch). Before calling odd pixels
+  content, read the draw's texture units in `[GLDRAWCAP]` (recipe 35).
 
 ## Open problems
 0a. **Page hashing replaced by write marks (build 189, state `b`, emulator only so far):** guest stores clear a per-page byte
