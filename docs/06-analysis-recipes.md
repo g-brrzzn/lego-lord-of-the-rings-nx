@@ -355,6 +355,17 @@ what it showed, and why it works.
   (822D0AE8 and 82522978 at depth 13) while timing ~70,000 calls a tick: deeper paths cost calls and nodes without end. For own
   time at any depth, keep a flat per-function table beside the tree (the tree for paths, the table for where time sits).
 
+## 34. A sleep on the limiting thread: read what it waits for, then try a finer sleep
+
+- In the limiting thread's timer tree, a node whose wall time is far above its CPU time and whose own time is a kernel sleep
+  (KeDelayExecutionThread through a Sleep wrapper) is a wait. Read the loop around the call: if it re-checks a condition another
+  thread sets (a counter, a flag), the sleep's length is only how late it notices, and Sleep(1) costs up to a millisecond a pass
+  on a host whose sleeps are exact.
+- Shorten the sleep for that thread only, as an A/B state, and compare the wait's node and the frame.
+- **What it found (build 227):** the main thread's update slept 1 ms at a time once a frame (82CFC408, 1.39 ms a frame on the
+  console in gameplay 19) while a counter beside the D3D lock was ahead of another; 100 us sleeps (state `+`) took the wait from
+  1.36 to 0.40 ms a frame in emulator run 383 and the main thread's frame from 30.5 to 29.4 ms. The console decides.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -376,3 +387,4 @@ what it showed, and why it works.
 | `tools/vfbounds_strides.py` | `[VFBOUNDS]` over-reads by VS address: the stride each buffer fits exactly, and VS addresses with several microcodes (recipe 32) |
 | `tools/vfbounds_states.py` | `[VFBOUNDS]` over-read frames and `[VSIMEM]` (draws given the IM_LOAD's copy) per A/B state (build 225, letter 0) |
 | `tools/hwprof_under.py` | Inclusive hwprof samples per guest function of one thread, `--under FN`: only the functions below FN, any depth; `--list` for the timer list (recipe 33) |
+| `tools/tick_flat.py` | `[TICKFLAT]` (build 227) folded to a median per state: own ms, inclusive ms and calls a tick per function at any depth; skip candidates for `LSWTCS_TICKPROF_SKIP` |

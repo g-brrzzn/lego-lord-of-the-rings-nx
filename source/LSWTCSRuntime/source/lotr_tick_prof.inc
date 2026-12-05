@@ -18,6 +18,13 @@
 //   its chains reach) and the indirect targets of 82769148 and 82495BA8: ~560 ids.
 // Build 226 (gameplay 19): thirteen timed levels (kDepth 14, was 8). A node at the last level times no children, so its "self"
 // is its inclusive time: at depth 7, 82811780 (8.4 ms a tick) and 825C2D40 (4.5) looked like own time and were not (recipe 33).
+// Build 227 (emulator run 381: at kDepth 14 the leads ended at the last level again, ~70,000 timed calls a tick filled the table):
+// - a flat table per function beside the tree: own time (wall time outside timed callees), inclusive time (outermost activation
+//   only, so recursion is not counted twice) and calls, at any depth up to kFlatDepth; the tree for paths, the table for where time
+//   sits ([TICKFLAT] lines);
+// - the tree back to nine levels (kDepth 10): fewer nodes; its deepest nodes' "self" is still inclusive, the table is not;
+// - LSWTCS_TICKPROF_SKIP=addr,addr,... leaves listed functions untimed (their time counts in their caller's own time): high-rate
+//   leaves cost ~0.2 us of main-thread CPU per call on the console (gameplay 19) for little information.
 // In the code below "tick" means one call of the root (id 0). [TICKPROF] every 10 s and at each A/B state change.
 // LSWTCS_TICKPROF=1 (env.txt; read on first use) or the A/B letter V (build 224) turns the timers on. Off, a timed wrapper costs one load and a branch more than the
 // counted wrapper it replaces, and no tail call.
@@ -27,13 +34,22 @@ extern const uint32_t g_tick_fn_addr[];
 extern const uint8_t g_tick_fn_level[];
 extern "C" volatile uint32_t lsw_ab_tag __attribute__((weak));   // gl_backend.cpp: the A/B state's profile tag
 namespace tickprof {
-constexpr int kDepth = 14;                 // the root and thirteen timed levels below it (build 226; was 8)
+constexpr int kDepth = 10;                 // tree: the root and nine timed levels below it (build 227; 226: 14, 224: 8)
+constexpr int kFlatDepth = 48;             // the flat table's stack (build 227); calls deeper than this are not counted (g_deep)
+constexpr int kMaxIds = 1024;              // function ids the flat table can hold (g_tick_fn_n: ~600)
+constexpr uint32_t kNoSlot = 0xFFFFFFFFu;  // a level with no tree node (deeper than the tree, or the table full)
 constexpr uint32_t kSlots = 1u << 13;      // calling-context nodes; slot 0 is the root's node
 struct Node { std::atomic<uint32_t> key{0}; std::atomic<uint64_t> ticks{0}, calls{0}, cpu_ns{0}; };   // key: parent slot << 16 | id
 Node g_node[kSlots];                       // written by the tick's thread only; read by the report thread
 std::atomic<PPCContext*> g_ctx{nullptr};   // the guest context of the thread that first ran the root (the main thread)
 int g_depth = -1;                          // -1: outside the tick; 0: in the tick; d: d timed levels below it (that thread only)
-uint32_t g_stack[kDepth];                  // node slot at each open level
+uint32_t g_stack[kFlatDepth];              // tree node slot at each open level (kNoSlot below the tree)
+uint64_t g_child[kFlatDepth];              // build 227: wall ticks of timed callees, per open level
+struct Flat { std::atomic<uint64_t> self{0}, incl{0}, calls{0}; };
+Flat g_flat[kMaxIds];                      // build 227: per function id; written by the tick's thread only
+uint16_t g_active[kMaxIds];                // open activations per id (inclusive time counts the outermost only)
+uint8_t g_skip[kMaxIds];                   // LSWTCS_TICKPROF_SKIP
+std::atomic<uint64_t> g_deep{0};           // calls not counted: deeper than kFlatDepth
 uint64_t g_token = 0;                      // that thread's handle, for its CPU time
 std::atomic<uint64_t> g_full{0};           // calls not counted: no free node near their hash
 std::atomic<int> g_live{-1};               // -1: not decided yet; then LSWTCS_TICKPROF or the A/B letter V
@@ -49,6 +65,20 @@ inline void add(std::atomic<uint64_t>& a, uint64_t v) { a.store(a.load(std::memo
 void report_thread();
 int live_init() {   // thread-safe statics: the environment read once, one report thread even if two threads get here together
     static const bool env = [] { const char* e = getenv("LSWTCS_TICKPROF"); return e && e[0] == 0x31; }();
+    static const bool skips = [] {   // build 227: LSWTCS_TICKPROF_SKIP=8239F588,827EEE78,...
+        const char* e = getenv("LSWTCS_TICKPROF_SKIP");
+        int n = 0;
+        while (e && *e) {
+            char* end = nullptr;
+            const unsigned long a = strtoul(e, &end, 16);
+            if (end == e) { ++e; continue; }
+            for (int i = 1; i < g_tick_fn_n && i < kMaxIds; ++i) if (g_tick_fn_addr[i] == uint32_t(a)) { g_skip[i] = 1; ++n; }
+            e = end;
+        }
+        if (n) { printf("[TICKPROF] %d functions left untimed (LSWTCS_TICKPROF_SKIP)%c", n, 10); fflush(stdout); }
+        return true;
+    }();
+    (void)skips;
     const int v = (env || g_ab_on.load(std::memory_order_relaxed)) ? 1 : 0;
     if (v) { static const bool started = [] { std::thread(report_thread).detach(); return true; }(); (void)started; }
     g_live.store(v, std::memory_order_relaxed);
@@ -72,7 +102,7 @@ inline int node_for(uint32_t parent, uint32_t id) {   // find or add the node (p
     }
     return -1;
 }
-struct Open { int d = -1; uint32_t slot = 0; uint64_t t0 = 0, c0 = 0; };
+struct Open { int d = -1; int id = 0; bool outer = false; uint32_t slot = 0; uint64_t t0 = 0, c0 = 0; };
 inline void enter(int id, Open& o, PPCContext& ctx) {
     if (&ctx != g_ctx.load(std::memory_order_relaxed)) {   // another guest thread, or the root's first call
         if (id != 0) return;
@@ -85,14 +115,21 @@ inline void enter(int id, Open& o, PPCContext& ctx) {
         if (d >= 0) return;                            // the tick opens the stack (a nested tick is not counted again)
         o.slot = 0;
     } else {
-        if (d < 0 || d >= kDepth - 1 || id > 0xFFFF) return;   // outside the tick, or deeper than kDepth - 1 timed levels
-        const int s = node_for(g_stack[d], uint32_t(id));
-        if (s < 0) { g_full.fetch_add(1, std::memory_order_relaxed); return; }
-        o.slot = uint32_t(s);
+        if (d < 0 || id >= kMaxIds || g_skip[id]) return;   // outside the tick, or left untimed
+        if (d >= kFlatDepth - 1) { g_deep.fetch_add(1, std::memory_order_relaxed); return; }
+        o.slot = kNoSlot;
+        if (d < kDepth - 1 && g_stack[d] != kNoSlot) {   // a tree node only within the tree's levels
+            const int s = node_for(g_stack[d], uint32_t(id));
+            if (s < 0) g_full.fetch_add(1, std::memory_order_relaxed);
+            else o.slot = uint32_t(s);
+        }
     }
     o.d = d + 1;
+    o.id = id;
+    o.outer = g_active[id]++ == 0;
     g_depth = o.d;
     g_stack[o.d] = o.slot;
+    g_child[o.d] = 0;
     if (o.d <= 1) o.c0 = lsw_thread_cpu_ns(g_token);   // the tick and its direct callees: thread CPU too (one svc each)
     o.t0 = ticks_now();
 }
@@ -104,8 +141,13 @@ inline void leave(const Open& o) {
         const uint64_t c1 = lsw_thread_cpu_ns(g_token);
         dc = c1 > o.c0 ? c1 - o.c0 : 0;
     }
-    Node& n = g_node[o.slot];
-    add(n.ticks, dt); add(n.calls, 1); add(n.cpu_ns, dc);
+    if (o.slot != kNoSlot) { Node& n = g_node[o.slot]; add(n.ticks, dt); add(n.calls, 1); add(n.cpu_ns, dc); }
+    const uint64_t kids = g_child[o.d];
+    Flat& f = g_flat[o.id];
+    add(f.self, dt > kids ? dt - kids : 0); add(f.calls, 1);
+    if (o.outer) add(f.incl, dt);
+    --g_active[o.id];
+    if (o.d > 0) g_child[o.d - 1] += dt;
     g_depth = o.d - 1;
 }
 // Every 10 s, and at each A/B state change (checked every 250 ms, so a window holds one state but for up to 250 ms):
@@ -180,6 +222,29 @@ void report_thread() {
                 auto hi = lo;
                 while (hi != shown.end() && hi->first == it.slot) ++hi;
                 for (auto r = hi; r != lo;) { --r; todo.push_back({r->second, it.depth + 1}); }   // the largest is pushed last, popped first
+            }
+            // build 227: the flat table, by own time: every function with >= 0.05 ms of own time or >= 300 calls a tick
+            {
+                static uint64_t fprev[kMaxIds][3];
+                struct Row { int id; double self, incl, calls; };
+                std::vector<Row> rows;
+                const int n = std::min(g_tick_fn_n, kMaxIds);
+                double calls_flat = 0;
+                for (int i = 0; i < n; ++i) {
+                    const uint64_t c[3] = {g_flat[i].self.load(std::memory_order_relaxed), g_flat[i].incl.load(std::memory_order_relaxed),
+                                           g_flat[i].calls.load(std::memory_order_relaxed)};
+                    const double sm = double(c[0] - fprev[i][0]) * tick_ms * per, im = double(c[1] - fprev[i][1]) * tick_ms * per,
+                                 cl = double(c[2] - fprev[i][2]) * per;
+                    for (int j = 0; j < 3; ++j) fprev[i][j] = c[j];
+                    if (i) calls_flat += cl;
+                    if (sm >= 0.05 || cl >= 300) rows.push_back({i, sm, im, cl});
+                }
+                std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.self > b.self; });
+                printf("[TICKFLAT] window %d tag %u: own ms a tick, inclusive ms (outermost calls), calls a tick, at any depth to %d | %.0f "
+                       "timed calls a tick, %llu calls deeper than that (not counted)%c", win, tag_now, kFlatDepth - 1, calls_flat,
+                       (unsigned long long)g_deep.load(), 10);
+                for (const Row& r : rows)
+                    printf("[TICKFLAT]  %08X self %.2f incl %.2f (x%.1f)%c", g_tick_fn_addr[r.id], r.self, r.incl, r.calls, 10);
             }
             fflush(stdout);
         }

@@ -2668,3 +2668,38 @@ beside it. States `...1i375`, `...1i375V` (timers), `...1i3750` (the triangle fi
     characters) both spend their time in 8249F5E0 > 82523758 > 82522978, which looks like per-object draw submission (not read yet).
   - Next for the timers: a flat per-function table (own time and calls at any depth, outermost activations for inclusive time),
     a shallower tree, and the high-rate leaves (8239F588 x3,795, 827EEE78 x1,528, ...) taken off the list.
+
+## Build 227: the timers' flat table, a lighter tree, untimed leaves; the main thread's 1 ms sleeps as state + (5 December 2026, runs 382-383)
+
+Gabriel: "pode seguir da melhor forma. a ideia é não ter mais aqueles bugs visuais e aumentar a performance."
+- **Timers (`lotr_tick_prof.inc`):**
+  - a flat table per function id beside the tree: own time (wall outside timed callees), inclusive time (outermost activations
+    only) and calls, at any depth to 47 (`kFlatDepth` 48); `[TICKFLAT]` lines after each window's tree (functions with >= 0.05 ms
+    of own time or >= 300 calls a tick); `tools/tick_flat.py` folds them to a median per state and lists skip candidates;
+  - the tree back to nine levels (`kDepth` 10): fewer nodes (5,442 in run 382, 0 lost);
+  - `LSWTCS_TICKPROF_SKIP=addr,...` leaves functions untimed (their time counts as their caller's own time);
+  - env.txt lines may now be 4,095 characters (`platform_switch.cpp`; was 511: the skip list is ~670).
+- **State `+` (`kernel_stubs.cpp`, `LSWTCS_FINESLEEP=1`):** the free main thread's 1 ms guest sleeps (KeDelayExecutionThread)
+  last `LSWTCS_FINESLEEP_US` (default 100) us. Gameplay 19's tree: once a frame the update (824662C8 > 825070B8 > 824EB288)
+  calls Sleep(1) (82CFC498 > 82CFC408) while the counter at 0x83010AA8 is ahead of the one at 0x83010AAC (beside the D3D
+  lock CS 83010AB4, so likely frames handed to D3D against frames it has taken), 1.39 ms a frame on the console: a flow-control wait, so a shorter sleep only re-checks sooner. Other threads keep
+  1 ms. `[FINESLEEP]` every 20,000 such sleeps. All letters and digits were taken, so the letter is `+`.
+- **Emulator, run 382 (build 227, `play --secs 120`, `LSWTCS_TICKPROF=1`, nothing skipped; `private/runs/run382-build227`):** level
+  at 183 s, done at 335 s, 0 crash lines. 98,593 timed calls a tick at any depth (the tree's part 39,281). **Own time is flat:** the
+  largest are 82522978 1.35 ms a tick (x838: it builds render-list entries per object part; 82521530 appends to a 2,048-entry
+  bucket list, 825214F8 / 82521460 / 82521478 make sort keys), the update's sleep 82CFC408 1.21 (x1), 82809C78 0.93 (x615),
+  8249F5E0 0.86 (x611; inclusive 4.58), 82769148's own code 0.78, 82512620 0.74 (x21.5), 828123A0 0.68, 828C9288 0.60, then a long
+  tail under 0.6 ms (emulator ms, inflated by the timers). 72 functions had >= 300 calls a tick and < 0.35 us inclusive a call
+  (67,951 calls a tick): the console profile's skip list, leaving ~30,600.
+- **Emulator, run 383 (build 227 with `+`, states `...1i375V` and `...1i375+V` every 10 s, the skip list cut at 511 characters
+  by the old env reader: 54 of 72 skipped; `private/runs/run383-build227b`):** level at 190 s, done at 342 s, 0 crash lines;
+  ~37,400 timed calls a tick. **With `+` the update's sleep 82CFC408 fell from 1.36 to 0.40 ms a frame, the update's wall from
+  3.30 to 2.30 ms, the root's frame from 30.5 to 29.4 ms**; frames/s +2.2 % (90 %: -3.0 to +7.5; emulator, not shown).
+- **Gameplay 20 staged (227p, handheld):** `...1i375` (the default, now with the triangle fix), `...1i375+`, `...1i375V` (timers
+  with the skip list), every 15 s; captures of `...1i375` and `...1i375+`.
+  NRO f7d8abfe... (58,579,141 B), env.txt 2fcdb616... (16,320 B); ELF kept as `keep/lotr-build227p-r227p.elf`. The read-me asks
+  for no capture combo before the script ends (it ends the script), the still view to ~11 min, then optionally another level than
+  the prologue (is the prologue's army the worst case?), and a capture of any visual bug after the script.
+- **Visual check on gameplay 19's captures:** besides the stretched triangles (fixed, default), some objects on the ground draw
+  black with lit studs (e.g. replay 4283, bottom middle): likely black LEGO pieces, not a bug as far as one capture shows
+  (no reference picture of the original to compare). Gabriel's "shadows change size" (gameplay 16) has no capture yet.

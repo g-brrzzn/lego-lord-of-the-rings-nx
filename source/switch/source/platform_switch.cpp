@@ -80,7 +80,7 @@ bool apply_env_line(char* s) {
 void load_env_file(const char* path) {
     int n = 0;
     if (FILE* f = fopen(path, "r")) {
-        char line[512];
+        char line[4096];   // build 227: was 512; LSWTCS_TICKPROF_SKIP lists ~70 addresses (~670 characters)
         while (fgets(line, sizeof line, f)) n += apply_env_line(line);
         fclose(f);
         printf("[NX] %d env settings from %s\n", n, path);

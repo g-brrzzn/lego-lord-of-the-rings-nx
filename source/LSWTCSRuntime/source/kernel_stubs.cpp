@@ -11576,6 +11576,22 @@ PPC_FUNC(__imp__XamWriteGamerTile) { PPC_FUNC_PROLOGUE(); LSW_XSTUB_LOG(); ctx.r
 PPC_FUNC(__imp__DbgBreakPoint) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
 PPC_FUNC(__imp__FscGetCacheElementCount) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
 PPC_FUNC(__imp__FscSetCacheElementCount) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
+// Build 227, A/B letter '+' (or LSWTCS_FINESLEEP=1): the free main thread's 1 ms sleeps last LSWTCS_FINESLEEP_US (default 100) us
+// instead. Gameplay 19's timers: once a frame the update (824662C8 > 825070B8 > 824EB288) sleeps 1 ms at a time while its frame
+// counter is ahead of the one another thread advances (824EB288: Sleep(1) through 82CFC498 > 82CFC408 while [2728] > [2732]),
+// 1.39 ms a frame on the console: a flow-control wait, so a shorter sleep only re-checks sooner. Other threads keep 1 ms.
+static std::atomic<int> g_finesleep_ab{0};
+extern "C" void lsw_finesleep_ab_set(int on) { g_finesleep_ab.store(on != 0, std::memory_order_relaxed); }
+static bool finesleep_on() {
+    static const bool env = [] { const char* e = getenv("LSWTCS_FINESLEEP"); return e && e[0] == '1'; }();
+    return env || g_finesleep_ab.load(std::memory_order_relaxed) != 0;
+}
+static uint32_t finesleep_us() {
+    static const uint32_t us = [] { const char* e = getenv("LSWTCS_FINESLEEP_US"); const long v = e ? strtol(e, nullptr, 10) : 100;
+                                    return uint32_t(v > 0 && v < 1000 ? v : 100); }();
+    return us;
+}
+static std::atomic<uint64_t> g_finesleep_n{0};
 PPC_FUNC(__imp__KeDelayExecutionThread) {
     PPC_FUNC_PROLOGUE_FREE(); LOTR_WAIT_NOTE(5, 0, (uint32_t)ctx.lr);   // free: sched_yield_turn only yields the core
     // Cooperative delay: hand the turn to other guest threads (deterministic) instead of a host
@@ -11590,6 +11606,11 @@ PPC_FUNC(__imp__KeDelayExecutionThread) {
         uint32_t ms = guest_timeout_ms(base, ctx.r5.u32, 1u);
         want_ms = ms;
         if (ms == 0) sched_yield_turn();
+        else if (ms == 1 && t_free_candidate == 2 && finesleep_on()) {   // build 227: '+'
+            const uint64_t n = g_finesleep_n.fetch_add(1, std::memory_order_relaxed) + 1;
+            if ((n % 20000) == 0) { printf("[FINESLEEP] %llu of the main thread's 1 ms sleeps made %u us%c", (unsigned long long)n, finesleep_us(), 10); fflush(stdout); }
+            GilYield y; std::this_thread::sleep_for(std::chrono::microseconds(finesleep_us()));
+        }
         else { GilYield y; Sleep(std::min<uint32_t>(ms, 1000u)); }
     } else if (gil_on()) sched_yield_turn();
     else { GilYield y; std::this_thread::yield(); }

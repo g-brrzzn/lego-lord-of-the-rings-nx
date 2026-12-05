@@ -115,6 +115,11 @@ leaf function is flat (top 2.3 %), so the cut has to come from a subsystem or fr
   82522978** (888 instructions; under 82811780 through 828110C0 > 8280FDE8's loop of 8280EAA0 x1,528 > ... > 822D0AE8 x569, under
   825C2D40 through 825B8438), again at the last level; and ~70,000 timed calls a tick (too costly; table full). Next: a flat
   per-function table at any depth, a shallower tree, fewer high-rate leaves; then read 82522978 for the cut (C2).
+- **Built (227):** that table (`[TICKFLAT]`, `tools/tick_flat.py`), the tree at nine levels, `LSWTCS_TICKPROF_SKIP`. Emulator run
+  382: **own time is flat**: the largest, 82522978 (render-list entries per object part, x838 a frame), is ~4 % of the frame; the
+  next are the update's 1 ms sleep, 82809C78, 8249F5E0, each 2-4 %. No single function to rewrite pays 14 ms: C2 has to come from
+  many small cuts, fewer objects, or code generation for all guest code. A first small cut: state `+` (the update's 1 ms sleeps
+  at 100 us; emulator run 383: the wait 1.36 -> 0.40 ms a frame). Gameplay 20 measures it and the console's flat table.
 
 **C2. Then either:**
 - a subsystem's hot helpers done natively (copies, math, a crowd or animation loop if the army is simulated there); or

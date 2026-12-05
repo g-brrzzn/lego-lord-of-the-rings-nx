@@ -1,11 +1,15 @@
-# Handoff: where the work stands and where it goes next (5 December 2026, build 226, gameplay 19 analysed)
+# Handoff: where the work stands and where it goes next (5 December 2026, build 227, gameplay 20 staged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
-- **Last commit:** build 226 (progress log's last section): the stretched-triangle fix in the default (`LSWTCS_VSIMEM=0` = off),
+- **Last commit:** build 227 (progress log's last section): the timers' flat table of own time per function at any depth
+  (`[TICKFLAT]`, `tools/tick_flat.py`), the tree at nine levels, `LSWTCS_TICKPROF_SKIP`; state `+` (the free main thread's 1 ms
+  guest sleeps at 100 us; `LSWTCS_FINESLEEP=1`); env.txt lines up to 4,095 characters. Emulator runs 382-383: 0 crash lines; own
+  time flat (largest 82522978 ~4 % of the frame); `+` took the update's sleep from 1.36 to 0.40 ms a frame (emulator).
+  Build 226 before it: the stretched-triangle fix in the default (`LSWTCS_VSIMEM=0` = off),
   cheaper (no per-draw compare unless `LSWTCS_VSIMEM_COUNT=1`; repeated IM_LOADs matched by one memcmp); the timer tree thirteen
   levels deep (`kDepth` 14) with 42 more functions below 82811780 and 825C2D40; `tools/hwprof_under.py`. Emulator run 381: 0 crash lines; the deep timers time ~70,000 calls a tick and fill the node table, so 226 is not staged for the console as built.
   Before it, gameplay 19 analysed (section "Console gameplay 19"). Build 225: the side session merged, the fix as letter `0`;
@@ -36,8 +40,13 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   view 270-640 s. Base 19.00 frames/s; `V` (timers) -2.2 % shown; `0` (fix) -0.9 % shown (sched 1 +0.8 ms; GPU -1.6 ms but the
   frame waits on the CPU); 7/8 +1.0 % not shown. Fix: 0.26 % of draws changed, over-reads only in base windows; band at 7/8 gone.
   Main tree: frame 53.5 ms wall; 82811780 8.4 and 825C2D40 4.5 sat at the tree's last level (inclusive, recipe 33); hwprof below:
-  828110C0 75 % of 82811780 (a thin wrapper of 8280FDE8 > 8280EAA0), 825B8438 96 % of 825C2D40. Nothing is staged now;
-  `private/console/LEIA-ME.md` is still gameplay 19's. Gameplay 17 (docked, 221p) was never run: docked is still unmeasured.
+  828110C0 75 % of 82811780 (a thin wrapper of 8280FDE8 > 8280EAA0), 825B8438 96 % of 825C2D40. Gameplay 17 (docked, 221p) was
+  never run: docked is still unmeasured.
+- **Gameplay 20 staged (227p, handheld, 15 min, `private/console/LEIA-ME.md`):** `...1i375` (default, with the triangle fix),
+  `...1i375+` (fine sleep), `...1i375V` (timers with the skip list), every 15 s; captures of `...1i375` and `...1i375+`. Read:
+  `ab_windows.py --from <script end> --skip-gaps 1.0` (`+` against base), `tick_flat.py --tag <V's tag>` (the console's own time
+  per function), `tick_states.py` (the update's wall in `+`), `[FINESLEEP]`, the captures (no triangles), and any later level
+  Gabriel plays (the LEIA-ME asks for one: is the prologue the worst case?).
 
 ## Open threads (check these first)
 
@@ -93,17 +102,15 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 - addr2line is `/c/devkitPro/msys2/opt/devkitpro/devkitA64/bin/aarch64-none-elf-addr2line.exe`.
 - Edits with backslashes in C strings: the Edit tool, never a Bash heredoc.
 
-## Next (after build 226)
+## Next (after gameplay 20)
 
 1. **Gabriel's answers** (scale floor; closed or froze). With a scale chosen, put its letter in the default (each with its off
    switch) only if a console A/B shows it; gameplay 18 shows 7/8 +4.4 % and 3/4 +5.7 % (both 90 % intervals clear 0); gameplay
    19 showed 7/8 +1.0 % (not shown): the scale pays only once the CPU chains shrink.
-2. **C2 from the deep tree** (emulator run 381, then the console's in the next session with `V`): build 227's timers: a flat per-function table (own time and calls at
-   any depth), a shallower tree (`kDepth` ~10, fewer nodes), and the high-rate leaves off the list (8239F588 x3,795, 827EEE78
-   x1,528 a tick in run 381); aim at <= ~25,000 timed calls a tick (gameplay 19: ~0.21 us of main CPU each). Then read 82522978
-   (888 instructions; it looks like per-object draw submission, unverified) and its callers' counts: the cut is either fewer
-   calls (culling, batching) or a native version. Stage the console session once the timers are cheap again (`V` against base;
-   the fix is in the default, its captures confirm the picture).
+2. **Gameplay 20's answers:** `+` into the default if shown; the console's flat table. Own time is flat in the emulator (run
+   382: no function over ~4 % of the frame), so main's -14 ms has to come from many cuts: 82522978 / 8249F5E0 / 82809C78 (the
+   render-list path, ~840 object parts a frame) natively or with fewer calls, more waits like `+` (the D3D lock 824E5FB0, ~2.9 ms
+   a frame), fewer objects (a visual trade, Gabriel's call), or code generation for all guest code (C2).
 3. **CPU (C2) and the turn:** a native version of the heaviest walk (82811780 leads in the emulator) or skipping work,
    each as a letter; B1 (the turn's walk and record: `put_block` matches, the record's zero fill at `emplace_back`, 76 % of the
    turn threads' memset in gameplay 18) as letters; B3 (PGO retrain); the FNCOUNT and timed wrappers' cost when off.

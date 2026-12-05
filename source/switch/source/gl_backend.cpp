@@ -75,6 +75,7 @@ extern "C" void lsw_xma_async_set(int on);                      // lsw_xma.cc: X
 extern "C" void lsw_fncount_ab_set(int on);                     // lotr_fn_counts.inc (generated): l
 extern "C" void lsw_tickprof_ab_set(int on);                    // lotr_tick_prof.inc (build 224): V
 extern "C" void lsw_vsimem_ab_set(int on);                      // kernel_stubs.cpp (build 225): 0
+extern "C" void lsw_finesleep_ab_set(int on);                   // kernel_stubs.cpp (build 227): +
 #endif
 extern "C" void lsw_lz2k_off_turn_set(int on);                  // native_lz2k.cpp: X
 extern "C" void lsw_tile_relaxed_set(int on);                  // kernel_stubs.cpp: T
@@ -4400,6 +4401,7 @@ void ab_cycle_tick() {
     lsw_fncount_ab_set(has('l'));   // l: LOTR's per-call function counters on ([FNCOUNT]/[LASTFN]; off by default since build 186)
     lsw_tickprof_ab_set(has('V'));   // V (build 224): the main thread's frame timers on ([TICKPROF]; as LSWTCS_TICKPROF=1, for some states only)
     lsw_vsimem_ab_set(has('0'));     // 0 (build 225): draws run the VS microcode copied at its IM_LOAD, as the GPU does (the stretched triangles; LSWTCS_VSIMEM=1)
+    lsw_finesleep_ab_set(has('+'));  // + (build 227): the free main thread's 1 ms guest sleeps last 100 us (LSWTCS_FINESLEEP=1; all letters and digits are taken)
 #endif
     g_epi_ext = has('g');   // g: with e, also depth-writing shaders and an exponent bias of 1 (g_epi_ext)
     g_prepass_ab = has('p');   // p: depth pre-pass (prepass_ps); out after run 59 (-5.6 %), kept for the bench
