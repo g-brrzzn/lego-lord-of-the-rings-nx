@@ -130,7 +130,7 @@ Docked / CPU (main thread ~43 ms of CPU a frame; docked is likely bound by it):
 
 ## How to build and check
 
-- Emulator build: `/c/devkitPro/msys2/usr/bin/bash.exe -lc 'cd /c/path/to/lotr360-nx && sh tools/build_switch.sh lotr_nro'`
+- Emulator build: `/c/devkitPro/msys2/usr/bin/bash.exe -lc 'cd <repo root, as a /c/... path> && sh tools/build_switch.sh lotr_nro'`
   (plain `sh` fails on a CMakeCache path mismatch). Never renormalise line endings (25-minute GameCode rebuild).
 - PGO console build: in `build/switch-pgo3`, set `-DLSW_NACP_VERSION=0.0.1-rNNNp` with devkitPro's cmake, then
   `LSW_BUILD_DIR=build/switch-pgo3 sh tools/build_switch.sh lotr_nro` through the same bash.
