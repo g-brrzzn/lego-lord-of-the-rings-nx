@@ -80,6 +80,11 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
   run hung at boot and one run's collection can pick up the other's logs (docs/05). One emulator run at a time.
 - A1's first scaled capture read went through a GPU blit and dumped Ryubing's stale 320-column crop (run 353); its CPU version
   read late under Mesa glthread (run 354). On this emulator, read render targets only with glReadPixels, twice after a glFinish.
+- A1 mapped every guest edge through `sc_map` (nearest) except the viewport, scaled as floats and truncated: 320x180 passes drew
+  157 of 158 storage rows at 7/8, and a black band reached the bottom of the picture at 7/8 and 5/8 (gameplay 18). The emulator
+  check was at 3/4 only, where 180 maps exactly. One rounding function for every edge, and a picture check at each scale's edges.
+- Docs/08 estimated ~25 frames/s once the GPU was ~31 ms; gameplay 18 gave ~21, because the main thread's frame is 48-52 ms of wall
+  (its ~42 ms of CPU plus ~7 ms of waits). Budget a chain by its wall time a frame, not its CPU alone.
 
 ## Open problems
 0a. **Page hashing replaced by write marks (build 189, state `b`, emulator only so far):** guest stores clear a per-page byte

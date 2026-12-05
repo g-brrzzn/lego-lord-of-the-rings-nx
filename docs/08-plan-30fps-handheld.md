@@ -37,12 +37,22 @@ to every EDRAM render target, viewport, scissor, resolve rectangle and resolve t
 - Gabriel picks the lowest acceptable picture from console captures at each scale.
 - **Built (223, progress log "Build 223"):** states `8` (14/16), `6` (12/16), `9` (10/16), `LSWTCS_RESSCALE`; storage at the
   scale, guest units elsewhere, edges mapped at the GL calls. Gameplay 18 measures it (handheld).
+- **Measured (gameplay 18, handheld):** GPU draws..present 43.1 ms full, 36.2 at 7/8, 30.6 at 3/4, 26.0 at 5/8 (the estimates
+  held), but frames/s only +4-6 % (19.9 -> 20.8 / 21.0 / ~21-22): the GPU then idles 10-20 ms a frame and the frame waits on the
+  main thread (C). A black band at the bottom at 7/8 and 5/8 (viewport truncation) is fixed in build 224a. Gabriel picks the
+  scale from the captures; the scale pays only once main and the turn are near 28 ms.
 
 **A2. Adaptive resolution (after A1 works).** Feasible: the replay already times the GPU per frame (`LSWTCS_GLGPUSPAN`). A
 controller picks one of a few fixed levels (100/90/80/70 %): down a level when the GPU exceeds ~30 ms two frames running, up a
 level after ~1 s under ~24 ms; changes only between frames; render targets kept per level (run 355: the scene textures are 288 MB at full
 size, 162 at 3/4, 112 at 5/8, and a change copies all of them in 38-161 ms of emulator CPU; gameplay 16's console heap had 225-336
 MB free in the level, so keeping every level resident does not fit: change rarely, with hysteresis). Light scenes stay sharp, heavy ones drop. One or two builds once A1 is right.
+- **Gameplay 18 against reallocating:** a change on the console holds the game 200-340 ms (copies 160-276 ms of CPU), and after
+  one the heap's top block fell to 2 MB and a texture allocation failed (`GL_OUT_OF_MEMORY`). So A2 should not reallocate:
+  keep the storage at full size (the default's footprint), draw into its top-left `s` part (viewport and scissor as A1 maps
+  them), and let samplers see only that part, as the hand-over's views already do for rows (`lsw_gl_texture_sample_height`,
+  mesa_handover_edits.py; a width twin is needed). A change is then a few numbers between frames, no copy, no allocation.
+  Unverified: the Mesa edit for width, and content drawn once at another scale (it would need a redraw or a rescaled copy).
 
 **A3. Vertex fetch (~9.4 ms that resolution does not touch).** The translated vertex shader fetches each vertex with 8 scalar
 `texelFetch` from `xe_shared_memory_tbo` and swaps endian at run time. Fetch four words at a time and fix the endian swap per
@@ -84,6 +94,10 @@ leaf function is flat (top 2.3 %), so the cut has to come from a subsystem or fr
   (`LSWTCS_TICKPROF=1`, `[TICKPROF]`), rooted at the main thread's whole frame sub_8277D1D8 (the tick holds only ~30 % of the thread;
   the frame 98-102 %, run 357) and three levels down. Emulator run 357: 82769148 ~45 % and 82495BA8 ~40 % of main's CPU, the
   update (with the tick) small. Their insides are reached through function pointers, not yet timed. Gameplay 18 measures it.
+- **Console (gameplay 18, full scale):** the frame 51.8 ms of wall, CPU 43.2: 82769148 CPU 20.6 ms, 82496408 > 82495BA8 CPU 20.5,
+  the update 2.0 (8.2 wall with the tick's waits), the same at every scale. The next timers go on their indirect targets
+  (console hwprof): 82769148 -> 82812FF8, 825F6540, 8260F198, 826255C8, 82BE8018, ...; 82495BA8 -> 82762BD8 (83 %) > 82762898 >
+  8273B658. Timed wrappers nest at run time, so listing those functions shows them under their callers.
 
 **C2. Then either:**
 - a subsystem's hot helpers done natively (copies, math, a crowd or animation loop if the army is simulated there); or
@@ -98,6 +112,9 @@ no GPU in the way.
    and C1 (analysis only).
 2. **Gameplay 18 (handheld):** A1 at 85 / 75 % against 100 %, captures at each scale for Gabriel's choice; the first B1 cuts as letters.
 3. B1 batch, B3 PGO, then A2 (adaptive) on the chosen floor; C2 from C1's answer; B2 only if the turn is still over budget.
+
+Gameplay 18 changed the order: with A1 the GPU reaches ~26-31 ms, and the main thread (~42 ms of CPU, 48-52 ms of wall a frame)
+holds the frame at ~21 frames/s, below the ~25 estimated. C (main) and B (turn) come next; A2 after them, without reallocation.
 
 Expected path (estimates): A1 at 75-80 % gives GPU ~31-33 ms, and the CPU then limits at ~25 frames/s. With B1 + B3, the turn
 ~30 ms and main ~35 ms (~28 frames/s). Main -7 ms more (C) gives 30.

@@ -49,7 +49,7 @@ PLAY_ROUND = [   # ~14 s of moves, repeated to fill --secs
 ]
 
 
-def script_for(kind, secs, warm=30):
+def script_for(kind, secs, warm=60):
     if kind == "boot":
         return ["log start", "waitframe 200 240", "log boot: 200 frames drawn", "done"]
     if kind == "level":
@@ -57,7 +57,8 @@ def script_for(kind, secs, warm=30):
     if kind == "picture":
         # resolvecpu on: the emulator's GPU-side reads of render targets are stale and cropped (open problem 2); CPU copies from here
         # on make the post chain right. The first quick picture waited 5 s, only 5 frames at the CPU copies' ~1 frame/s, and the
-        # composite came out as noise: --warm seconds (default 30) before the capture.
+        # composite came out as noise: --warm seconds before the capture. 30 s still gave noise in 3 of 5 runs (365-369, 5 December
+        # 2026); 60 s gave a whole picture (run 370): default 60.
         return TO_LEVEL + ["resolvecpu on", f"wait {int(warm * 1000)}", "log capture", "capturefull", "wait 8000", "resolvecpu off", "done"]
     if kind == "play":
         rounds = max(1, round(secs / 14))
@@ -140,7 +141,7 @@ def main():
     ap.add_argument("--secs", type=float, default=None, help="play: seconds of moves (default 45); perf: seconds at the still view (default 120)")
     ap.add_argument("--states", default=None, help="perf: A/B states, comma separated (default: LOTR's default state alone)")
     ap.add_argument("--cycle", type=int, default=10, help="perf: seconds per state window (default 10)")
-    ap.add_argument("--warm", type=float, default=30, help="picture: seconds of CPU copies before the capture (default 30)")
+    ap.add_argument("--warm", type=float, default=60, help="picture: seconds of CPU copies before the capture (default 60)")
     ap.add_argument("--dumpps", default="auto", help="picture: pixel shaders whose output is dumped (LSWTCS_GLDUMPPS; default auto = the level's composite chain)")
     ap.add_argument("--env", action="append", default=[], help="extra KEY=VALUE for env.txt (after the kind's own)")
     ap.add_argument("--nro", default=str(ROOT / "build/switch/lotr.nro"))

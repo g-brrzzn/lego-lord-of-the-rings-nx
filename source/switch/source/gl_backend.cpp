@@ -2780,7 +2780,19 @@ void apply_state(const LswGpuDrawRec& r, const DrawTarget& dt) {
     if (vw <= 0 || vh <= 0) { vx = 0; vy = 0; vw = float(dt.rt_w); vh = float(dt.rt_h); }
     if (dt.sn != 16) {   // A1: the viewport in storage pixels (NDC is relative to it, so the picture keeps its framing)
         const float fs = float(dt.sn) * (1.0f / 16.0f);
-        vx *= fs; vy *= fs; vw *= fs; vh *= fs;
+        // Edges rounded as sc_map rounds them (nearest, halves up), as the scissor and the target's storage size are. Build 223
+        // scaled the origin and size and truncated them: a 320x180 pass at 7/8 drew 157 rows (157.5) into storage of 158, the
+        // undrawn row kept the clear colour, and the quarter-size depth-of-field and bloom inputs carried a black last row into
+        // the composite: ~8 black rows at the bottom of the picture at 7/8, ~11 at 5/8, none at 3/4 where 180 rows map exactly
+        // (gameplay 18). LSWTCS_RESVPTRUNC=1: the old truncation (diagnostic).
+        static const bool trunc = env_on("LSWTCS_RESVPTRUNC", false);
+        if (trunc) {
+            vx *= fs; vy *= fs; vw *= fs; vh *= fs;
+        } else {
+            const float x0 = std::floor(vx * fs + 0.5f), y0 = std::floor(vy * fs + 0.5f);
+            const float x1 = std::floor((vx + vw) * fs + 0.5f), y1 = std::floor((vy + vh) * fs + 0.5f);
+            vx = x0; vy = y0; vw = std::max(1.0f, x1 - x0); vh = std::max(1.0f, y1 - y0);
+        }
     }
     glViewport(GLint(vx), GLint(vy), GLsizei(vw), GLsizei(vh));
     glDepthRangef(r.viewport[4], r.viewport[5]);

@@ -10,7 +10,7 @@ they can answer (console speed, the real picture end to end, long sessions).
 |---|---|---|---|
 | `boot` | Does it start, through the intro load? | ~1-1.5 min (200 frames in 13 s of script) | result, crash lines |
 | `level` | Does it reach the Prologue level? How long? | about `picture` minus 15 s | time and frame of the level, crash lines |
-| `picture` | How does the level's picture look after a change? | 259 s (level at 202 s; 30 s of CPU copies) | the composite's output (`dumpps_*_1B9B267C.png`, whole picture), `post_*` scene and blur-map pictures, `[POSTALPHA]`, `[POSTCONST]` |
+| `picture` | How does the level's picture look after a change? | ~290 s (level at ~195 s; 60 s of CPU copies) | the composite's output (`dumpps_*_1B9B267C.png`, whole picture), `post_*` scene and blur-map pictures, `[POSTALPHA]`, `[POSTCONST]` |
 | `play` | Does play crash? Does the sound keep going? | 265 s with `--secs 30` | result, `[XAWAIT]`, `[GAMEOOM]`, `[XACREDIT]` |
 | `perf --states A,B` | Is state B faster than A (relative)? | 347 s with `--secs 60`, 417 s with `--secs 120` (2 states) | per state: swap-to-swap p50, guest CPU ms per replay, ns per guest call (the first window after the level, still the load, left out) |
 
@@ -35,7 +35,8 @@ What each does:
 - **`resolvecpu on|off`** (script step) and **`LSWTCS_GLRESOLVECPU=N`** (from replay N; 1 = all): resolves through the CPU.
   On Ryubing, GPU-side reads of render targets are stale and cropped (open problem 2), so post-processing is wrong there
   without it. In the level it runs about 1 frame/s, so `picture` turns it on only once in the level and waits `--warm` s
-  (default 30) before the capture: with 5 s (5 frames) the composite read copies not yet redone and came out as noise. The
+  (default 60) before the capture: with 5 s (5 frames) the composite read copies not yet redone and came out as noise, and
+  with 30 s still in 3 of 5 runs (365-369; mean neighbour difference ~10 against <1 for a whole picture). The
   final shot (`shot_*`) is still cropped; the composite's dump is whole.
 - **`waitdraws ... LOADS=K`** (script): the draw condition counts only from load episode K on.
 - **`abtoggle`** (script step): the L + R + left-stick toggle, for an A/B of one view (with `LSWTCS_ABTOGGLE`).

@@ -292,6 +292,22 @@ what it showed, and why it works.
 - **Rule:** report a sampled split only with its reach; under ~50 % reach, time the subtree instead, from a root whose share of
   the thread's wall time is ~100 %.
 
+## 30. A GPU cut that does not raise frames/s: read the idle gap and the main thread's frame; a scale: read the edges
+
+- **Run:** `tools/span_states.py <stdout.log> --from-line <script's end>` (per state: `[GLSPAN]` draws..present, idle gap,
+  swap-to-swap; `[THREADCPU]`), `tools/tick_states.py` (the main thread's frame per state, `[TICKPROF]`), then `ab_windows.py`.
+- **What it found (gameplay 18, A1):** draws..present 43.1 -> 36.2 / 30.6 / 26.0 ms (full, 7/8, 3/4, 5/8) while swap-to-swap
+  stayed 47-49 ms and the idle gap grew 2.3 -> 20.2 ms; frames/s +4-6 %. The main thread's frame (TICKPROF root) was 48-52 ms of
+  wall, 41-43 of CPU, at every scale: it held the frame. The plan had estimated ~25 frames/s at 3/4; the waits in main's frame
+  (~7 ms beyond its CPU) had not been counted.
+- **Edges of a scaled picture:** `tools/edge_rows.py <captures>`: the last rows' brightness and dark share. A black band at 7/8
+  and 5/8 but not at 3/4 meant a rounding that differs between scales: list each pass's size times the scale (180 x 7/8 = 157.5,
+  x 3/4 = 135, x 5/8 = 112.5) and find the call that rounds differently from the storage (the viewport truncated, the storage
+  and scissor rounded to nearest). The composite's dump (`LSWTCS_GLDUMPPS`) showing the band first puts it at or before it.
+- **Rule:** before counting on a GPU cut, check that the GPU is the chain with no idle gap; after it, report the idle gap with the
+  frames/s. For any scale, every guest edge goes through one rounding function, viewport included; check the captures' edges at
+  each scale, not only the middle.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -306,3 +322,6 @@ what it showed, and why it works.
 | `tools/bench_report.py` | GPU bench rounds (`LSWTCS_GPUBENCH`): each change's GPU ms against the same frame drawn plainly |
 | `tools/hwprof_inclusive.py` | One function's samples split by the callee each went through, with the share its chains never reach (recipe 29) |
 | `tools/tick_tree.py` | A guest function's direct callees N levels down, from the generated code (the list C1 times) |
+| `tools/span_states.py` | Per state: `[GLSPAN]` GPU ms (draws..present, idle gap, swap-to-swap) and `[THREADCPU]` per thread (recipe 30) |
+| `tools/tick_states.py` | Per state: `[TICKPROF]` root frame wall/CPU and its first-level parts (recipe 30) |
+| `tools/edge_rows.py` | The last rows (or columns) of pictures: brightness and dark share, for edge bands (recipe 30) |

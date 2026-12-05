@@ -1,14 +1,18 @@
-# Handoff: where the work stands and where it goes next (5 December 2026, build 223)
+# Handoff: where the work stands and where it goes next (5 December 2026, build 224a, after gameplay 18)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
-- **Last commit:** build 223 (progress log's last section): A1, the internal resolution scale (states `8` 7/8, `6` 3/4, `9` 5/8,
-  `LSWTCS_RESSCALE`; emulator: the 75 % picture whole, ~30 scale changes in play without a crash or GL error), and C1, the
-  main thread's frame timers (`LSWTCS_TICKPROF=1`, root sub_8277D1D8, ~100 % of main's wall time; emulator: 82769148 ~45 % and
-  82495BA8 ~40 % of main's CPU). Default states `MPSHBIkwregdqnbmyz1i375` (5 in, first built here).
+- **Last commit:** gameplay 18 analysed + build 224a (progress log's last section): A1's viewport edges now round as `sc_map`
+  does (the black band at the bottom at 7/8 and 5/8; `LSWTCS_RESVPTRUNC=1` = old), emulator run 370 whole with flat bottom rows;
+  `profiles/lotr-quick.env` sets TEXTKEEP. Build 223 before it: A1 (states `8` 7/8, `6` 3/4, `9` 5/8, `LSWTCS_RESSCALE`) and C1
+  (`LSWTCS_TICKPROF=1`, root sub_8277D1D8). Default states `MPSHBIkwregdqnbmyz1i375`. No PGO build of 224a yet.
+- **Gameplay 18 (223p, handheld) answered A1 and C1:** GPU draws..present 43.1 ms full, 36.2 at 7/8, 30.6 at 3/4, 26.0 at 5/8;
+  frames/s 19.9 -> 20.8 / 21.0 / ~21-22 (+4-6 %, shown for 7/8 and 3/4): the GPU idles 10-20 ms and **the main thread holds the
+  frame** (48-52 ms wall, ~42 CPU; 82769148 CPU ~20.6 ms and 82495BA8 ~20.5, ~95 % of it, at every scale). The turn (sched 7 ~25
+  + sched 1 ~13 ms, one at a time) is right behind. One `GL_OUT_OF_MEMORY` after a scale change (heap top block 2 MB).
 - **Console speed (handheld, level, still view, frames/s):** gameplay 13 (216p): bmyz 14.2, bmyz1 18.6; **gameplay 14 (217p):
   bmyz1 18.0, bmyz147 18.8** (147 against 14: +5.1 %, 90 %: +0.7 to +9.4). **Docked: never measured** (gameplay 14's docked
   part was not run).
@@ -23,17 +27,22 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 - **Gameplay 16 analysed:** 5 +2.7 % from 300 s (shown; +0.9 % from the script's end, not load-matched), GPU idle gap 3.2 -> 0.5
   ms; handheld GPU now busy ~44 of ~46.5 ms. 5 is in the default (first built in 223). One clean session with TEXTKEEP. Captures still show the old stretched
   triangles; Gabriel also saw shadows change size (not looked at).
-- **Staged for Gabriel: gameplay 18** (`private/console/LEIA-ME.md`, build **223p**, handheld, 4-core forwarder, 12 min, pad left
-  alone): states `...1i375` (full), `...1i3758`, `...1i3756`, `...1i3759` every 15 s, one capture of each, [GLSPAN], [TICKPROF],
-  TEXTKEEP on. Gameplay 17 (docked, 221p) was not run (he could not dock on 5 December): docked is still unmeasured.
+- **Nothing staged.** Gameplay 18 is analysed; gameplay 17 (docked, 221p) was never run: docked is still unmeasured. The
+  `private/console/LEIA-ME.md` there is still gameplay 18's.
 
 ## Open threads (check these first)
 
-- **Gameplay 18 (A1 + C1) is staged:** analyse it with the steps below ("When gameplay 18's logs arrive"). Risks to look for: a
-  `GL_OUT_OF_MEMORY` or a hang at a scale change (the change holds up to ~64 MB beyond the larger footprint; the console heap had
-  225-336 MB free in gameplay 16's level), a wrong picture in a scaled state (the captures), the hitch at each change.
-- **C1's next list:** the CPU under 82769148 and 82495BA8 is reached through function pointers that `tools/tick_tree.py` does not
-  follow; find their indirect targets (a call census inside them, or console hwprof chains) and time those next.
+- **Waiting on Gabriel (asked 5 December):** the lowest acceptable scale from the captures (`private/console/gameplay18-capturas/`:
+  full from gameplay 16, 7/8, 3/4, 5/8; the band in two of them is fixed in 224a), and whether gameplay 18 was closed at ~8.3 min
+  (log ends at 500.5 s, right after the 31st scale change, no crash.log) or froze.
+- **C1's next list (from gameplay 18's hwprof, `tools/hwprof_inclusive.py <hwprof> <elf> guest_00000000 sub_82769148 --sched 0`):**
+  82769148 -> 82812FF8 (25 %), 825F6540 (20 %), 8260F198 (10 %), 826255C8 (7.5 %), 82BE8018 (6.5 %), 82B5B4C8, 8274E100; 82495BA8 ->
+  82762BD8 (83 %) > 82762898 > 8273B658 > 8249A8E8, 824A4AA0. Add them (and two levels under each, `tick_tree.py`) to
+  `tools/tick_prof_fns.txt`, regenerate the wrappers: timed wrappers nest at run time, so they show under their indirect callers.
+- **A2 (adaptive) without reallocation:** a change costs 200-340 ms on the console and fragments the heap (docs/08 A2's design:
+  full-size storage, draw into the scaled part, samplers see only that part; needs a sample-width twin of the Mesa edit).
+- **TICKPROF's cost:** main 43.4 ms a replay in gameplay 18 against 40.4 in gameplay 16 (~+5 % per guest call, cross-session,
+  not shown): keep it off in sessions that measure frames/s.
 - **Side session `locate-the-stretched-blu`** (branch `claude/kind-elbakyan-871bfa`) stopped at its 5-hour usage limit on 5
   December; its emulator runs collided with this session's (docs/05). Not merged; ask Gabriel before merging anything.
 
@@ -41,8 +50,8 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   Mesa's old shader code segment re-acquired from the 3D bufctx TEXT entry after a resize; `LSWTCS_TEXTKEEP=1` removed it in 3 of 3
   forced emulator runs. Emulator run 349 (build 220) hit the same signature in the menus.
 
-- **Waiting on Gabriel:** gameplay 18 (handheld, 223p); a docked session some day (never measured). Idea 2b (higher GPU clock) is
-  dropped: no clock above 460.8 MHz in handheld. Check every log for `[BOSTALE] armed: mode 4` and any crash (TEXTKEEP).
+- **Also waiting on Gabriel:** a docked session some day (never measured). Idea 2b (higher GPU clock) is dropped: no clock above
+  460.8 MHz in handheld. Check every log for `[BOSTALE] armed: mode 4` and any crash (TEXTKEEP; gameplays 16 and 18 clean).
 - **The driver crash (open problem 3)** came back in gameplay 14 session 1 (131 s, level load): `nouveau_bo_del` with a NULL
   device <- `pushbuf_flush` <- `arena_fence`. 2 of ~15 console sessions. **Located 4 December (runs 342-348, progress log
   "Open problem 3 located"):** Mesa's old shader code segment, freed by a submit inside a draw's validation after a code-segment
@@ -71,24 +80,17 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 - addr2line is `/c/devkitPro/msys2/opt/devkitpro/devkitA64/bin/aarch64-none-elf-addr2line.exe`.
 - Edits with backslashes in C strings: the Edit tool, never a Bash heredoc.
 
-## When gameplay 18's logs arrive (build 223p, handheld)
+## Next (after gameplay 18)
 
-Archive first (`private/runs/console-gameplay18-build223p`, ELF hardlink from `private/console/keep/lotr-build223p-r223p.elf`,
-`compact /c /s:<dir> /exe:lzx /q`). Then, in order:
-1. The parts: `# mode` lines (handheld only expected), `[SCRIPT] done in N s`, the `[SHOTSTATE]` captures (four: 1i375, 1i3758,
-   1i3756, 1i3759), `[RESSCALE]` lines (one per state change; CPU ms, MB in targets), any GL error or `GL_OUT_OF_MEMORY`.
-2. `python tools/ab_windows.py <run> --mode handheld --skip-gaps 1.0 --base MPSHBIkwregdqnbmyz1i375` from the script's end and
-   from 300 s (recipe 28): frames/s per scale. Each window starts with a scale change (a hitch of tens of ms): every state has one.
-3. `[GLSPAN]` per state (draws..present, idle gap): the GPU ms a frame per scale, against the plan's estimates (docs/08 A1: 7/8
-   ~38, 3/4 ~31, 5/8 ~27 ms, unverified). `[THREADCPU]` per state: main and the turn should not change with the scale.
-4. The four captures side by side for Gabriel (send them): he picks the lowest acceptable scale; that is A2's floor.
-5. `[TICKPROF]` windows (C1): root sub_8277D1D8 (the main thread's whole frame; "% of the window in the root" should read ~100),
-   its wall and CPU ms a frame, then the tree: rank the first-level parts by CPU ms. Emulator run 357: 82769148 (~45 % of main's
-   CPU) and 82496408 > 82495BA8 (~40 %), the update 824662C8 small (its wall is mostly the tick's D3D lock wait 824E5FB0, recipe 27,
-   and 824EB288's sleep-poll for the render thread). Compare the root's CPU with `[THREADCPU]` main (~38 ms a frame in gameplay 16).
-   The work under 82769148 and 82495BA8 is reached through function pointers, untimed now: the next timer list comes from their
-   indirect targets (a call census inside them, or hwprof `--chains` from the console) before any cut.
-6. Then decide: the scale for the default (Gabriel's call on the picture), A2's levels, and which main-thread part B/C cuts first.
+1. **Gabriel's answers** (scale floor; closed or froze). With a scale chosen, put its letter in the default (each with its off
+   switch) only if a console A/B shows it; gameplay 18 shows 7/8 +4.4 % and 3/4 +5.7 % (both 90 % intervals clear 0).
+2. **CPU first** (docs/08's order changed): C1's next timers (Open threads), then cuts in 82769148 / 82495BA8's hot callees;
+   B1 (the walk and record on the turn) as letters; B3 (PGO retrain); the FNCOUNT wrappers' cost (`lotr_fn_counts.inc`, always on).
+3. **The next console session** can carry: 224a's band fix (check `tools/edge_rows.py` on the 7/8 and 5/8 captures), the new
+   timers, TICKPROF and the scale letters in the cycle. A PGO build (`build/switch-pgo3`) first; handheld or docked both work for
+   main-thread CPU (docked has no GPU in the way).
+4. Analysis of a session like gameplay 18: `tools/span_states.py`, `tools/tick_states.py`, `ab_windows.py` from the script's end
+   and 300 s, `tools/edge_rows.py` on the captures (recipe 30).
 
 ## Ranked next ideas
 

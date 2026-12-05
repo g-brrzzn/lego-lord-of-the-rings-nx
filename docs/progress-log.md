@@ -2357,3 +2357,74 @@ Build 223 is also the first built with `5` in the default (build 222 was source 
   `keep/LEIA-ME-gameplay17.md`): handheld, 4-core forwarder, 12 min; states 1i375 / 1i3758 / 1i3756 / 1i3759 every 15 s, one
   capture of each, `[GLSPAN]` on, `LSWTCS_TICKPROF=1`, TEXTKEEP on. Gameplay 17 (docked, 221p) was not run; docked stays unmeasured.
 - Recipe 29; docs/04 (three mistakes), docs/05 (one emulator at a time), docs/08 (A1, A2's memory, C1).
+
+## Console gameplay 18 analysed (build 223p, handheld): A1's GPU gain is real, the frame then waits on the main thread; the black band at 7/8 and 5/8 (build 224a) (5 December 2026, runs 365-370)
+
+Gabriel: "trouxe os logs do gameplay 18, pode analisar". Archive `private/runs/console-gameplay18-build223p` (ELF hardlink, LZX).
+
+- **The session:** handheld only (one `# mode` line), 4-core forwarder. The script ended at 194.3 s on "a button was pressed on
+  the pad" (the level already loaded), so the still view ran from there. The log stops at 500.5 s (~8.3 min of the asked 12),
+  right after the 31st scale change (full to 3/4 at replay 11201, a 297 ms hitch) with `[LOTR*]` lines still coming and no
+  `crash.log` brought: whether Gabriel closed it there or it froze is asked (unverified). States 1i375 / 1i3758 / 1i3756 / 1i3759
+  every 15 s; tags 1 / 2 / 3 / 4.
+- **Scale changes:** 31, in the level 160-276 ms of CPU each (median 224; emulator 38-365), hitches of 202-~340 ms (median 309);
+  scene textures 295 MB at full size, 169 at 3/4, 119 at 5/8 (the same footprints as the emulator's runs).
+- **Frames/s per scale (`ab_windows.py`, frames with 1900+ draws):**
+
+  | From | full (1i375) | 7/8 (1i3758) | 3/4 (1i3756) | 5/8 (1i3759) |
+  |---|---|---|---|---|
+  | script's end (195 s), n windows | 19.88 (5) | 20.76 (4): +4.4 %, 90 % +0.8 to +7.9 | 21.02 (4): +5.7 %, +1.7 to +9.7 | 20.64 (3): +3.8 %, -10.9 to +18.5 |
+  | 300 s (recipe 28) | 19.69 (4) | 20.53 (3): +4.3 %, +0.9 to +7.6 | 20.79 (4): +5.6 %, +1.5 to +9.7 | 21.86 (2): +11.0 %, +7.5 to +14.5 |
+
+  7/8 and 3/4 shown from both starts (+4-6 %); 5/8 not shown from the script's end (one slow window right after the script).
+- **GPU per scale (`[GLSPAN]` p50, medians from the script's end):** draws..present 43.1 ms (full), 36.2 (7/8), 30.6 (3/4), 26.0
+  (5/8), on the plan's estimates (38 / 31 / 27, docs/08). The idle gap grows 2.3 -> 9.8 / 14.5 / 20.2 ms while swap-to-swap stays
+  47.0-49.3 ms: **once the scene is smaller the GPU waits and the frame is held by the CPU.**
+- **CPU per scale (`[THREADCPU]` medians, ms a replay):** main 43.4 / 41.7 / 41.2 / 40.8, the turn's sched 7 26.0 / 25.2 / 24.6 /
+  24.4, sched 1 13.3 / 13.2 / 12.6 / 12.3, render 26.9 / 26.5 / 25.6 / 26.8, mesa_worker 15.3 / 14.8 / 14.5 / 14.3 (full / 7/8 / 3/4
+  / 5/8). Gameplay 16's main was 40.4 at full (1i375) with ~275 k guest calls a replay, gameplay 18's 43.4 with ~280 k: ~+5 % ns
+  per guest call, maybe the timers' cost (cross-session, inside the ±10 % noise: not shown).
+- **Main thread's frame (`[TICKPROF]`, windows of 4.5+ s from the script's end, medians):** the root covers 100 % of the wall
+  time. Full: 51.8 ms a frame (CPU 43.2); 7/8 49.2 (41.7); 3/4 48.2 (41.0); 5/8 52.4 (40.9). First level, full scale: **82769148
+  22.2 ms (CPU 20.6), 82496408 > 82495BA8 21.0 (CPU 20.5)**, the update 824662C8 8.2 (CPU 2.0; the rest is the tick's D3D lock
+  wait 824E5FB0 ~1.9-2.6 and 824EB288's sleep-poll ~1.4), 82555DD0 ~1.7, 82462CC8 ~1.0; the same split at every scale. So main's
+  CPU is ~48 % 82769148 and ~47 % 82495BA8, and its wall a frame (48-52 ms) is the frame's limit now.
+- **What 82769148 and 82495BA8 call (console hwprof, the whole session, frames below them in main's 8-frame chains):** 82769148
+  -> 82812FF8 (25 % of its samples; > 82812F58 > 82812ED0 > 828123A0), 825F6540 (20 %), 8260F198 (10 %), 826255C8 (7.5 %),
+  82BE8018 (6.5 %), 82B5B4C8, 8274E100, ...; 82495BA8 -> 82762BD8 (83 %; > 82762898 > 8273B658 > 8249A8E8, 824A4AA0). The chains
+  are 8 frames deep, so these two show only 14.8 % and 5.7 % of main's samples (the timers say ~95 %): the next timer roots, not
+  shares.
+- **Memory:** `[HEAP]` free 278-421 MB in the level, but at replays 5700-5850 (3/4, right after a change from full) the top
+  block was 2 MB (free 244-280 MB, all inside the heap), and **one `GL_OUT_OF_MEMORY` (0x505)** was read after the change at
+  replay 5658, then 0x506 (invalid framebuffer operation) in the 3/4 and 5/8 captures' `[GLSHOT]` lines: a scene texture's
+  storage failed to allocate in a fragmented heap (which one is not logged). The pictures still looked whole. Scale changes
+  fragment the heap; an adaptive scale (A2) must not reallocate (docs/08).
+- **The captures (sent to Gabriel with a full-scale one from gameplay 16; the full-scale captures of this session, 5624/5625,
+  fell on a frame with the old stretched triangles):** 7/8, 3/4 and 5/8 whole, HUD in place, softer as the scale drops. **At 7/8
+  and 5/8 a black band at the bottom: guest rows ~711-719 at 7/8, ~708-719 at 5/8 (about 7 storage rows each), none at 3/4 or
+  full**, already in the composite 1B9B267C's output.
+  - Cause: A1 scaled the guest viewport's origin and size as floats and truncated them, while the scissor and every texture's
+    storage use `sc_map` (nearest). The quarter-size passes (320x180 viewport, resolves of 320x184) drew 157 rows at 7/8 (157.5)
+    and 112 at 5/8 (112.5) into storage of 158 and 113 (sized views of `sc_map(180)` rows): the undrawn last row kept the clear
+    colour, and the depth-of-field input (0E99D000 > 0EDD5000) and the bloom (0E691000) carried it into the composite. At 3/4,
+    180 x 3/4 = 135 exactly; the 90/45/22-row bloom levels do lose a row there too, unseen in additive bloom.
+  - **Build 224a:** the viewport's edges rounded as `sc_map` rounds them (`gl_backend.cpp` apply_state); `LSWTCS_RESVPTRUNC=1`
+    is the old truncation (diagnostic).
+  - Emulator, `picture` at `LSWTCS_RESSCALE=0.875` (build 224a, `keep/lotr-build224a-emu.elf`; the composite's dump read by
+    `tools/edge_rows.py`):
+    - Run 365 (`LSWTCS_RESVPTRUNC=1`, the old truncation): level at 192 s, done, 0 crash lines; the composite whole, its last ~15
+      rows darken to 0 (mean 23 -> 0): the band, in the emulator's CPU-resolve path too.
+    - Run 366 (the fix, the quick profile without TEXTKEEP): exited at 131 s in the menus with open problem 3's signature
+      (`nvAddressSpaceUnmap` <- `nouveau_bo_del` <- `pushbuf_flush` <- `arena_fence`, addr2line): not this change.
+      `profiles/lotr-quick.env` now sets `LSWTCS_TEXTKEEP=1`, as the console's profile does since gameplay 16.
+    - Runs 367 (the fix, TEXTKEEP on), 368 (the fix, TEXTKEEP off) and 369 (the old truncation again): the composite's dump was
+      noise (vertical stripes; mean neighbour difference 10 against 0.6-0.9 for whole pictures) in all three, the old mode
+      included: the CPU copies were not redone yet after 30 s (~36 frames) of `resolvecpu` (docs/05), not the change.
+    - Run 370 (the fix, `--warm 60`): level at 192 s, done, 0 crash lines; **the composite whole, its last 30 rows flat (41-44, no
+      dark row)**. The picture is also brighter overall than run 365's (mean 36 against 22): the longer warm-up (the exposure
+      adapting) or the chain's black rows feeding the average; not separated. The console has to confirm (next session).
+- **Also:** `tools/span_states.py`, `tools/tick_states.py`, `tools/edge_rows.py` (recipe 30); `quick_test.py picture` waits 60 s
+  of CPU copies by default (was 30; docs/05); docs/04 (two mistakes), docs/08 (A1 measured, A2 without reallocation, C1's
+  console split and next timers, the order). Side session `locate-the-stretched-blu` used runs 360-364; this session 365-370.
+- **Asked Gabriel:** the lowest acceptable scale (captures in `private/console/gameplay18-capturas/`), and whether gameplay 18
+  was closed at ~8.3 min or froze.
