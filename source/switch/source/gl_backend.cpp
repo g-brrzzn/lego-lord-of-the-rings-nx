@@ -4061,7 +4061,11 @@ void ab_cycle_tick() {
     // 3: the restored depth in rows 512-720 equals the G-buffer's (0.94664 / 0.95259 at (640,600) / (200,600); 0.99742 / 0.99690
     // without 3), the bottom rows sharp, nothing missing; speed +0.3 % (neutral). 7 and 3 are in the default since build 220;
     // LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i turns them off.
-    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1i37");
+    // Console gameplay 16 (221p, handheld, still view): 5 (the arena copy on a helper thread while the frame is planned) +2.7 %
+    // frames/s against 1i37 from 300 s (90 %: +1.1 to +4.3; +0.9 %, -2.9 to +4.6, from the script's end, where the first windows
+    // were not load-matched); the GPU's idle gap between frames 3.2 -> 0.5 ms (p50), the render thread's upload 3.85 -> 0.19 ms;
+    // 1i375's capture right. In the default since build 222; LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i37 turns it off.
+    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1i375");
 #else
     static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MA,M,A");
 #endif

@@ -19,7 +19,12 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   frame in VdSwap's one-frame-in-flight hold: in handheld that wait is the GPU bound, not CPU to cut (recipe 27).
 - **Gabriel launches from a sphaira forwarder with "CPU Cores: 4"** (process mask 0xF). Builds must keep working with mask 0x7
   (hbmenu); `4` falls back to 1 there.
-- **Staged for Gabriel:** gameplay 16 with **221p** (LSWTCS_TEXTKEEP=1 on) (`private/console/LEIA-ME.md`): handheld, 12 min, pad left alone; states
+- **Gameplay 16 analysed (progress log's last section):** 5 +2.7 % from 300 s (shown; +0.9 % from the script's end, not
+  load-matched), GPU idle gap 3.2 -> 0.5 ms; handheld GPU now busy ~44 of ~46.5 ms. 5 is in the default in the source (build 222,
+  not built yet: build it with the next real change). One clean session with TEXTKEEP. Captures still show the old stretched
+  triangles; Gabriel also saw shadows change size (not looked at).
+- **Staged for Gabriel:** gameplay 17 = the same card files as gameplay 16 (**221p**, LSWTCS_TEXTKEEP=1 on), **docked** this time;
+  read-me only changed. Old note on gameplay 16 follows: (`private/console/LEIA-ME.md`): handheld, 12 min, pad left alone; states
   `...1i37`, `...1i375`, `...1i3754` every 15 s; one capture of 1i375; [GLSPAN] on; no bench; optional docked session.
 
 ## Open threads (check these first)
@@ -32,7 +37,7 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   Mesa's old shader code segment re-acquired from the 3D bufctx TEXT entry after a resize; `LSWTCS_TEXTKEEP=1` removed it in 3 of 3
   forced emulator runs. Emulator run 349 (build 220) hit the same signature in the menus.
 
-- **Waiting on Gabriel:** gameplay 16 (221p). The crash-fix branch is merged (build 221); check its logs for `[BOSTALE] armed: mode 4` and any crash.
+- **Waiting on Gabriel:** gameplay 17 (docked, 221p files); whether to try the docked GPU clock in handheld (idea 2b). The crash-fix branch is merged (build 221); check its logs for `[BOSTALE] armed: mode 4` and any crash.
 - **The driver crash (open problem 3)** came back in gameplay 14 session 1 (131 s, level load): `nouveau_bo_del` with a NULL
   device <- `pushbuf_flush` <- `arena_fence`. 2 of ~15 console sessions. **Located 4 December (runs 342-348, progress log
   "Open problem 3 located"):** Mesa's old shader code segment, freed by a submit inside a draw's validation after a code-segment
@@ -88,6 +93,9 @@ Handheld (GPU 44-47 ms a level frame; the main thread's span ~42-47 ms right beh
 2. **Two frames in flight (`LSWTCS_GLPIPE=1`), never tried in LOTR:** the render thread would plan frame N+1 while the GPU draws
    frame N (TCS hardware: median 39.7 -> 35.8 ms, p90 unchanged, one frame of input latency noticed). A latency trade: ask Gabriel
    once gameplay 16's `[GLSPAN]` shows how long the GPU idles; check it in the emulator with state 5 off first (both touch the upload).
+2b. **GPU clock in handheld (ask Gabriel first):** the handheld GPU is the ceiling (~44 ms of work, idle ~0.5 ms with 5).
+   Configuration 0x9222000B (CPU 1020, GPU 768, memory 1600 MHz) instead of 0x92220007 (GPU 460.8) as a new A/B state, the
+   clock read back by `[CLOCK]`: more battery and heat, his device, his call. Whether apm accepts it in handheld is unverified.
 3. **PS 4AC0A42C, 4.2-4.6 ms for one additive draw** (128 triangles over the screen): a lower-resolution pass would be a visual
    change (ask Gabriel).
 4. Internal resolution in handheld (a scaled 1280x720 target) is the blunt fallback: a quality trade, Gabriel's call.

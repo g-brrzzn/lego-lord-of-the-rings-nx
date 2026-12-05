@@ -2251,3 +2251,30 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
   `stage-pgo221.json`: lotr.nro a52a4b95... (58,026,181 B), env.txt eca2cc14... (12,395 B). The 220p read-me is kept as
   `keep/LEIA-ME-gameplay16-220p.md`.
 
+## Console gameplay 16 (221p, handheld, still view) analysed; 5 in the default (source, build 222 not built); gameplay 17 = docked with the same files (4 December 2026)
+
+- **Session:** one, handheld, 656 s, no crash, `[BOSTALE] armed: mode 4` (TEXTKEEP on): one clean session for open problem 3's
+  fix (2 crashes in ~15 sessions before; one session shows nothing alone). The script stopped at 214.7 s (line 31 of 32: "a button
+  was pressed"); the still view follows. Archived as `private/runs/console-gameplay16-build221p`.
+- **A/B (`ab_windows.py --mode handheld --skip-gaps 1.0 --base ...1i37`):** from the script's end (216 s): 1i37 19.72 (n 8),
+  **1i375 +0.9 % (90 %: -2.9 to +4.6)**, 1i3754 +1.5 % (-0.6 to +3.6), not shown. The early windows were not load-matched: the
+  capture's freeze and the gaps after it dropped two of 1i37's first windows and none of 5's, while 5's first windows ran 17.7 and
+  18.9 frames/s. **From 300 s (every state's windows clean): 1i375 +2.7 % (+1.1 to +4.3), 1i3754 +2.2 % (+0.4 to +4.1), shown.**
+- **Mechanism (`[GLSPAN]`, `[GLPROF]`, medians per 60 frames from the script's end, the first two stamps after a switch skipped):**
+  GPU swap-to-swap 48.5 ms (1i37) / 46.6 (1i375) / 46.4 (1i3754); draws..present 43.7 / 44.0 / 44.0; **idle gap 3.2 / 0.5 / 0.0
+  ms** (p90 13.6 / 11.4 / 11.2); render thread's upload 3.85 / 0.19 / 0.14 ms, plan 6.5-6.8 in all; `[ARENACOPY]` wait 0.08-0.12 ms;
+  `[GLGPU]` p50 42.7 ms in all three; gpu_load 74.8 / 86.7 / 77.0 %. So 5 removes most of the GPU's wait between frames, and the
+  handheld GPU is now busy ~44 ms of a ~46.5 ms frame: further handheld gains need less GPU work (or a higher GPU clock).
+- **`[THREADCPU]` (ms a replay, 1i375 / 1i37):** render 25.9 / 29.4 (the copy moved to the helper), main 38.1 / 38.5, sched 7 25.6
+  / 25.3, sched 1 13.1 / 13.4, XAudio guest thread 11.9 / 12.3, mesa_worker 15.3 / 15.0. Sched 7 and sched 1 match the estimate
+  from gameplay 15's hwprof (~25 and ~14 ms with the ~4x turn-sample density): the turn is ~39 ms busy of a ~49 ms frame.
+- **Picture:** 1i375's capture (replay 5776) right: whole scene, HUD, bottom rows sharp. Capture 9535 (taken as 1i37 handed over
+  to 1i3754) shows the old stretched triangles (large dark wedges from the upper middle; open visual problem, VS 949E25BE, progress
+  log "Visual 1"); `[VFBOUNDS]` still finds draws past their fetch size in 7 of 43 sampled frames. Gabriel saw "blur triangles" in
+  many frames and shadows changing size during the session (comment, no frames kept); not caused by this build as far as the
+  captures show (the triangles predate 5 and TEXTKEEP); the shadow size is not looked at yet.
+- **Build 222 (source only):** 5 in the default (`MPSHBIkwregdqnbmyz1i375`, measurement in the comment; `LSWTCS_ABSTATES=
+  MPSHBIkwregdqnbmyz1i37` turns it off). Not built: gameplay 17 lists its states explicitly, so 221p tests the same thing.
+- **Gameplay 17 (staged as a read-me only):** the same card files (221p, env.txt eca2cc14...), docked this time (never measured):
+  1i375 against 1i37 and 1i3754 there; an optional handheld session for 5's second measure and the crash fix.
+- Recipe 28.

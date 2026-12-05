@@ -271,6 +271,15 @@ what it showed, and why it works.
 - **What it found (gameplay 15):** main waited 17.5 % of wall time (~8.7 ms a frame) on CS 83010AB4; its holder waited 14.9 %
   (~7.4 ms) inside VdSwap's hold with the section held: in handheld the main thread's lock wait was the GPU bound, not CPU to cut.
 
+## 28. An A/B that starts at the script's end is load-matched only if every state lost the same windows
+
+- **What happened (gameplay 16):** the capture's freeze and the gaps after it dropped two of the base's first windows and none
+  of the new state's, whose first windows ran in that slower stretch (17.7 and 18.9 frames/s): +0.9 % (not shown) from the
+  script's end, +2.7 % (90 %: +1.1 to +4.3) from 300 s, where every state had only clean windows.
+- **Rule:** read `ab_windows.py`'s "dropped ... windows" line and the windows in order; if the drops fall on one state early on,
+  start after the last early drop and say so, next to the result from the script's end. Back the call with a mechanism metric
+  (`[GLSPAN]` idle gap, `[GLPROF]` stages) that does not depend on the window choice.
+
 ## Tools added for these
 
 | Tool | What it does |
