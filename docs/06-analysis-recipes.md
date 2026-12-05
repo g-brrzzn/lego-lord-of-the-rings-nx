@@ -342,6 +342,19 @@ what it showed, and why it works.
   `[VSIMEM]` counted 29,037 such draws in run 375, all 116 over-read details among them, and giving draws the IM_LOAD's copy
   (`LSWTCS_VSIMEM=1`) took the over-reads from 200 of 6,032 frames to 0 of 6,000.
 
+## 33. A timer tree's deepest node: its "self" is inclusive; check the depth before naming the hot spot
+
+- A calling-context tree with a depth cap (`lotr_tick_prof.inc`, `kDepth`) times no children of a node at the last level, so
+  that node's "self" (wall time outside timed callees) is its whole inclusive time. Count the levels of the path before calling
+  it own time: `d7` with `kDepth` 8 is the last level.
+- Then split it with sampled chains below it (`tools/hwprof_under.py --under FN`), counting the function's own samples (leaf in
+  it) apart from its callees': own samples always reach it, so a small own share is real even when the chains reach it rarely.
+- **What it found (gameplay 19):** 82811780 (8.4 ms a tick, one call) and 825C2D40 (4.5) were at depth 7. Build 224 had read
+  emulator run 379 as "the list walk itself is the cost, its timed callees stay small"; hwprof below it put the walk's own code at
+  ~1 % and 828110C0 (processing the entries that pass) at 75 %. Build 226 raised `kDepth` to 14, and run 381 hit the limit again
+  (822D0AE8 and 82522978 at depth 13) while timing ~70,000 calls a tick: deeper paths cost calls and nodes without end. For own
+  time at any depth, keep a flat per-function table beside the tree (the tree for paths, the table for where time sits).
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -362,3 +375,4 @@ what it showed, and why it works.
 | `tools/tick_paths.py` | `[TICKPROF]` calling-context tree (build 224) folded to a median tree per state, and the paths with the most self time |
 | `tools/vfbounds_strides.py` | `[VFBOUNDS]` over-reads by VS address: the stride each buffer fits exactly, and VS addresses with several microcodes (recipe 32) |
 | `tools/vfbounds_states.py` | `[VFBOUNDS]` over-read frames and `[VSIMEM]` (draws given the IM_LOAD's copy) per A/B state (build 225, letter 0) |
+| `tools/hwprof_under.py` | Inclusive hwprof samples per guest function of one thread, `--under FN`: only the functions below FN, any depth; `--list` for the timer list (recipe 33) |

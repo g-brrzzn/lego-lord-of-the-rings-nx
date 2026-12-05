@@ -16,6 +16,8 @@
 //   read inline;
 // - the function list adds every guest function holding >= 0.2 % of the main thread's console samples (gameplay 18 hwprof, as far as
 //   its chains reach) and the indirect targets of 82769148 and 82495BA8: ~560 ids.
+// Build 226 (gameplay 19): thirteen timed levels (kDepth 14, was 8). A node at the last level times no children, so its "self"
+// is its inclusive time: at depth 7, 82811780 (8.4 ms a tick) and 825C2D40 (4.5) looked like own time and were not (recipe 33).
 // In the code below "tick" means one call of the root (id 0). [TICKPROF] every 10 s and at each A/B state change.
 // LSWTCS_TICKPROF=1 (env.txt; read on first use) or the A/B letter V (build 224) turns the timers on. Off, a timed wrapper costs one load and a branch more than the
 // counted wrapper it replaces, and no tail call.
@@ -25,7 +27,7 @@ extern const uint32_t g_tick_fn_addr[];
 extern const uint8_t g_tick_fn_level[];
 extern "C" volatile uint32_t lsw_ab_tag __attribute__((weak));   // gl_backend.cpp: the A/B state's profile tag
 namespace tickprof {
-constexpr int kDepth = 8;                  // the root and seven timed levels below it
+constexpr int kDepth = 14;                 // the root and thirteen timed levels below it (build 226; was 8)
 constexpr uint32_t kSlots = 1u << 13;      // calling-context nodes; slot 0 is the root's node
 struct Node { std::atomic<uint32_t> key{0}; std::atomic<uint64_t> ticks{0}, calls{0}, cpu_ns{0}; };   // key: parent slot << 16 | id
 Node g_node[kSlots];                       // written by the tick's thread only; read by the report thread
@@ -83,7 +85,7 @@ inline void enter(int id, Open& o, PPCContext& ctx) {
         if (d >= 0) return;                            // the tick opens the stack (a nested tick is not counted again)
         o.slot = 0;
     } else {
-        if (d < 0 || d >= kDepth - 1 || id > 0xFFFF) return;   // outside the tick, or deeper than seven timed levels
+        if (d < 0 || d >= kDepth - 1 || id > 0xFFFF) return;   // outside the tick, or deeper than kDepth - 1 timed levels
         const int s = node_for(g_stack[d], uint32_t(id));
         if (s < 0) { g_full.fetch_add(1, std::memory_order_relaxed); return; }
         o.slot = uint32_t(s);

@@ -93,6 +93,10 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 - Gameplay 18's hwprof put `free_report` at 6.9 % of the main thread inclusive; its chains showed guest code *under*
   `steady_clock::now`, stale return addresses picked up by the stack scan, and its self time was 0.15 %. Quote host helpers by
   self time; an inclusive share only when its callees make sense (recipe 31).
+- Build 224's notes read emulator run 379 as "82811780's list walk is the cost; its timed callees stay small". 82811780 was at the
+  timer tree's last level (depth 7 of `kDepth` 8), where nothing below is timed and "self" is inclusive; on the console's hwprof
+  the walk's own code was ~1 % and the callee 828110C0 75 % (gameplay 19). Check a node's depth before calling its time its own
+  (recipe 33).
 
 ## Open problems
 0a. **Page hashing replaced by write marks (build 189, state `b`, emulator only so far):** guest stores clear a per-page byte

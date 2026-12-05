@@ -2589,3 +2589,82 @@ Gabriel: "Sim, junta" (the side session's branch into main, and gameplay 19 redo
   NRO sha256 47041961...61ae (58,513,605 bytes), ELF kept as `private/console/keep/lotr-build225p-r225p.elf`; the emulator
   build's as `keep/lotr-build225-emu.elf`. On the console the every-frame over-read census stays off (gameplay 12: ~90 % of the
   draw record); its default check every 300 frames and `[VSIMEM]` in `0` windows are the measures.
+
+## Console gameplay 19 (225p, handheld) analysed (5 December 2026)
+
+Log `private/runs/console-gameplay19-build225p/2026-12-05_16-56-27` (65,388 lines, hwprof, Gabriel's captures), ELF hardlinked
+beside it. States `...1i375`, `...1i375V` (timers), `...1i3750` (the triangle fix), `...1i3758` (7/8), every 15 s.
+- **Session:** no crash, no GL error, no `GL_OUT_OF_MEMORY`. **The scripted walk stopped at 78.7 s:** Gabriel pressed the capture
+  combo (`[CAPCOMBO]` at replay 2237), which ends the script. He then played (~170-260 s, into 1_1PrologueB) and left the still
+  view running to ~677 s. Frames/s from 270 to 640 s (`ab_windows.py --skip-gaps 1.0`; load-matched still view).
+- **Frames/s (base `...1i375` 19.00, 6 windows, sd 0.06):**
+  - `V` (timers) **-2.2 %** (90 %: -3.0 to -1.3): shown. Main thread 46.71 ms of CPU a replay against 42.37.
+  - `0` (triangle fix) **-0.9 %** (-1.5 to -0.3): shown. sched 1 15.05 ms a replay against 14.23 (+0.8: the copy's hash at each
+    VS IM_LOAD, ~110,000 a million draws, and build 225's microcode compare a draw for the counter); main and sched 7 unchanged.
+    The GPU got faster (draws..present 43.5 ms against 45.1, idle gap 7.1 against 2.5): fewer screen-sized triangles to fill.
+    The frame waits on the CPU, so the turn's +0.8 ms shows and the GPU's -1.6 does not.
+  - `8` (7/8) +1.0 % (-2.0 to +4.0): not shown here (gameplay 18: +4.4 %, shown). draws..present 39.1 ms, idle gap 10.2.
+- **The triangle fix on the console:** `[VSIMEM]` 23,077 of 9,000,000 draws checked in `0` windows ran a slot whose bytes changed
+  after its IM_LOAD (0.26 %, ~11 a frame) and were given the IM_LOAD's copy; 986,820 VS IM_LOADs copied, 172 contents, 0 refused.
+  `[VFBOUNDS]` census (one frame in 300): 2 of 41 checked frames had over-reads, both in base windows. The stretched triangles
+  show in two of Gabriel's manual captures (replay 4643 in `...1i375`, 12425 in `...1i3758`), both without the fix; no manual
+  capture fell in a `0` window, so the picture evidence is weak, but the counter and the census agree with emulator run 380.
+- **The band at 7/8 (224a's fix):** capture 12425, bottom 12 rows: mean 18-21, dark share <= 0.12 (the scene's own shade), no black
+  band. Fixed on the console (one capture).
+- **Main thread's tree (14 `V` windows, still view, median per tick, wall ms; `tools/tick_paths.py`):** frame 53.5 (CPU 46.7);
+  20,536 timed calls a tick, 2,195 of 8,192 nodes, 0 calls lost.
+  - 82496408 > 82495BA8 22.80 (CPU 22.24) > 82762BD8 > 82762898 20.83: 82812DF8 > 828126A8 > **82811780 8.38, one call a tick**;
+    825D7130 > 827D0C78 (x7) > **825C2D40 4.48**; 8273B658 4.79 (824C9B30 > 82452628 1.60 and 8249A8E8 > 824A4AA0 1.58, x246
+    each); 82D45DD0 0.96. 82762D60 > 82762898 1.23.
+  - 82769148 23.44 (CPU 21.84): 82812FF8 6.08 (828123A0 x2 4.25: 827F5160 > 827F4978 x1,453 1.97, 823E4E28 > 823E4CD0 x915 0.77;
+    82812290 1.69), 8260F198 5.34 (827DA3C8 x7 3.26 > ... > 825BB188 > 825B7958 1.01; 827D5868 x7 1.94), 825F6540 3.80 (827E09D8 >
+    827D6318 > 828C9288 1.81), 826255C8 1.59 (> 82C6C490 x138 0.93), 827AF7C0 1.08, 82BE8018 0.86, 82B5B4C8 0.81; own code 0.99.
+  - The update 824662C8 7.36 wall, CPU 2.27: the D3D lock 824E5FB0 2.92, the sleep-poll 82CFC408 1.39.
+  - **The tree stops at depth 7** (`kDepth` 8: the root and seven levels). A node at depth 7 times no children, so its "self" is
+    its inclusive time. 82811780, 825C2D40, 827F4978, 82452628, 824A4AA0, 825B7958 and 82C6C490 all sit at depth 7. Build 224's
+    reading of emulator run 379 ("827FE168 and 828110C0 are timed and stay under 0.2 ms, so the time is the walk itself") was
+    wrong: under 82811780 they could not be timed. Recipe 33.
+  - **hwprof below the two** (main's console samples whose 8-frame chains reach them: 2,234 of 62,700 reach 82811780, 1,787 reach
+    825C2D40, ~23 % of the timer's share): 82811780's own code ~30 samples (1 %); 828110C0 75 % (> 8280FDE8 > 8280EAA0 > 8280DE40,
+    827EEE78, 827EEFF0, 827F5560, 827ED198, 824FCA28) and 827EF230 23 % (> 827EF2C8). So **the walk itself is cheap; its time is
+    in processing the entries that pass** (828110C0), the reverse of build 224's emulator reading. 825C2D40: 825B8438 96 % (>
+    8249F5E0 43 %, 82523758 > 82522978, 825B7868, 825B44B8, 825B9568, 8249D188).
+- **Next:** build 226 times the tree thirteen levels deep with the functions below those two, and puts the fix in the default (it
+  fixes the picture; its cost comes down by dropping the per-draw compare and the hash at repeated IM_LOADs).
+
+## Build 226: the triangle fix in the default, cheaper; the timer tree thirteen levels deep (5 December 2026, run 381)
+
+- **The fix in the default (`kernel_stubs.cpp`):** draws run the VS microcode copied at its IM_LOAD unless `LSWTCS_VSIMEM=0` (the
+  letter `0` still turns it on: a no-op now). Gameplay 19 showed it fixes the picture at -0.9 % frames/s (shown), all of it from
+  sched 1's +0.8 ms. Two cuts to that cost: the per-draw microcode compare (build 225's `[VSIMEM]` counter) runs only with
+  `LSWTCS_VSIMEM_COUNT=1` (or `LSWTCS_SLOTPATCH=1`); an IM_LOAD of the address and size of the last copy given at that address
+  (512 direct-mapped entries) is matched by one `memcmp` against that copy, skipping the serial FNV hash and the map lookup.
+  `[VSIMEM]` adds "N matched the address's last copy". Console price of the cheaper form: not measured.
+- **Timers (`lotr_tick_prof.inc`, C1):** `kDepth` 8 -> 14 (thirteen timed levels below the root). At depth 7 a node times no
+  children, so gameplay 19's 82811780 (8.4 ms) and 825C2D40 (4.5) showed inclusive time as "self" (recipe 33). The list adds 42
+  functions (602 listed, 592 wrappers): those below 82811780 and 825C2D40 (and below 8280EAA0, 8249F5E0, 82522978, 827EEE78) with
+  >= 0.04 % of main's console samples in gameplay 19 and not listed before, and 827EF130 (82811780's per-entry test: its calls a
+  tick are the list's length). `tools/hwprof_under.py` (promoted from a scratch script) lists them.
+- **Read on the way:** 828110C0 (75 % of what reaches 82811780 on the console) is a thin wrapper: a flag at [[r3+160]+8]+97
+  chooses between two short paths, both calling 8280FDE8 once (one with 824CAAC0 / 824C9098 / 8278C028 around it, one with
+  8250BC98 after); 8280FDE8 (47 instructions) calls 8280EAA0, which calls 8280DE40, 827EEFF0, 827EEE78 and 824F3338.
+- **Emulator, run 381 (build 226 emulator, `play --secs 120`, default state, `LSWTCS_TICKPROF=1`, `LSWTCS_VSIMEM_COUNT=1`,
+  `LSWTCS_VFBOUNDS_EVERY=1`; `private/runs/run381-build226`):** level at 177 s, script done at 333 s, 0 crash lines, no GL error.
+  - The fix in the default: over-read frames 3 of 6,000 checked (run 380's `0` windows: 3); `[VSIMEM]` 49,217 of 13,000,000 draws
+    given the copy; 1,093,946 of 1,786,657 VS IM_LOADs (61 %) matched the address's last copy by one memcmp.
+  - **The deep timers cost too much:** 69,854 timed calls a tick in the level (build 224: ~21,900), and the 8,192-node table
+    filled (7,796 nodes, 120,261 calls not counted by the end). Emulator frame 72 ms with them (main CPU 32.7 ms; 35 ms of it
+    waiting in the D3D lock 824E5FB0). Gameplay 19 priced ~0.21 us of main-thread CPU per timed call on the console (+4.3 ms for
+    20,536 calls): 70,000 would add ~15 ms. Not staged for the console as built.
+  - **The tree (16 windows, emulator ms, inflated by the timers):** 82811780 6.0: the walk calls 827FE168 and **828110C0 twice a
+    tick** (the list is short), and 828110C0 > 8280FDE8 loops: **8280EAA0 x1,528 a tick** (827EEE78 x1,528), 8280DE40 > 82809C78
+    x588 > **822D0AE8 x569, 1.65 "self"**. 825C2D40 (x7) 2.6: 825B8438 > 825B9568 > 825B8438 > 8249F5E0 > 82523758 > **82522978
+    1.29 "self" (x7.8)**, and 825B8438 > 8249F5E0 > 82523758 x70 > 82522978. 8273B658 3.0 (824C9B30, 8249A8E8 x269 each).
+    82769148 17.6: 828123A0 > 827F5160 x1,481 > 827F4978 > 827F7920 x70 > ... > 826B0528; 823E4E28 x949 > 823E4CD0 > 8239F588
+    x3,795.
+  - **Both leads end at the same code, again at the last level:** 822D0AE8 (46 instructions) calls 8249F5E0 > 82523758 >
+    82522978 (888 instructions, 17 callees); 822D0AE8 and 82522978 sit at depth 13 = `kDepth` - 1, so their "self" is again
+    inclusive (recipe 33). So 8280FDE8's loop (8280EAA0 x1,528; a guess: the level's geometry) and 825B8438 (x7; a guess: the
+    characters) both spend their time in 8249F5E0 > 82523758 > 82522978, which looks like per-object draw submission (not read yet).
+  - Next for the timers: a flat per-function table (own time and calls at any depth, outermost activations for inclusive time),
+    a shallower tree, and the high-rate leaves (8239F588 x3,795, 827EEE78 x1,528, ...) taken off the list.

@@ -5379,21 +5379,35 @@ static inline uint64_t slot_ucode_hash(uint32_t gaddr, uint32_t dwords) {   // g
 // With LSWTCS_SLOTPATCH=1 it also counts the draws whose slot bytes changed since their IM_LOAD.
 // Build 225: also the A/B letter 0 (gl_backend.cpp), so a console session can compare it in-session. Switching is safe between
 // IM_LOADs: vsimem_load clears the copy first, and a draw with no copy for its VS reads the guest bytes as before.
+// Build 226: in the default (gameplay 19: it fixes the picture; -0.9 % frames/s in build 225's form, shown, from sched 1's +0.8 ms).
+// LSWTCS_VSIMEM=0 turns it off; the letter 0 still turns it on (a no-op in the default). Cheaper than build 225: the per-draw
+// microcode compare runs only to count (LSWTCS_VSIMEM_COUNT=1 or LSWTCS_SLOTPATCH=1), and an IM_LOAD of the same address and size
+// as the last copy taken there is matched by one memcmp against that copy instead of the hash and the map.
 static std::atomic<int> g_vsimem_ab{0};
 extern "C" void lsw_vsimem_ab_set(int on) { g_vsimem_ab.store(on != 0, std::memory_order_relaxed); }
 static bool vsimem_on() {
-    static const bool env = [] { const char* e = getenv("LSWTCS_VSIMEM"); return e && e[0] == '1'; }();
+    static const bool env = [] { const char* e = getenv("LSWTCS_VSIMEM"); return !(e && e[0] == '0'); }();
     return env || g_vsimem_ab.load(std::memory_order_relaxed) != 0;
+}
+static bool vsimem_count_on() {
+    static const bool env = [] { const char* e = getenv("LSWTCS_VSIMEM_COUNT"); return e && e[0] == '1'; }();
+    return env || slotpatch_on();
 }
 static std::unordered_map<uint64_t, std::unique_ptr<std::vector<uint32_t>>> g_vsimem_map;
 static const uint32_t* g_vsimem_ptr = nullptr;   // the copy taken at the current VS's IM_LOAD (nullptr: none, read the guest bytes)
 static uint32_t g_vsimem_addr = 0, g_vsimem_n = 0;
-static uint64_t g_vsimem_loads = 0, g_vsimem_refused = 0, g_vsimem_checked = 0, g_vsimem_changed = 0;
+static uint64_t g_vsimem_loads = 0, g_vsimem_refused = 0, g_vsimem_checked = 0, g_vsimem_changed = 0, g_vsimem_fast = 0;
 static bool g_vsimem_draw_changed = false;
+struct VsimemLast { uint32_t addr, n; const uint32_t* ptr; };
+static VsimemLast g_vsimem_last[512];   // the last copy given at an address (direct-mapped by address; only the walk thread uses it)
 static void vsimem_load(uint32_t gaddr, uint32_t dwords) {
     g_vsimem_ptr = nullptr; g_vsimem_addr = gaddr; g_vsimem_n = dwords;
     if (!(vsimem_on() || slotpatch_on()) || !dwords || dwords >= 0x4000 || gaddr < 0x80000000u || gaddr >= 0xA0000000u) return;
     const uint32_t* p = reinterpret_cast<const uint32_t*>(lsw_host(gaddr));
+    VsimemLast& last = g_vsimem_last[((gaddr >> 2) ^ (gaddr >> 11)) & 511];
+    if (last.addr == gaddr && last.n == dwords && last.ptr && std::memcmp(last.ptr, p, dwords * 4u) == 0) {
+        ++g_vsimem_loads; ++g_vsimem_fast; g_vsimem_ptr = last.ptr; return;
+    }
     uint64_t h = 1469598103934665603ull;
     for (uint32_t i = 0; i < dwords; ++i) { h ^= p[i]; h *= 1099511628211ull; }
     h ^= uint64_t(dwords) << 48;
@@ -5406,21 +5420,24 @@ static void vsimem_load(uint32_t gaddr, uint32_t dwords) {
         ++g_vsimem_refused; return;   // a hash collision: read the guest bytes
     }
     g_vsimem_ptr = it->second->data();
+    last.addr = gaddr; last.n = dwords; last.ptr = g_vsimem_ptr;
 }
 static const uint32_t* vsimem_ucode_for_draw(uint32_t vs_addr, uint32_t vs_dwords) {
     const uint32_t* guest = reinterpret_cast<const uint32_t*>(lsw_host(vs_addr));
     g_vsimem_draw_changed = false;
     if (!g_vsimem_ptr || g_vsimem_addr != vs_addr || g_vsimem_n != vs_dwords) return guest;
     // Build 225: counted with the fix on too (one compare of the microcode a draw), so a console session shows how often the copy
-    // differed from the slot (the draws that would have run another stream's stride).
-    if (slotpatch_on() || vsimem_on()) {
+    // differed from the slot (the draws that would have run another stream's stride). Build 226: only with LSWTCS_VSIMEM_COUNT=1
+    // (or LSWTCS_SLOTPATCH=1); gameplay 19 measured it (0.26 % of draws).
+    if (vsimem_count_on()) {
         ++g_vsimem_checked;
         if (std::memcmp(guest, g_vsimem_ptr, vs_dwords * 4u) != 0) { ++g_vsimem_changed; g_vsimem_draw_changed = true; }
         if ((g_vsimem_checked % 1000000) == 0) {
             printf("[VSIMEM] %llu draws checked: %llu ran a VS slot whose bytes changed after its IM_LOAD (%s) | %llu VS IM_LOADs copied, "
-                   "%zu contents, %llu refused\n", (unsigned long long)g_vsimem_checked, (unsigned long long)g_vsimem_changed,
-                   vsimem_on() ? "given the IM_LOAD's copy, LSWTCS_VSIMEM=1 or letter 0" : "given the slot's bytes now", (unsigned long long)g_vsimem_loads,
-                   g_vsimem_map.size(), (unsigned long long)g_vsimem_refused);
+                   "%zu contents, %llu refused, %llu matched the address's last copy\n", (unsigned long long)g_vsimem_checked,
+                   (unsigned long long)g_vsimem_changed,
+                   vsimem_on() ? "given the IM_LOAD's copy, the default since build 226" : "given the slot's bytes now", (unsigned long long)g_vsimem_loads,
+                   g_vsimem_map.size(), (unsigned long long)g_vsimem_refused, (unsigned long long)g_vsimem_fast);
             fflush(stdout);
         }
     }

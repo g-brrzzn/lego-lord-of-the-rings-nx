@@ -61,6 +61,9 @@ the TCS tree: copy what changes into this repo (never write to TCS).
 
 **A4. The stretched triangles (side session `locate-the-stretched-blu`).** Huge triangles over the screen with a blur pixel
 shader also cost fill; fixing them is a picture fix first.
+- **Fixed (build 225 as letter `0`, in the default since 226, `LSWTCS_VSIMEM=0` = off):** draws run the VS microcode copied at its
+  IM_LOAD. Gameplay 19: 0.26 % of draws changed, GPU draws..present -1.6 ms, but frames/s -0.9 % (shown) from sched 1's +0.8 ms
+  (the copy's hash and a per-draw compare, both made cheaper in 226): the frame waits on the CPU, so the GPU's gain does not show.
 
 **A5. Then by price:** PS 4AC0A42C (one additive full-screen draw, 4.2-4.6 ms) and the resolve copies scale with A1; what is left
 gets priced again with the GPU bench at the chosen scale.
@@ -103,6 +106,15 @@ leaf function is flat (top 2.3 %), so the cut has to come from a subsystem or fr
   instead of ~4.5 MB, cheaper per call, A/B letter `V`; `tools/tick_paths.py`. Emulator run 379 (emulator ms): under 82495BA8 one
   call a frame of **82811780 (a walk of a linked list) holds ~4 ms of its own time**, 825C2D40 2.3 (x7); under 82769148 the time
   spreads over 82812FF8 3.7 (827F5160 x1,522 a frame), 8260F198 2.6, 825F6540 2.4. Gameplay 19 (staged) gives the console's tree.
+- **Console (gameplay 19, still view, `V` windows):** frame 53.5 ms wall (CPU 46.7); 82769148 23.4 (82812FF8 6.1, 8260F198 5.3,
+  825F6540 3.8, 826255C8 1.6), 82495BA8 22.8 (> 82762898 20.8: **82811780 8.4 in one call**, 825C2D40 4.5 (x7), 8273B658 4.8), the
+  update 7.4 wall, 2.3 CPU. The timers cost -2.2 % frames/s (shown): keep them to a letter. Both leads sat at the tree's last
+  level (depth 7), so their "self" was inclusive (recipe 33); hwprof below them: 82811780's own walk ~1 %, **828110C0 75 %**
+  (processing the entries that pass: > 8280FDE8 > 8280EAA0) and 827EF230 23 %; 825C2D40 > 825B8438 96 %. **Built (226):**
+  thirteen levels (`kDepth` 14) and the 42 functions below the two. Emulator run 381: both leads end in **8249F5E0 > 82523758 >
+  82522978** (888 instructions; under 82811780 through 828110C0 > 8280FDE8's loop of 8280EAA0 x1,528 > ... > 822D0AE8 x569, under
+  825C2D40 through 825B8438), again at the last level; and ~70,000 timed calls a tick (too costly; table full). Next: a flat
+  per-function table at any depth, a shallower tree, fewer high-rate leaves; then read 82522978 for the cut (C2).
 
 **C2. Then either:**
 - a subsystem's hot helpers done natively (copies, math, a crowd or animation loop if the army is simulated there); or

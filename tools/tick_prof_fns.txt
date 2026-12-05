@@ -5,6 +5,9 @@
 # Build 224: appended (level 9, no callee count): the indirect targets of 82769148 and 82495BA8 (console hwprof, gameplay 18), then
 # every guest function holding >= 0.2 % of the main thread's samples there as far as its chains reach (inclusive, a function counted
 # once a sample). The timers nest at run time, so they show under whichever timed function calls them, directly or through a pointer.
+# Build 226: appended (level 9): the guest functions below 82811780 and 825C2D40 (and below 8280EAA0, 8249F5E0, 82522978,
+# 827EEE78) holding >= 0.04 % of the main thread's console samples in gameplay 19 (tools/hwprof_under.py --under FN --min 0.04),
+# not listed before, and 827EF130 (82811780's per-entry test: its call count is the list's length).
 0 8277D1D8 29 
 1 8234B5F8 3 8277D1D8
 1 82431DB8 4 8277D1D8
@@ -565,3 +568,45 @@
 9 8269AEF0 0 
 9 827DAA20 0 
 9 827EA090 0 
+9 822C0428 0 
+9 822F5678 0 
+9 82348648 0 
+9 824285B8 0 
+9 824299B0 0 
+9 82441550 0 
+9 824896C0 0 
+9 8248AE38 0 
+9 8248BAC8 0 
+9 8248FC48 0 
+9 82496900 0 
+9 82498B48 0 
+9 8249B260 0 
+9 824A1EF8 0 
+9 824C9098 0 
+9 824C90C8 0 
+9 824CABB8 0 
+9 824DA038 0 
+9 824DB600 0 
+9 824F3320 0 
+9 824F3338 0 
+9 824FA9D8 0 
+9 824FAA50 0 
+9 82521460 0 
+9 825214F8 0 
+9 82522730 0 
+9 8255DBB0 0 
+9 8255E280 0 
+9 8255EBE8 0 
+9 8255EC48 0 
+9 8255F4D8 0 
+9 82561798 0 
+9 82564708 0 
+9 825684A0 0 
+9 8257B370 0 
+9 82786938 0 
+9 82788238 0 
+9 827E9B28 0 
+9 827E9C80 0 
+9 827EB4F8 0 
+9 8296C460 0 
+9 827EF130 0 
