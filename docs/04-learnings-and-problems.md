@@ -73,6 +73,13 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 - Boot-time data check: the first FNV-1a basis constant was missing a digit. Copy constants from the reference implementation and test them on a known file before staging.
 - `stage_console.py --set name=...` wrote a stray line into `env.txt`. Check the staged `env.txt` and the kept-ELF name before handing a test over.
 - Took the first low-pointer crash for a timing problem; the `[GAMEOOM]` lines before it showed an exhausted heap (look at what is logged before a crash, not only at the crash).
+- Built C1's timers under the function a GDB stack called "the per-frame tick" (sub_825070B8, run 31) without checking how much of
+  the thread it covers: in the level it held ~30 % of the main thread's wall time, most of it waiting (runs 355-356). Before timing a
+  subtree, get its share of the thread (the inclusive hwprof share, or the timers' "% of the window in the root"), then go up a level.
+- Two Claude sessions ran Ryubing at once (4 December): they share one emulated card, env.txt, logs folder and save; the second
+  run hung at boot and one run's collection can pick up the other's logs (docs/05). One emulator run at a time.
+- A1's first scaled capture read went through a GPU blit and dumped Ryubing's stale 320-column crop (run 353); its CPU version
+  read late under Mesa glthread (run 354). On this emulator, read render targets only with glReadPixels, twice after a glFinish.
 
 ## Open problems
 0a. **Page hashing replaced by write marks (build 189, state `b`, emulator only so far):** guest stores clear a per-page byte

@@ -14,6 +14,12 @@ they can answer (console speed, the real picture end to end, long sessions).
 | `play` | Does play crash? Does the sound keep going? | 265 s with `--secs 30` | result, `[XAWAIT]`, `[GAMEOOM]`, `[XACREDIT]` |
 | `perf --states A,B` | Is state B faster than A (relative)? | 347 s with `--secs 60`, 417 s with `--secs 120` (2 states) | per state: swap-to-swap p50, guest CPU ms per replay, ns per guest call (the first window after the level, still the load, left out) |
 
+**One emulator run at a time, across all sessions** (4 December 2026): every run, side sessions and worktrees included, uses
+the main checkout's emulated card (`private/emu/ryubing-1.3.3/portable/sdcard`): one `env.txt`, one logs folder, one save. A
+second run started beside another hung at boot (`[SAVEFS] native save mount ... failed: 0xE02`, then only `[LOTRWAIT]`), and
+`emu_run.py` can collect the other run's log folder. Check `tasklist | grep -i ryujinx` first; after a run, check that its
+stdout carries a line only your build or env prints.
+
 Common options: `--env KEY=VALUE` (repeatable), `--nro`, `--timeout`. `picture --dumpps H,H` dumps other pixel shaders'
 outputs (16-hex keys from `[GLDRAWCAP]`); `perf --secs N --cycle S` sets the still view's length and the state windows.
 

@@ -280,6 +280,18 @@ what it showed, and why it works.
   start after the last early drop and say so, next to the result from the script's end. Back the call with a mechanism metric
   (`[GLSPAN]` idle gap, `[GLPROF]` stages) that does not depend on the window choice.
 
+## 29. Before splitting a function's time from sampled chains, measure how often the chains reach it
+
+- **Run:** `tools/hwprof_inclusive.py <hwprof.txt> <elf> <thread> <function>`: its "not reached" share is the samples whose chain
+  never shows the function. hwprof keeps 8 frames, so a deep frame loop is out of reach for most samples.
+- **What it found (gameplay 15):** the main thread's chains reached its tick (sub_825070B8) in 2.7 % of its samples: too few for a
+  split by subsystem, and the reached ones lean to shallow paths. Native timers replaced it (C1: `LSWTCS_TICKPROF`, build 223).
+- **Then check the timed root's share of the thread:** `[TICKPROF]` prints "% of the window in the root". Run 355 timed run 31's
+  "tick" sub_825070B8 and got ~30 % (mostly lock waits); the update above it was no better (run 356); the frame two levels up,
+  sub_8277D1D8, reads 98-102 % (run 357), and the CPU sits in 82769148 and 82495BA8, which a GDB stack of the tick never showed.
+- **Rule:** report a sampled split only with its reach; under ~50 % reach, time the subtree instead, from a root whose share of
+  the thread's wall time is ~100 %.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -292,3 +304,5 @@ what it showed, and why it works.
 | `tools/sharpness.py` | Laplacian variance of pictures (whole and 3x3 grid): the step where it drops is the pass that softens |
 | `tools/capture_passes.py` | One capture frame's passes, clear rectangles and resolves; flags depth clears no draw uses |
 | `tools/bench_report.py` | GPU bench rounds (`LSWTCS_GPUBENCH`): each change's GPU ms against the same frame drawn plainly |
+| `tools/hwprof_inclusive.py` | One function's samples split by the callee each went through, with the share its chains never reach (recipe 29) |
+| `tools/tick_tree.py` | A guest function's direct callees N levels down, from the generated code (the list C1 times) |

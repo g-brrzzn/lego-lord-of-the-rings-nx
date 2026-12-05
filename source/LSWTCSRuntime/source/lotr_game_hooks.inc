@@ -7,6 +7,7 @@ extern "C" PPC_FUNC(__imp__sub_82CFB8B0);
 extern "C" PPC_FUNC(__imp__sub_8242CE98);   // heap largest free fragment (r3 heap), as the OOM report calls it
 extern "C" PPC_FUNC(__imp__sub_8242CF40);   // heap free bytes
 static bool g_lotr_oom_heap = false;   // the sound heap has run out once: [LOTRHEAP] queries it from then on
+#include "lotr_tick_prof.inc"   // build 223: main-thread frame timers (LSWTCS_TICKPROF): LOTR_TIMED in sub_8277D1D8's hook and the generated wrappers
 
 // sub_82432C90: the game allocator's out-of-memory report (r3 heap, r4 requested bytes, r5 "From" name). It formats
 // "** Out of memory **\nRequested = %s\nLargest Fragment = %s\nFree Bytes = %s\nFrom: %s" (0x82043068) into a local
@@ -160,7 +161,7 @@ PPC_FUNC(sub_8277D1D8) {
                  (unsigned long long)lotr_xma_creates(), (unsigned long long)lotr_xma_releases(), 10); }
         fflush(stdout);
     }
-    __imp__sub_8277D1D8(ctx, base);
+    LOTR_TIMED(0, __imp__sub_8277D1D8(ctx, base))   // build 223: the root of LSWTCS_TICKPROF (id 0 in tools/tick_prof_fns.txt)
 }
 
 // Run 43: the game state word 0x83114BE4 stays 0. Its writers (found by searching the generated code for stores at offset 19428 of

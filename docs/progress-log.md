@@ -2278,3 +2278,82 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
 - **Gameplay 17 (staged as a read-me only):** the same card files (221p, env.txt eca2cc14...), docked this time (never measured):
   1i375 against 1i37 and 1i3754 there; an optional handheld session for 5's second measure and the crash fix.
 - Recipe 28.
+
+## Build 223: A1 (static internal resolution scale) and C1 (main-thread frame timers); gameplay 18 staged (4-5 December 2026, runs 352-357)
+
+Gabriel: "pode começar, não consigo rodar no dock hoje" (docs/08's first steps, handheld only; no GPU clock above 460.8 MHz).
+Build 223 is also the first built with `5` in the default (build 222 was source only).
+
+- **A1, the internal resolution scale (gl_rt.inc, gl_backend.cpp):** every scene texture (EDRAM render targets, resolve targets,
+  stitched composites, sized views, spare storages) is created at `g_res_sn`/16 of each side (`HostTex::sn`; `sw()`/`sh()` the
+  storage). Everything else stays in guest pixels: the plan, tile rows (512/208/720), resolve rectangles, the stitch regions, the
+  depth restore's rows. Guest edges become storage edges only at the GL calls (`sc_map`: round to nearest, exact on 8-aligned
+  edges for k/8 scales): viewport, scissor, clears, resolve blits (`blit()`; a copy between textures at different scales is a
+  nearest scaled blit), the hand-over's sample-height views, the depth restore, the CPU resolve path, polygon offset units. The
+  present scales the storage up to 1280x720 (GL_LINEAR). Shaders are unchanged: the translated pixel shaders sample with
+  normalized coordinates, and `gl_FragCoord` appears only in the alpha-to-mask dither (all saved programs of gameplays 11, 13, 14).
+  - States `8` (14/16: 1120x630), `6` (12/16: 960x540), `9` (10/16: 800x450); `LSWTCS_RESSCALE=0.5..1.0` (rounded to sixteenths)
+    when no state sets it. A change between frames copies every scene texture into storage at the new scale (`scene_rescale`,
+    nearest; `[RESSCALE]` line with counts and ms) so content the game drew once survives.
+  - Captures and dumps read the storage and scale it up on the CPU (`read_rgba8_shown`), saved at the guest size.
+  - Not scaled: textures the game uploads, the front buffer's HUD path is the same scene target (so the HUD is scaled too).
+  - Run 352 (`picture`, `LSWTCS_RESSCALE=0.75`): **invalid**, a side session's emulator run started beside it: `[SAVEFS] native
+    save mount ... failed: 0xE02`, the game waited at boot (docs/05: one emulator run at a time).
+  - Run 353 (same, alone): level at 197 s, done, 0 crash lines, 0 GL errors; `[RESSCALE] replay 0: scene targets at 12/16`,
+    every target `1280x2048 (storage 960x1536)`. The composite's dump was the emulator's 320-column crop: the first
+    `read_rgba8_shown` scaled up with a GPU blit before reading, and Ryubing's blits of a render target read a stale, cropped
+    picture (open problem 2). Fixed: read the storage, scale on the CPU.
+  - Run 354 (same, the CPU scale-up; build 223b): level at 171 s, done, 0 crash lines. **The shot (`shot_6842.png`) is the whole
+    level picture at 75 %, HUD in place**: the first emulator shot without the 320-column crop, since the read no longer goes
+    through a GPU-side blit. The composite's own dump came back all zero and the later dumps each looked like the one before:
+    Mesa glthread's late read (run 206); the scaled read now reads twice after a finish, as the CPU resolve path does.
+  - Run 355 (build 223c, `play --secs 60`, states 1i375 / 1i3756 / 1i3759 every 8 s, `LSWTCS_TICKPROF=1`): level at 169 s, done
+    at 239.6 s, 0 crash lines, 0 GL errors; sound 41,255 buffers, `[XAWAIT]` 8 waits past 16 ms (longest 398 ms). 29 scale changes
+    (full, 12/16, 10/16 in turn), no "blit skipped"; each copied up to 21 render targets, 34 resolve targets, 7 composites and 15
+    views, **38-161 ms of CPU (median 63) in the emulator**, up to 288 MB of scene textures at full size (162 at 12/16, 112 at 10/16).
+    So a change is a hitch (console time not measured); fine for 15 s A/B windows, too slow for an adaptive controller that
+    changes often (A2 keeps the targets of each level instead, or changes rarely).
+  - The old and new storages of a change both stay held until the GPU is past the copies (nouveau frees deleted textures after
+    their fence), up to 288 + 162 MB, while gameplay 16's console heap had 225-336 MB free in the level (`[HEAP]`, top block
+    93-232 MB): the rescale now waits for the GPU (glFinish) after every 64 MB of new storage, so a change holds at most ~64 MB
+    beyond the larger of the two footprints. The full-size footprint itself is the default's (gameplay 16 ran with it).
+  - Run 356 (build 223d, `play --secs 45`, states 1i375 / 1i3758 / 1i3759 every 8 s, TICKPROF): level at 169 s, done at 222.1 s,
+    0 crash lines, 0 GL errors; scale changes now 47-365 ms of CPU in the emulator (the glFinish waits); 1120x630 drawn for state
+    8. One `[XAWAIT]` of 4,203 ms in the menus at boot (only 28 MB of targets then; long boot waits seen before, e.g. 2,339 ms in run
+    330), the rest under 150 ms.
+- **C1, the main thread's time by subsystem:** hwprof cannot give it: its chains keep 8 frames and reach the tick (sub_825070B8) in
+  only 2.7 % of the main thread's samples in gameplay 15 (`tools/hwprof_inclusive.py`). So a root function and its callees three
+  levels down (`tools/tick_prof_fns.txt`, listed with `tools/tick_tree.py` from the generated code) carry timers in their
+  `lotr_fn_counts.inc` wrappers (`tools/gen_fn_counts.py --timed`; a listed function hooked elsewhere keeps its id and is timed
+  in its hook, as the final root is). The root went up twice (below); the final one is sub_8277D1D8. `LSWTCS_TICKPROF=1`
+  (`lotr_tick_prof.inc`): per edge caller > callee as calls nest at run time, wall ms a tick and calls a tick (thread CPU ms at the
+  first level); `[TICKPROF]` every 10 s and at each A/B state change, with the state's tag and the share of the window's wall
+  time spent inside the root. Off, a timed wrapper costs one load and branch more than before.
+  - Run 355 (root the tick sub_825070B8): works, but in the level the tick took 6-16 ms a frame of wall time, ~2/3 of it in
+    824E5FB0 (the D3D lock wait, recipe 27) and 824EB288 > 82CFC408 (sleep-polls for the render thread); ~30 % of the main thread's
+    wall time. One edge printed a CPU time of 7e10 ms: 82CFC408's sleep-poll read a lower thread CPU time on the way out (now
+    counted as 0).
+  - Run 356 (root the update sub_824662C8, 202 timed): the same picture: the update is the tick plus ~0.3 ms. Console hwprof of
+    gameplay 16 (inclusive share of guest functions in main's chains): 8277D1D8 (the update's caller, through a pointer once a
+    frame, already hooked for `[LOTRSTATE]`) 7.3 %, and most of main's samples sit in 8276xxxx-8281xxxx functions it reaches
+    (82769148 7.9 %, 82762898 5.6 %, 82779C78 5.3 %, ...), not under the update.
+  - Build 223e: root sub_8277D1D8 (timed in its hook; 240 listed, 230 wrapped, three levels down).
+  - Run 357 (build 223e = the console build's code, `play --secs 45`, states 1i375 / 1i3756 / 1i3759, TICKPROF): level at 194 s,
+    done at 247.9 s, 0 crash lines, 0 GL errors; one `[XAWAIT]` of 3,063 ms during the level's load (load episode 30, 12 s of
+    file reads), the rest under 140 ms. **The root covers 98-102 % of each window's wall time.** In the level (emulator, the
+    scripted moves, windows 27-32): ~29-38 ms a frame, CPU ~23-27 ms; 82769148 12.8-15.9 ms (CPU 11.2-14.3), 82496408 > 82495BA8
+    10.5-12.3 ms (CPU 10.1-11.8), the update 824662C8 5.3-11.2 ms (CPU 1.3-1.9; the rest is the tick's lock wait 824E5FB0 2-6 ms
+    and 824EB288's sleep-poll ~1.4 ms), 82555DD0 ~1 ms. Below 82769148 and 82495BA8 almost nothing is timed: their work is
+    reached through function pointers, which `tools/tick_tree.py` (direct calls only) does not see. Emulator ms are not console
+    ms; the console's split comes from gameplay 18.
+  - Side finding: the counting wrappers of `lotr_fn_counts.inc` (9,185 game functions now, 82480000-82640000 and
+    82CA8000-82CAE000) are always compiled in, and each call pays the wrapper and its live check even with counting off: a
+    candidate CPU cut (a build without them, compared by ns per guest call across sessions; not A/B-able in one session).
+- **Emulator collisions:** every run uses the main checkout's emulated card (env.txt, logs, save), side sessions included; docs/05
+  now says so, with the check to make first.
+- **PGO build 223p** (`build/switch-pgo3`, NACP 0.0.1-r223p, the old profile; ELFs `keep/lotr-build223p-r223p.elf`, emulator
+  `keep/lotr-build223-emu.elf`, and 223a-223d for runs 353-356); staged with `stage-pgo223.json`: lotr.nro 2ec3dd28...
+  (58,218,693 B), env.txt 63fa98db... (13,568 B). Gameplay 18 (`private/console/LEIA-ME.md`; gameplay 17's read-me kept as
+  `keep/LEIA-ME-gameplay17.md`): handheld, 4-core forwarder, 12 min; states 1i375 / 1i3758 / 1i3756 / 1i3759 every 15 s, one
+  capture of each, `[GLSPAN]` on, `LSWTCS_TICKPROF=1`, TEXTKEEP on. Gameplay 17 (docked, 221p) was not run; docked stays unmeasured.
+- Recipe 29; docs/04 (three mistakes), docs/05 (one emulator at a time), docs/08 (A1, A2's memory, C1).

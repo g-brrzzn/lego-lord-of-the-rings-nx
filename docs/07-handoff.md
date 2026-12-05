@@ -1,13 +1,14 @@
-# Handoff: where the work stands and where it goes next (4 December 2026, build 220)
+# Handoff: where the work stands and where it goes next (5 December 2026, build 223)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
-- **Last commit:** the main thread's lock wait analysed from gameplay 15 (docs only, progress log's last section). Before it,
-  build 220: `7` and `3` in the default (`MPSHBIkwregdqnbmyz1i37`); state `5` (the arena copy on a helper thread while the frame
-  is planned), `[ARENACOPY]`; gameplay 16 staged with 220p.
+- **Last commit:** build 223 (progress log's last section): A1, the internal resolution scale (states `8` 7/8, `6` 3/4, `9` 5/8,
+  `LSWTCS_RESSCALE`; emulator: the 75 % picture whole, ~30 scale changes in play without a crash or GL error), and C1, the
+  main thread's frame timers (`LSWTCS_TICKPROF=1`, root sub_8277D1D8, ~100 % of main's wall time; emulator: 82769148 ~45 % and
+  82495BA8 ~40 % of main's CPU). Default states `MPSHBIkwregdqnbmyz1i375` (5 in, first built here).
 - **Console speed (handheld, level, still view, frames/s):** gameplay 13 (216p): bmyz 14.2, bmyz1 18.6; **gameplay 14 (217p):
   bmyz1 18.0, bmyz147 18.8** (147 against 14: +5.1 %, 90 %: +0.7 to +9.4). **Docked: never measured** (gameplay 14's docked
   part was not run).
@@ -19,25 +20,29 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   frame in VdSwap's one-frame-in-flight hold: in handheld that wait is the GPU bound, not CPU to cut (recipe 27).
 - **Gabriel launches from a sphaira forwarder with "CPU Cores: 4"** (process mask 0xF). Builds must keep working with mask 0x7
   (hbmenu); `4` falls back to 1 there.
-- **Gameplay 16 analysed (progress log's last section):** 5 +2.7 % from 300 s (shown; +0.9 % from the script's end, not
-  load-matched), GPU idle gap 3.2 -> 0.5 ms; handheld GPU now busy ~44 of ~46.5 ms. 5 is in the default in the source (build 222,
-  not built yet: build it with the next real change). One clean session with TEXTKEEP. Captures still show the old stretched
+- **Gameplay 16 analysed:** 5 +2.7 % from 300 s (shown; +0.9 % from the script's end, not load-matched), GPU idle gap 3.2 -> 0.5
+  ms; handheld GPU now busy ~44 of ~46.5 ms. 5 is in the default (first built in 223). One clean session with TEXTKEEP. Captures still show the old stretched
   triangles; Gabriel also saw shadows change size (not looked at).
-- **Staged for Gabriel:** gameplay 17 = the same card files as gameplay 16 (**221p**, LSWTCS_TEXTKEEP=1 on), **docked** this time;
-  read-me only changed. Old note on gameplay 16 follows: (`private/console/LEIA-ME.md`): handheld, 12 min, pad left alone; states
-  `...1i37`, `...1i375`, `...1i3754` every 15 s; one capture of 1i375; [GLSPAN] on; no bench; optional docked session.
+- **Staged for Gabriel: gameplay 18** (`private/console/LEIA-ME.md`, build **223p**, handheld, 4-core forwarder, 12 min, pad left
+  alone): states `...1i375` (full), `...1i3758`, `...1i3756`, `...1i3759` every 15 s, one capture of each, [GLSPAN], [TICKPROF],
+  TEXTKEEP on. Gameplay 17 (docked, 221p) was not run (he could not dock on 5 December): docked is still unmeasured.
 
 ## Open threads (check these first)
 
-- **Build 220 is built and gameplay 16 is staged (progress log, last two sections):** 7 and 3 in the default; state 5 (the arena
-  copy on a helper thread while the frame is planned) against the default; [GLSPAN] on. When its logs arrive: `ab_windows.py
-  --base MPSHBIkwregdqnbmyz1i37` from the script's end (no bench now, the whole still view counts), `[GLSPAN]` idle gap per state,
-  `[GLPROF]` upload/plan per state, `[ARENACOPY]`, the 1i375 capture's picture; a docked session, if any, for 4.
+- **Gameplay 18 (A1 + C1) is staged:** analyse it with the steps below ("When gameplay 18's logs arrive"). Risks to look for: a
+  `GL_OUT_OF_MEMORY` or a hang at a scale change (the change holds up to ~64 MB beyond the larger footprint; the console heap had
+  225-336 MB free in gameplay 16's level), a wrong picture in a scaled state (the captures), the hitch at each change.
+- **C1's next list:** the CPU under 82769148 and 82495BA8 is reached through function pointers that `tools/tick_tree.py` does not
+  follow; find their indirect targets (a call census inside them, or console hwprof chains) and time those next.
+- **Side session `locate-the-stretched-blu`** (branch `claude/kind-elbakyan-871bfa`) stopped at its 5-hour usage limit on 5
+  December; its emulator runs collided with this session's (docs/05). Not merged; ask Gabriel before merging anything.
+
 - **The driver crash is located** (side session, branch `claude/elated-knuth-be1637`, commit 2e0a917, merged into main for build 221):
   Mesa's old shader code segment re-acquired from the 3D bufctx TEXT entry after a resize; `LSWTCS_TEXTKEEP=1` removed it in 3 of 3
   forced emulator runs. Emulator run 349 (build 220) hit the same signature in the menus.
 
-- **Waiting on Gabriel:** gameplay 17 (docked, 221p files); whether to try the docked GPU clock in handheld (idea 2b). The crash-fix branch is merged (build 221); check its logs for `[BOSTALE] armed: mode 4` and any crash.
+- **Waiting on Gabriel:** gameplay 18 (handheld, 223p); a docked session some day (never measured). Idea 2b (higher GPU clock) is
+  dropped: no clock above 460.8 MHz in handheld. Check every log for `[BOSTALE] armed: mode 4` and any crash (TEXTKEEP).
 - **The driver crash (open problem 3)** came back in gameplay 14 session 1 (131 s, level load): `nouveau_bo_del` with a NULL
   device <- `pushbuf_flush` <- `arena_fence`. 2 of ~15 console sessions. **Located 4 December (runs 342-348, progress log
   "Open problem 3 located"):** Mesa's old shader code segment, freed by a submit inside a draw's validation after a code-segment
@@ -66,18 +71,24 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 - addr2line is `/c/devkitPro/msys2/opt/devkitpro/devkitA64/bin/aarch64-none-elf-addr2line.exe`.
 - Edits with backslashes in C strings: the Edit tool, never a Bash heredoc.
 
-## When gameplay 15's logs arrive
+## When gameplay 18's logs arrive (build 223p, handheld)
 
-Archive first (`private/runs/console-gameplay15-build219p`, ELF hardlink from `private/console/keep/`, `compact /c /s:<dir>
-/exe:lzx /q`). Then, in order:
-1. The parts: `# mode` lines, `[SCRIPT] done in N s`, `[SHOTSTATE]` lines (1i and 1i3), the first `[GLGPU] ... BENCH` replay.
-2. `python tools/ab_windows.py <run> --mode handheld --from <script end> --to <first bench round's t> --skip-gaps 1.0 --base
-   MPSHBIkwregdqnbmyz1i`: `1i7` (7 a second time), `1i4`, `1i3` (should be neutral). Docked, if he ran a docked session: `1i4`.
-3. `[GLDUMPZ] draw ... 5E91DF66` of both captures, points (640,600) and (200,600) against the G-buffer's (`[GLDUMPZ] resolve of
-   depth 1536`); `tools/sharpness.py` on `end_present_*` and the far blur dumps; look at both pictures' bottom rows.
-4. `python tools/bench_report.py <stdout.log>` (and `--state` per state): each change's GPU ms against the plain frame. Rank the
-   handheld GPU's work: resolves, copies, clears, pixel shaders, textures, vertices.
-5. `tools/state_metrics.py <run> --from-replay N`, `[CHAIN]`, `[THREADCPU]` (recipe 21), placement, hitches.
+Archive first (`private/runs/console-gameplay18-build223p`, ELF hardlink from `private/console/keep/lotr-build223p-r223p.elf`,
+`compact /c /s:<dir> /exe:lzx /q`). Then, in order:
+1. The parts: `# mode` lines (handheld only expected), `[SCRIPT] done in N s`, the `[SHOTSTATE]` captures (four: 1i375, 1i3758,
+   1i3756, 1i3759), `[RESSCALE]` lines (one per state change; CPU ms, MB in targets), any GL error or `GL_OUT_OF_MEMORY`.
+2. `python tools/ab_windows.py <run> --mode handheld --skip-gaps 1.0 --base MPSHBIkwregdqnbmyz1i375` from the script's end and
+   from 300 s (recipe 28): frames/s per scale. Each window starts with a scale change (a hitch of tens of ms): every state has one.
+3. `[GLSPAN]` per state (draws..present, idle gap): the GPU ms a frame per scale, against the plan's estimates (docs/08 A1: 7/8
+   ~38, 3/4 ~31, 5/8 ~27 ms, unverified). `[THREADCPU]` per state: main and the turn should not change with the scale.
+4. The four captures side by side for Gabriel (send them): he picks the lowest acceptable scale; that is A2's floor.
+5. `[TICKPROF]` windows (C1): root sub_8277D1D8 (the main thread's whole frame; "% of the window in the root" should read ~100),
+   its wall and CPU ms a frame, then the tree: rank the first-level parts by CPU ms. Emulator run 357: 82769148 (~45 % of main's
+   CPU) and 82496408 > 82495BA8 (~40 %), the update 824662C8 small (its wall is mostly the tick's D3D lock wait 824E5FB0, recipe 27,
+   and 824EB288's sleep-poll for the render thread). Compare the root's CPU with `[THREADCPU]` main (~38 ms a frame in gameplay 16).
+   The work under 82769148 and 82495BA8 is reached through function pointers, untimed now: the next timer list comes from their
+   indirect targets (a call census inside them, or hwprof `--chains` from the console) before any cut.
+6. Then decide: the scale for the default (Gabriel's call on the picture), A2's levels, and which main-thread part B/C cuts first.
 
 ## Ranked next ideas
 
@@ -101,7 +112,7 @@ Handheld (GPU 44-47 ms a level frame; the main thread's span ~42-47 ms right beh
    clock read back by `[CLOCK]`: more battery and heat, his device, his call. Whether apm accepts it in handheld is unverified.
 3. **PS 4AC0A42C, 4.2-4.6 ms for one additive draw** (128 triangles over the screen): a lower-resolution pass would be a visual
    change (ask Gabriel).
-4. Internal resolution in handheld (a scaled 1280x720 target) is the blunt fallback: a quality trade, Gabriel's call.
+4. Internal resolution in handheld: built as A1 (build 223), measured in gameplay 18; the floor is Gabriel's call on the captures.
 
 Docked / CPU (main thread ~43 ms of CPU a frame; docked is likely bound by it):
 5. **State 4 in the default** if a docked session shows a gain (gameplay 14's docked part was not run; handheld neutral twice).
@@ -122,7 +133,9 @@ Docked / CPU (main thread ~43 ms of CPU a frame; docked is likely bound by it):
 - PGO console build: in `build/switch-pgo3`, set `-DLSW_NACP_VERSION=0.0.1-rNNNp` with devkitPro's cmake, then
   `LSW_BUILD_DIR=build/switch-pgo3 sh tools/build_switch.sh lotr_nro` through the same bash.
 - Emulator check: `python tools/quick_test.py play --secs 45 --env LSWTCS_ABSTATES=A,B --env LSWTCS_ABCYCLE=8` (~5-7 min).
-  `docs/05-test-toolbox.md`.
+  `docs/05-test-toolbox.md`. One emulator run at a time across sessions (check `tasklist | grep -i ryujinx` first).
+- Timers: regenerate the wrappers with `python tools/gen_fn_counts.py 82480000 82640000 82CA8000 82CAE000 --timed
+  tools/tick_prof_fns.txt` after changing the list (`tools/tick_tree.py --fn <root> --levels 3`; the root keeps id 0).
 - Stage: copy the last `private/console/stage-pgoNNN.json`, edit name and play text, `python tools/stage_console.py
   private/console/stage-pgoNNN.json rNNNp`; hash the `sd/` files into `LEIA-ME.md`; keep the old read-me in `keep/`.
 

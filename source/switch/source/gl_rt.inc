@@ -66,26 +66,44 @@ bool gpurt_on() {
 
 // ---- host 2D-array textures ---------------------------------------------------------------------
 uint64_t g_rt_bytes = 0;   // GPU memory held by render targets, resolve targets, views and composites
-struct HostTex { GLuint tex = 0; uint32_t w = 0, h = 0, fmt = 0; };
-HostTex host_tex_create(uint32_t w, uint32_t h, uint32_t fmt) {
+// Build 223 (A1 of docs/08-plan-30fps-handheld.md): internal resolution scale. w and h stay in guest pixels everywhere (keys, sizes,
+// rectangles, the resolve and stitch arithmetic); the GL storage of a scene texture is sw() x sh(), w and h times sn/16, and a rectangle
+// goes to GL through sc_map at the GL call only (blit, clears, viewport, scissor, depth restore, read-backs). Edges are mapped, not
+// widths, so neighbouring rectangles stay neighbours; with sn a multiple of 2 every edge on a multiple of 8 maps exactly (the tile rows
+// 208/320/512, 704, 720, 1280). The translated pixel shaders need no change: they sample by normalised coordinates, and their only use
+// of gl_FragCoord is the alpha-to-coverage dither by pixel parity (every saved program of gameplays 11-14). sn = 16: as before.
+inline int32_t sc_map(int32_t v, uint32_t sn) {
+    if (sn == 16) return v;
+    const int64_t t = int64_t(v) * int64_t(sn) + 8;   // nearest, halves up; floor division for negative offsets
+    return int32_t(t >= 0 ? t / 16 : -((-t + 15) / 16));
+}
+struct HostTex {
+    GLuint tex = 0; uint32_t w = 0, h = 0, fmt = 0;
+    uint32_t sn = 16;   // storage scale in sixteenths
+    uint32_t sw() const { return uint32_t(std::max(1, sc_map(int32_t(w), sn))); }
+    uint32_t sh() const { return uint32_t(std::max(1, sc_map(int32_t(h), sn))); }
+};
+uint32_t g_res_sn = 16;   // the scale of scene textures (render, resolve and composite targets); changed between frames by scene_rescale
+HostTex host_tex_create(uint32_t w, uint32_t h, uint32_t fmt, uint32_t sn = 16) {
     ++g_gl_epoch;
-    HostTex t{0, w, h, fmt};
+    HostTex t{0, w, h, fmt, sn};
     glGenTextures(1, &t.tex);
     glBindTexture(GL_TEXTURE_2D_ARRAY, t.tex);
-    glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, rt_internal(fmt), GLsizei(w), GLsizei(h), 1);
+    glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, rt_internal(fmt), GLsizei(t.sw()), GLsizei(t.sh()), 1);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     if (fmt == kDxgiD32S8) glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_DEPTH_STENCIL_TEXTURE_MODE, GL_DEPTH_COMPONENT);
-    g_rt_bytes += uint64_t(w) * h * rt_bytes_per_pixel(fmt);
+    g_rt_bytes += uint64_t(t.sw()) * t.sh() * rt_bytes_per_pixel(fmt);
     return t;
 }
+HostTex scene_tex_create(uint32_t w, uint32_t h, uint32_t fmt) { return host_tex_create(w, h, fmt, g_res_sn); }
 void forget_fbos_of(GLuint tex);
 // Run 111: a freed texture name can be handed out again by GL; a cached framebuffer (single_fbo / draw_fbo, keyed by the name) would then
 // still hold the old, deleted object and draws/clears would go to it while sampling sees the new texture (LSWTCS_FORGETFBO=0: as before).
 bool forget_fbo_on() { static const bool on = [] { const char* e = getenv("LSWTCS_FORGETFBO"); return !(e && e[0] == '0'); }(); return on; }
 void host_tex_free(HostTex& t) {
     if (t.tex && forget_fbo_on()) forget_fbos_of(t.tex);
-    if (t.tex) { ++g_gl_epoch; glDeleteTextures(1, &t.tex); g_rt_bytes -= uint64_t(t.w) * t.h * rt_bytes_per_pixel(t.fmt); }
+    if (t.tex) { ++g_gl_epoch; glDeleteTextures(1, &t.tex); g_rt_bytes -= uint64_t(t.sw()) * t.sh() * rt_bytes_per_pixel(t.fmt); }
     t = HostTex{};
 }
 // Framebuffer with `tex` (colour or depth-stencil) alone, for clears and as a blit destination.
@@ -157,12 +175,12 @@ Rt* rt_get(bool depth, uint32_t base, uint32_t w, uint32_t fmt) {
     Rt rt;
     rt.depth = depth;
     if (g_rt_pool) rt_compress_set(g_rt_pool);
-    rt.t = host_tex_create(w, kRtH, depth ? uint32_t(kDxgiD32S8) : fmt);
+    rt.t = scene_tex_create(w, kRtH, depth ? uint32_t(kDxgiD32S8) : fmt);
     if (g_rt_pool) rt_compress_set(0);
     if (depth) clear_depth_tex(rt.t, 1.0f, 0, nullptr);
     else { const float z[4] = {}; clear_color_tex(rt.t, z, nullptr); }
-    printf("[GLRT] new %s RT pool=%u base=%u %ux%u fmt=%u (total %zu, %llu MB)\n", depth ? "depth" : "color", g_rt_pool, base, w, kRtH, fmt,
-           g_rts.size() + 1, (unsigned long long)(g_rt_bytes >> 20));
+    printf("[GLRT] new %s RT pool=%u base=%u %ux%u (storage %ux%u) fmt=%u (total %zu, %llu MB)\n", depth ? "depth" : "color", g_rt_pool, base, w,
+           kRtH, rt.t.sw(), rt.t.sh(), fmt, g_rts.size() + 1, (unsigned long long)(g_rt_bytes >> 20));
     fflush(stdout);
     return &(g_rts[key] = rt);
 }
@@ -221,11 +239,15 @@ void forget_fbos_of(GLuint tex) {
 }
 
 // ---- clears -----------------------------------------------------------------------------------
-// rect: x0, y0, x1, y1 in texture pixels (nullptr = whole texture).
+// rect: x0, y0, x1, y1 in texture pixels (guest units; nullptr = whole texture).
+void scissor_guest_rect(const HostTex& t, const int* rect) {
+    const int x0 = sc_map(rect[0], t.sn), y0 = sc_map(rect[1], t.sn);
+    glScissor(x0, y0, sc_map(rect[2], t.sn) - x0, sc_map(rect[3], t.sn) - y0);
+}
 void clear_color_tex(const HostTex& t, const float* c, const int* rect) {
     ++g_gl_epoch;
     glBindFramebuffer(GL_FRAMEBUFFER, single_fbo(t));
-    if (rect) { glEnable(GL_SCISSOR_TEST); glScissor(rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1]); }
+    if (rect) { glEnable(GL_SCISSOR_TEST); scissor_guest_rect(t, rect); }
     else glDisable(GL_SCISSOR_TEST);
     glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glClearBufferfv(GL_COLOR, 0, c);
@@ -233,7 +255,7 @@ void clear_color_tex(const HostTex& t, const float* c, const int* rect) {
 void clear_depth_tex(const HostTex& t, float z, int stencil, const int* rect) {
     ++g_gl_epoch;
     glBindFramebuffer(GL_FRAMEBUFFER, single_fbo(t));
-    if (rect) { glEnable(GL_SCISSOR_TEST); glScissor(rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1]); }
+    if (rect) { glEnable(GL_SCISSOR_TEST); scissor_guest_rect(t, rect); }
     else glDisable(GL_SCISSOR_TEST);
     glDepthMask(GL_TRUE);
     glStencilMask(0xFF);
@@ -309,6 +331,32 @@ float g_blit_mul = 1.0f;
 void blit(const HostTex& src, const HostTex& dst, int x, int y, int w, int h, int offx, int offy, int mode, int sx, int sy,
           bool swap_rb = false) {
     if (w <= 0 || h <= 0 || !src.tex || !dst.tex) return;
+    if (src.sn != 16 || dst.sn != 16) {   // A1: the guest rectangle into storage pixels (see sc_map)
+        if (src.sn != dst.sn) {   // only diagnostic textures differ (full size against scaled): a plain nearest copy, mode 0 only
+            static int n = 0;
+            if (mode != 0 || swap_rb || g_blit_mul != 1.0f) {
+                if (++n <= 8) { printf("[RESSCALE] blit skipped: scales %u/%u, mode %d%c", src.sn, dst.sn, mode, 10); fflush(stdout); }
+                return;
+            }
+            ++g_gl_epoch;
+            glDisable(GL_SCISSOR_TEST);
+            glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            const GLuint sf = single_fbo(src), df = single_fbo(dst);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, sf);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, df);
+            glBlitFramebuffer(sc_map(x + offx, src.sn), sc_map(y + offy, src.sn), sc_map(x + offx + w, src.sn), sc_map(y + offy + h, src.sn),
+                              sc_map(x, dst.sn), sc_map(y, dst.sn), sc_map(x + w, dst.sn), sc_map(y + h, dst.sn), GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            glEnable(GL_SCISSOR_TEST);
+            return;
+        }
+        // One scale: the source texel of storage pixel q is q + off, off taken between the mapped corners (exact on 8-aligned edges;
+        // the MSAA modes double s after the offset, in pixel space, as at full size).
+        const int X0 = sc_map(x, dst.sn), Y0 = sc_map(y, dst.sn), X1 = sc_map(x + w, dst.sn), Y1 = sc_map(y + h, dst.sn);
+        offx = sc_map(x + offx, dst.sn) - X0;
+        offy = sc_map(y + offy, dst.sn) - Y0;
+        x = X0; y = Y0; w = X1 - X0; h = Y1 - Y0;
+        if (w <= 0 || h <= 0) return;
+    }
     struct Stamp {   // DIAG ([GLGPU] texsrc blits): GPU time of a texture-source blit on its own
         Stamp() { if (g_blit_stamp) gpu_stamp(GK_OTHER); }
         ~Stamp() { if (g_blit_stamp) gpu_stamp(GK_TEXSRC); }
@@ -426,8 +474,10 @@ GLuint storage_view(const HostTex& s, uint32_t rows) {
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         static const bool full = env_on("LSWTCS_GLHANDOVERFULL", false);   // DIAG: the view sees every row (wrong scale, for tests)
-        if (!full) lsw_glthread_call(sample_height_job, new SampleHeightJob{v, rows});   // in order after the view, on Mesa's thread
-        printf("[HANDOVER] view %u of storage %u: %ux%u of %u rows, fmt %u\n", v, s.tex, s.w, rows, s.h, s.fmt);
+        // A1: the rows the view samples are storage rows (rows guest rows at the storage's scale).
+        const uint32_t srows = uint32_t(std::max(1, sc_map(int32_t(rows), s.sn)));
+        if (!full) lsw_glthread_call(sample_height_job, new SampleHeightJob{v, srows});   // in order after the view, on Mesa's thread
+        printf("[HANDOVER] view %u of storage %u: %ux%u of %u rows (storage rows %u), fmt %u\n", v, s.tex, s.w, rows, s.h, srows, s.fmt);
         fflush(stdout);
     }
     return v;
@@ -444,15 +494,15 @@ void resolved_free_tex(Resolved& r) {
     }
     host_tex_free(r.t);
 }
-HostTex spare_storage(uint32_t w, uint32_t fmt) {
+HostTex spare_storage(uint32_t w, uint32_t fmt, uint32_t sn) {
     for (size_t i = 0; i < g_spare_storage.size(); ++i)
-        if (g_spare_storage[i].w == w && g_spare_storage[i].h == kRtH && g_spare_storage[i].fmt == fmt) {
+        if (g_spare_storage[i].w == w && g_spare_storage[i].h == kRtH && g_spare_storage[i].fmt == fmt && g_spare_storage[i].sn == sn) {
             HostTex t = g_spare_storage[i];
             g_spare_storage.erase(g_spare_storage.begin() + ptrdiff_t(i));
             return t;
         }
     if (g_rt_pool) rt_compress_set(g_rt_pool);
-    HostTex t = host_tex_create(w, kRtH, fmt);
+    HostTex t = host_tex_create(w, kRtH, fmt, sn);
     if (g_rt_pool) rt_compress_set(0);
     printf("[HANDOVER] new storage %u: %ux%u fmt %u (%llu MB of targets)\n", t.tex, w, kRtH, fmt, (unsigned long long)(g_rt_bytes >> 20));
     fflush(stdout);
@@ -466,14 +516,14 @@ void resolve_hand_over(Rt& src, Resolved& dst, uint32_t dest, uint32_t rows) {
         forget_fbos_of(dst.t.tex);
     } else {
         resolved_free_tex(dst);
-        spare = spare_storage(src.t.w, src.t.fmt);
+        spare = spare_storage(src.t.w, src.t.fmt, src.t.sn);
     }
     const HostTex old = src.t;
     src.t = spare;
     dst.storage = old;
     dst.handed = true;
     static const bool noview = env_on("LSWTCS_GLHANDOVERNOVIEW", false);   // DIAG: the storage itself (wrong scale, for tests)
-    dst.t = HostTex{noview ? old.tex : storage_view(old, rows), old.w, rows, old.fmt};
+    dst.t = HostTex{noview ? old.tex : storage_view(old, rows), old.w, rows, old.fmt, old.sn};
     ++g_src_epoch;
     if (++g_handovers <= 12 || g_handovers % 3000 == 0) {
         printf("[HANDOVER] %llu: 0x%08X takes storage %u (%ux%u), its target now %u\n", (unsigned long long)g_handovers, dest, old.tex, old.w,
@@ -548,13 +598,13 @@ Resolved* resolved_get(uint32_t dest, uint32_t w, uint32_t h, uint32_t fmt, uint
     auto it = g_resolved.find(dest);
     if (it != g_resolved.end()) {
         Resolved& r = it->second;
-        if (r.t.tex && r.t.w >= w && r.t.h >= h && r.t.fmt == fmt) { r.tfmt = tfmt; return &r; }
+        if (r.t.tex && r.t.w >= w && r.t.h >= h && r.t.fmt == fmt && r.t.sn == g_res_sn) { r.tfmt = tfmt; return &r; }
         resolved_free_tex(r);
         g_resolved.erase(it);
         ++g_src_epoch;
     }
     Resolved r;
-    r.t = host_tex_create(w, h, fmt);
+    r.t = scene_tex_create(w, h, fmt);
     r.tfmt = tfmt;
     const float z[4] = {};
     clear_color_tex(r.t, z, nullptr);
@@ -614,7 +664,7 @@ void do_resolve(const LswGpuDrawRec& r, bool copy = true, bool clears = true) {
         Rt* src = depth_src ? rt_depth(r.surf_info, r.depth_info) : rt_color(r.surf_info, r.color_info);
         // Build 210 (LOTR, the far blur PS 5E91DF66): on a capture frame, the depth a depth resolve copies, i.e. the scene's depth right
         // after the scene ([GLDUMPZ] resolve, dumpz_resolve_*.png: depth 0...1 as grey). The blur pass later sees a flat 0.99998.
-        if (src && depth_src && g_capture_frame && src->t.w >= 1280) {
+        if (src && depth_src && g_capture_frame && src->t.w >= 1280 && src->t.sn == 16) {   // full size only (reads 1280x720 storage pixels)
             static int n = 0, in_frame = 0; static uint64_t frame = ~0ull;
             if (frame != g_replay_serial) { frame = g_replay_serial; in_frame = 0; }
             if (in_frame++ < 3 && n++ < 30) {
@@ -706,25 +756,32 @@ void do_resolve(const LswGpuDrawRec& r, bool copy = true, bool clears = true) {
                 const int32_t cpu_dx = r.rs_dest_x, cpu_dy = r.rs_dest_y + (composite ? int(row) : 0);
                 if (cpu_resolve && mode == 0 && x0 >= 0 && y0 >= 0 && uint32_t(x1) <= src->t.w && uint32_t(y1) <= src->t.h && cpu_dx >= 0 && cpu_dy >= 0 &&
                     uint32_t(cpu_dx + w) <= cpu_dst.w && uint32_t(cpu_dy + h) <= cpu_dst.h && cpu_dst.tex && src->t.tex) {
+                    // A1: the copy in storage pixels (source and destination share the scale; the width from the source's mapped edges,
+                    // cut to the destination's storage).
+                    const int rx = sc_map(x0, src->t.sn), ry = sc_map(y0, src->t.sn);
+                    const int sdx = sc_map(cpu_dx, cpu_dst.sn), sdy = sc_map(cpu_dy, cpu_dst.sn);
+                    const int rw = std::min(sc_map(x1, src->t.sn) - rx, int(cpu_dst.sw()) - sdx), rh = std::min(sc_map(y1, src->t.sn) - ry, int(cpu_dst.sh()) - sdy);
+                    if (rw > 0 && rh > 0) {
                     static std::vector<float> buf;
                     const size_t comps = depth_src ? 1 : 4;
-                    buf.resize(size_t(w) * size_t(h) * comps);
+                    buf.resize(size_t(rw) * size_t(rh) * comps);
                     GLint prev_read = 0; glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prev_read);
                     glBindFramebuffer(GL_READ_FRAMEBUFFER, single_fbo(src->t));
                     glPixelStorei(GL_PACK_ALIGNMENT, 4);
                     const GLenum rfmt = depth_src ? GL_DEPTH_COMPONENT : GL_RGBA;
                     // Twice after a finish: under Mesa's glthread a read can return the previous read's data (run 206, [POSTDBG]).
                     glFinish();
-                    glReadPixels(x0, y0, w, h, rfmt, GL_FLOAT, buf.data());
+                    glReadPixels(rx, ry, rw, rh, rfmt, GL_FLOAT, buf.data());
                     glFinish();
-                    if (depth_src) read_depth_stencil(x0, y0, w, h, buf.data(), nullptr);   // build 211: the emulator's mixed-up depth undone
-                    else glReadPixels(x0, y0, w, h, rfmt, GL_FLOAT, buf.data());
+                    if (depth_src) read_depth_stencil(rx, ry, rw, rh, buf.data(), nullptr);   // build 211: the emulator's mixed-up depth undone
+                    else glReadPixels(rx, ry, rw, rh, rfmt, GL_FLOAT, buf.data());
                     if (copy_mul != 1.0f) for (float& v : buf) v *= copy_mul;
                     glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(prev_read));
                     glActiveTexture(GL_TEXTURE0);
                     glBindTexture(GL_TEXTURE_2D_ARRAY, cpu_dst.tex);
                     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-                    glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, cpu_dx, cpu_dy, 0, w, h, 1, depth_src ? GL_RED : GL_RGBA, GL_FLOAT, buf.data());
+                    glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, sdx, sdy, 0, rw, rh, 1, depth_src ? GL_RED : GL_RGBA, GL_FLOAT, buf.data());
+                    }
                     ++g_gl_epoch;   // read framebuffer and texture unit 0 changed: the draw loop's state cache starts over
                     static uint32_t n = 0;
                     if (++n <= 8 || (n & (n - 1)) == 0) { printf("[RESOLVECPU] %u copies through the CPU (last: %08X %dx%d %s, x%g)%c", n, r.rs_dest, w, h, depth_src ? "depth" : "colour", copy_mul, 10); fflush(stdout); }
@@ -743,7 +800,7 @@ void do_resolve(const LswGpuDrawRec& r, bool copy = true, bool clears = true) {
                         fflush(stdout);
                     }
                 }
-                if (g_capture_frame && r.rs_dest_pitch == 1280 && w == 1280 && h == 720) {   // Run 105: the copy just made, read back
+                if (g_capture_frame && r.rs_dest_pitch == 1280 && w == 1280 && h == 720 && dst->t.sn == 16) {   // Run 105: the copy just made, read back (full size only)
                     std::vector<uint8_t> px(size_t(1280) * 720 * 4);
                     glFinish(); glBindFramebuffer(GL_READ_FRAMEBUFFER, single_fbo(dst->t)); glPixelStorei(GL_PACK_ALIGNMENT, 1);
                     glReadPixels(0, 0, 1280, 720, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
@@ -820,7 +877,7 @@ const HostTex* resolved_view(uint32_t base, Resolved& src, uint32_t w, uint32_t 
     const uint64_t key = (uint64_t(base) << 32) ^ (uint64_t(w) << 16) ^ uint64_t(h) ^ (uint64_t(src.t.fmt) << 56);
     View& v = g_views[key];
     if (!v.t.tex) {
-        v.t = host_tex_create(w, h, src.t.fmt);
+        v.t = scene_tex_create(w, h, src.t.fmt);
         const float z[4] = {};
         clear_color_tex(v.t, z, nullptr);
     }
@@ -875,7 +932,7 @@ bool texture_source(uint32_t base, uint32_t tfmt, uint32_t w, uint32_t h, const 
         forget_fbos_of(c.t.tex); host_tex_free(c.t); c = Resolved{}; ++g_src_epoch;
     }
     if (!c.t.tex) {
-        c.t = host_tex_create(w, h, fmt);
+        c.t = scene_tex_create(w, h, fmt);
         const float z[4] = {};
         clear_color_tex(c.t, z, nullptr);
         c.frame = ~0ull;

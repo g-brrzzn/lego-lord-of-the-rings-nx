@@ -2277,6 +2277,7 @@ void postdbg_read(const HostTex& t, int x, int y, float out[4]) {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, single_fbo(t));
     // Run 206: single reads came back one call late (each returned the previous read's pixel; Mesa's glthread). Finish, read twice,
     // keep the second.
+    x = sc_map(x, t.sn); y = sc_map(y, t.sn);   // A1: the guest pixel's storage pixel
     glFinish();
     glReadPixels(x, y, 1, 1, GL_RGBA, GL_FLOAT, out);
     glFinish();
@@ -2329,7 +2330,7 @@ void postdbg_resolve(const LswGpuFrame& f, const LswGpuDrawRec& r, uint32_t rec_
         // target (k_16_16_16_16, -32...32; the host RGBA16 SNORM holds the value / 32): those are measured too, in Xenos units (x 32).
         const uint32_t sfmt = (r.color_info >> 16) & 0xF;
         const float aunit = sfmt == 5 && (src && src->t.fmt == 13) ? 32.0f : 1.0f;
-        if (src && src->t.tex && (sfmt == 3 || sfmt == 5 || sfmt == 6 || sfmt == 7) && x1 > x0 && y1 > y0) {
+        if (src && src->t.tex && src->t.sn == 16 && (sfmt == 3 || sfmt == 5 || sfmt == 6 || sfmt == 7) && x1 > x0 && y1 > y0) {   // full size only
             const int w = x1 - x0;
             std::vector<float> row(size_t(w) * 4);
             uint32_t hist[9] = {}; double band_sum[9] = {}; uint32_t band_n[9] = {};
@@ -2554,7 +2555,8 @@ GLenum blend_op(uint32_t o) {
 const GLenum kStencilOp[8] = {GL_KEEP, GL_ZERO, GL_REPLACE, GL_INCR, GL_DECR, GL_INVERT, GL_INCR_WRAP, GL_DECR_WRAP};
 
 // Render-target geometry of a draw: msx/msy = MSAA sample-space scale, rt_w/rt_h = target size.
-struct DrawTarget { uint32_t nrt = 1, msx = 1, msy = 1, rt_w = kSceneW, rt_h = kSceneH; };
+// sn: the target's storage scale in sixteenths (A1, gl_rt.inc sc_map); rt_w and rt_h stay guest pixels.
+struct DrawTarget { uint32_t nrt = 1, msx = 1, msy = 1, rt_w = kSceneW, rt_h = kSceneH, sn = 16; };
 
 bool g_polyofs_on = false;   // A/B state O
 bool g_sc_invalidate_pending = false;
@@ -2583,7 +2585,7 @@ void capture_probe(uint32_t draw_index, const DrawTarget& dt) {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(cur));
     glReadBuffer(GL_COLOR_ATTACHMENT0);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
-    const GLint sw = GLint(kSceneW * dt.msx), sh = GLint(kSceneH * dt.msy);
+    const GLint sw = GLint(sc_map(int32_t(kSceneW * dt.msx), dt.sn)), sh = GLint(sc_map(int32_t(kSceneH * dt.msy), dt.sn));
     glBlitFramebuffer(0, 0, sw, sh, 0, 0, kW, kH, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
     std::vector<uint32_t> px(kW * kH);
@@ -2654,7 +2656,7 @@ void zprobe(uint32_t draw_index, const DrawTarget& dt, const LswGpuDrawRec& r) {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(cur));
     glReadBuffer(GL_COLOR_ATTACHMENT0);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, p.fbo);
-    const GLint sw = GLint(kSceneW * dt.msx), sh = GLint(kSceneH * dt.msy);
+    const GLint sw = GLint(sc_map(int32_t(kSceneW * dt.msx), dt.sn)), sh = GLint(sc_map(int32_t(kSceneH * dt.msy), dt.sn));
     glBlitFramebuffer(0, 0, sw, sh, 0, 0, zp::kW, zp::kH, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
     static std::vector<uint32_t> px(zp::kW * zp::kH);
     static std::vector<float> z(zp::kW * zp::kH);
@@ -2737,7 +2739,8 @@ void apply_state(const LswGpuDrawRec& r, const DrawTarget& dt) {
     // subpixels, and the offset in depth units becomes about 2^24 host units, as for the guest's 24-bit depth on a float32 buffer.
     if (g_polyofs_on && (r.poly_scale != 0 || r.poly_offset != 0)) {
         glEnable(GL_POLYGON_OFFSET_FILL);
-        glPolygonOffset(r.poly_scale * (1.0f / 16.0f) * float(std::max(dt.msx, dt.msy)), r.poly_offset * 16777215.0f);
+        // A1: the slope factor per storage pixel is the guest's per guest pixel times the scale (sn / 16).
+        glPolygonOffset(r.poly_scale * (1.0f / 16.0f) * float(std::max(dt.msx, dt.msy)) * (float(dt.sn) * (1.0f / 16.0f)), r.poly_offset * 16777215.0f);
     } else {
         glDisable(GL_POLYGON_OFFSET_FILL);
     }
@@ -2775,17 +2778,26 @@ void apply_state(const LswGpuDrawRec& r, const DrawTarget& dt) {
     // Viewport / scissor / depth range in sample space (rows top-down).
     float vx = r.viewport[0] * dt.msx, vy = r.viewport[1] * dt.msy, vw = r.viewport[2] * dt.msx, vh = r.viewport[3] * dt.msy;
     if (vw <= 0 || vh <= 0) { vx = 0; vy = 0; vw = float(dt.rt_w); vh = float(dt.rt_h); }
+    if (dt.sn != 16) {   // A1: the viewport in storage pixels (NDC is relative to it, so the picture keeps its framing)
+        const float fs = float(dt.sn) * (1.0f / 16.0f);
+        vx *= fs; vy *= fs; vw *= fs; vh *= fs;
+    }
     glViewport(GLint(vx), GLint(vy), GLsizei(vw), GLsizei(vh));
     glDepthRangef(r.viewport[4], r.viewport[5]);
     glEnable(GL_SCISSOR_TEST);
-    if (r.scissor[2] && r.scissor[3])
-        glScissor(GLint(r.scissor[0] * dt.msx), GLint(r.scissor[1] * dt.msy), GLsizei(r.scissor[2] * dt.msx), GLsizei(r.scissor[3] * dt.msy));
-    else
-        glScissor(0, 0, GLsizei(dt.rt_w), GLsizei(dt.rt_h));
+    const GLsizei full_w = GLsizei(sc_map(int32_t(dt.rt_w), dt.sn)), full_h = GLsizei(sc_map(int32_t(dt.rt_h), dt.sn));
+    if (r.scissor[2] && r.scissor[3]) {
+        const int sx0 = int(r.scissor[0] * dt.msx), sy0 = int(r.scissor[1] * dt.msy);
+        const int sx1 = sx0 + int(r.scissor[2] * dt.msx), sy1 = sy0 + int(r.scissor[3] * dt.msy);
+        const int X0 = sc_map(sx0, dt.sn), Y0 = sc_map(sy0, dt.sn);
+        glScissor(X0, Y0, sc_map(sx1, dt.sn) - X0, sc_map(sy1, dt.sn) - Y0);
+    } else {
+        glScissor(0, 0, full_w, full_h);
+    }
     if (gl_dbg() == 1 || gl_dbg() == 2) {
         glDisable(GL_DEPTH_TEST); glDisable(GL_STENCIL_TEST); glDisable(GL_CULL_FACE);
         for (uint32_t i = 0; i < 4; ++i) { glDisablei(GL_BLEND, i); glColorMaski(i, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE); }
-        glScissor(0, 0, GLsizei(dt.rt_w), GLsizei(dt.rt_h));
+        glScissor(0, 0, full_w, full_h);
     }
 }
 
@@ -2984,7 +2996,13 @@ __attribute__((noinline)) void depth_restore_maybe(const LswGpuFrame& f, const L
     glDisable(GL_BLEND); glDisable(GL_STENCIL_TEST); glDisable(GL_CULL_FACE); glDisable(GL_POLYGON_OFFSET_FILL);
     glEnable(GL_DEPTH_TEST); glDepthFunc(GL_ALWAYS); glDepthMask(GL_TRUE);
     glEnable(GL_SCISSOR_TEST);
-    glViewport(0, 0, GLsizei(drt->t.w), GLsizei(kRtH));
+    // A1: storage pixels; the source textures (composite, parts) share the target's scale, so a part's row offset maps like an edge.
+    const uint32_t ssn = drt->t.sn;
+    auto scissor_rows = [ssn](int x0, int y0, int x1, int y1) {
+        const int X0 = sc_map(x0, ssn), Y0 = sc_map(y0, ssn);
+        glScissor(X0, Y0, sc_map(x1, ssn) - X0, sc_map(y1, ssn) - Y0);
+    };
+    glViewport(0, 0, GLsizei(drt->t.sw()), GLsizei(drt->t.sh()));
     // The resolve may be in parts, one predicated tile each, the next at the row its predecessor ends (0x12453000 = 0x121D3000 + 512 rows).
     int y = 0;
     uint32_t pbase = base;
@@ -2992,7 +3010,7 @@ __attribute__((noinline)) void depth_restore_maybe(const LswGpuFrame& f, const L
     if (comp && sx1 > sx0 && sy1 > sy0) {
         glBindTexture(GL_TEXTURE_2D_ARRAY, comp->tex);
         glUniform2i(u_off, 0, 0);
-        glScissor(sx0, sy0, sx1 - sx0, sy1 - sy0);
+        scissor_rows(sx0, sy0, sx1, sy1);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         px = uint64_t(sx1 - sx0) * uint64_t(sy1 - sy0);
         // Build 211 (emulator runs 314-315, [GLDUMPZ] with the read-back fixed): the stitched composite holds only the first tile (rows
@@ -3019,8 +3037,8 @@ __attribute__((noinline)) void depth_restore_maybe(const LswGpuFrame& f, const L
             const int y0 = std::max(row, sy0), y1 = std::min(row + rows, sy1);
             if (y1 <= y0) continue;
             glBindTexture(GL_TEXTURE_2D_ARRAY, q.t.tex);
-            glUniform2i(u_off, 0, -row);
-            glScissor(sx0, y0, sx1 - sx0, y1 - y0);
+            glUniform2i(u_off, 0, -sc_map(row, ssn));
+            scissor_rows(sx0, y0, sx1, y1);
             glDrawArrays(GL_TRIANGLES, 0, 3);
             px += uint64_t(sx1 - sx0) * uint64_t(y1 - y0);
         }
@@ -3030,8 +3048,8 @@ __attribute__((noinline)) void depth_restore_maybe(const LswGpuFrame& f, const L
         const int y0 = std::max(y, sy0), y1 = std::min(y + rows, sy1);
         if (y1 > y0 && sx1 > sx0) {
             glBindTexture(GL_TEXTURE_2D_ARRAY, part->t.tex);
-            glUniform2i(u_off, 0, -y);
-            glScissor(sx0, y0, sx1 - sx0, y1 - y0);
+            glUniform2i(u_off, 0, -sc_map(y, ssn));
+            scissor_rows(sx0, y0, sx1, y1);
             glDrawArrays(GL_TRIANGLES, 0, 3);
             px += uint64_t(sx1 - sx0) * uint64_t(y1 - y0);
         }
@@ -3081,8 +3099,127 @@ void dump_capture_glsl(const LswGlShader* s) {
 }
 
 // What present_frame shows: a resolve target / render target (top-down rows) or the scene FBO.
-struct PresentSrc { GLuint fbo = 0; uint32_t w = kSceneW, h = kSceneH; };
+// w, h: the picture in guest pixels; sw, sh: its GL storage (smaller under A1's scale, present_frame scales it up).
+struct PresentSrc { GLuint fbo = 0; uint32_t w = kSceneW, h = kSceneH, sw = kSceneW, sh = kSceneH; };
+PresentSrc present_of(const HostTex& t, uint32_t w, uint32_t h) {
+    return {single_fbo(t), w, h, uint32_t(sc_map(int32_t(w), t.sn)), uint32_t(sc_map(int32_t(h), t.sn))};
+}
 HostTex g_last_good;          // last complete frame (shown while a frame is held for compiling programs)
+
+// A1: reads a w x h picture whose storage in `fbo` is sw x sh, scaled up as present_frame shows it (bilinear), into out (RGBA8).
+// The storage is read as it is and scaled up on the CPU: on Ryubing a framebuffer blit of a render target reads a stale, cropped
+// picture (open problem 2), and the first version (a GPU blit, then the read) dumped the emulator's 320-column crop (run 353).
+void read_rgba8_shown(GLuint fbo, uint32_t sw, uint32_t sh, uint32_t w, uint32_t h, uint8_t* out) {
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    if (sw == w && sh == h) { glReadPixels(0, 0, GLsizei(w), GLsizei(h), GL_RGBA, GL_UNSIGNED_BYTE, out); return; }
+    static std::vector<uint8_t> src;
+    src.resize(size_t(sw) * sh * 4);
+    // Twice after a finish, as the CPU resolve path: run 354's first dump of the frame came back all zero and each later one
+    // looked like the one before (Mesa glthread handing back the previous read, run 206).
+    glFinish();
+    glReadPixels(0, 0, GLsizei(sw), GLsizei(sh), GL_RGBA, GL_UNSIGNED_BYTE, src.data());
+    glFinish();
+    glReadPixels(0, 0, GLsizei(sw), GLsizei(sh), GL_RGBA, GL_UNSIGNED_BYTE, src.data());
+    const float fx = float(sw) / float(w), fy = float(sh) / float(h);
+    for (uint32_t y = 0; y < h; ++y) {
+        const float v = std::max(0.0f, (float(y) + 0.5f) * fy - 0.5f);
+        const uint32_t y0 = std::min(uint32_t(v), sh - 1), y1 = std::min(y0 + 1, sh - 1);
+        const float b = v - float(y0);
+        for (uint32_t x = 0; x < w; ++x) {
+            const float u = std::max(0.0f, (float(x) + 0.5f) * fx - 0.5f);
+            const uint32_t x0 = std::min(uint32_t(u), sw - 1), x1 = std::min(x0 + 1, sw - 1);
+            const float a = u - float(x0);
+            const uint8_t* p00 = &src[(size_t(y0) * sw + x0) * 4];
+            const uint8_t* p01 = &src[(size_t(y0) * sw + x1) * 4];
+            const uint8_t* p10 = &src[(size_t(y1) * sw + x0) * 4];
+            const uint8_t* p11 = &src[(size_t(y1) * sw + x1) * 4];
+            uint8_t* o = &out[(size_t(y) * w + x) * 4];
+            for (int c = 0; c < 4; ++c) {
+                const float top = p00[c] + (p01[c] - p00[c]) * a, bot = p10[c] + (p11[c] - p10[c]) * a;
+                o[c] = uint8_t(top + (bot - top) * b + 0.5f);
+            }
+        }
+    }
+}
+
+// ---- A1: change of the internal resolution scale (build 223; docs/08-plan-30fps-handheld.md) -------------------------------------
+// Between frames, every scene texture (render targets, resolve targets, composites, sized views) is copied into new storage at the new
+// scale (nearest) and the old one freed, so content the game drew once (a snapshot, a texture rendered at load) survives the change.
+// A handed-over destination becomes a plain texture; spare storages and their views are freed; the stitch regions keep (guest units).
+HostTex rescaled_copy(const HostTex& t, uint32_t sn) {
+    HostTex n = host_tex_create(t.w, t.h, t.fmt, sn);
+    const GLuint rf = single_fbo(t), df = single_fbo(n);
+    glDisable(GL_SCISSOR_TEST);
+    glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDepthMask(GL_TRUE);
+    glStencilMask(0xFF);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, rf);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, df);
+    const GLbitfield mask = t.fmt == kDxgiD32S8 ? GLbitfield(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT) : GLbitfield(GL_COLOR_BUFFER_BIT);
+    glBlitFramebuffer(0, 0, GLint(t.sw()), GLint(t.sh()), 0, 0, GLint(n.sw()), GLint(n.sh()), mask, GL_NEAREST);
+    glEnable(GL_SCISSOR_TEST);
+    return n;
+}
+uint64_t g_scene_rescales = 0;
+void scene_rescale(uint32_t sn) {
+    const uint32_t old = g_res_sn;
+    const uint64_t t0 = gp_now();
+    // Nouveau frees a deleted texture's memory only once the GPU is past it, so without a wait the old and the new storage would both
+    // be held until the end (run 355: up to 288 MB of targets at full size, ~390 MB free on the console in the level): a glFinish
+    // after every 64 MB of new storage keeps the extra to about that much.
+    uint64_t since_wait = 0;
+    auto swap_in = [sn, &since_wait](HostTex& t) {
+        if (!t.tex) return;
+        HostTex n = rescaled_copy(t, sn);
+        host_tex_free(t);
+        t = n;
+        since_wait += uint64_t(n.sw()) * n.sh() * 8;   // an upper bound per pixel (RGBA16, D32S8)
+        if (since_wait >= (64ull << 20)) { glFinish(); since_wait = 0; }
+    };
+    for (auto& kv : g_rts) swap_in(kv.second.t);
+    for (auto& kv : g_resolved) {
+        Resolved& r = kv.second;
+        if (!r.t.tex) continue;
+        if (r.handed) {   // a view of a target's storage: copied out, the storage goes to the spares (freed below)
+            HostTex n = rescaled_copy(r.t, sn);
+            resolved_free_tex(r);
+            r.t = n;
+        } else {
+            swap_in(r.t);
+        }
+    }
+    for (auto& kv : g_composed) swap_in(kv.second.t);
+    for (auto& kv : g_views) swap_in(kv.second.t);
+    for (auto& kv : g_storage_views) { forget_fbos_of(kv.second); glDeleteTextures(1, &kv.second); }
+    g_storage_views.clear();
+    for (HostTex& t : g_spare_storage) host_tex_free(t);
+    g_spare_storage.clear();
+    host_tex_free(g_last_good);
+    for (auto& kv : g_cube2d) if (kv.second) glDeleteTextures(1, &kv.second);   // keyed by texture names, some of which were just freed
+    g_cube2d.clear();
+    g_res_sn = sn;
+    ++g_src_epoch;
+    ++g_gl_epoch;
+    ++g_scene_rescales;
+    printf("[RESSCALE] replay %llu: scene targets at %u/16 of each side (was %u/16): 1280x720 drawn as %dx%d; %zu render targets, %zu resolve "
+           "targets, %zu composites, %zu views copied in %.1f ms (CPU); %llu MB in targets%c", (unsigned long long)g_replays, sn, old,
+           sc_map(1280, sn), sc_map(720, sn), g_rts.size(), g_resolved.size(), g_composed.size(), g_views.size(), (gp_now() - t0) / 1e6,
+           (unsigned long long)(g_rt_bytes >> 20), 10);
+    fflush(stdout);
+}
+// The scale wanted for the next replay: an A/B letter (ab_cycle_tick: 8 = 14/16, 6 = 12/16, 9 = 10/16), else LSWTCS_RESSCALE (a fraction,
+// 0.5-1.0, taken to the nearest sixteenth), else full size. Called before each replay on the render thread.
+uint32_t g_res_sn_ab = 0;
+void res_scale_tick() {
+    static const uint32_t env_sn = [] {
+        const char* e = getenv("LSWTCS_RESSCALE");
+        if (!e || !*e) return 16u;
+        return uint32_t(std::clamp(int(atof(e) * 16.0 + 0.5), 8, 16));
+    }();
+    const uint32_t want = g_res_sn_ab ? g_res_sn_ab : env_sn;
+    if (want != g_res_sn) scene_rescale(want);
+}
 uint64_t g_frames_held = 0;
 uint64_t g_stall_replay = 0;  // DIAG (LSWTCS_STALLSHOTS): last replay that took 1 s or more
 
@@ -4223,6 +4360,9 @@ void ab_cycle_tick() {
     g_deadclear_ab = has('2');   // 2 (build 218): clear rectangles whose depth target nothing reads are not issued (plan_dead_clears)
     g_restore_skip_ab = has('3');   // 3 (build 219): with i, the depth restore skips the stitched second tile's stale part
     g_arena_async_ab = has('5');    // 5 (build 220): the arena copy on a helper thread while the frame is planned (arena_copy_start)
+    // 8, 6, 9 (build 223, A1 of docs/08-plan-30fps-handheld.md): the scene drawn at 14/16, 12/16 or 10/16 of each side (1280x720 as
+    // 1120x630, 960x540, 800x450) and scaled up at the present (res_scale_tick, scene_rescale). None of them: LSWTCS_RESSCALE, else full.
+    g_res_sn_ab = has('6') ? 12u : has('8') ? 14u : has('9') ? 10u : 0u;
     lsw_shm_frame_hash_set(has('H'));
     lsw_free_main_ab_set(has('y'));   // y (stage 2): the main guest thread beside the turn, on core 2 at 0x3B
     lsw_free_job_ab_set(has('j'));    // j (gameplay 10): the job workers beside the turn, on core 1 at 0x3B
@@ -4985,7 +5125,7 @@ PresentSrc replay() {
                        (unsigned long long)g_replays, waiting, f.draws.size(), queued, (unsigned long long)g_frames_held);
                 fflush(stdout);
             }
-            if (g_last_good.tex) present = {single_fbo(g_last_good), kSceneW, kSceneH};
+            if (g_last_good.tex) present = present_of(g_last_good, kSceneW, kSceneH);
             return present;
         }
     }
@@ -5228,7 +5368,7 @@ PresentSrc replay() {
                 }
             Rt* drt = rt_depth(r.surf_info, r.depth_info);
             if (!drt || fail) { rp_close(RP_RT, t_rt, t_rt_in); ++no_rt; continue; }
-            dt.nrt = nrt; dt.rt_w = drt->t.w; dt.rt_h = kRtH;
+            dt.nrt = nrt; dt.rt_w = drt->t.w; dt.rt_h = kRtH; dt.sn = drt->t.sn;
             const GLuint fbo = draw_fbo(crts, nrt, drt);
             g_sc.sync();
             g_sc.bind_fbo(fbo);
@@ -5479,9 +5619,8 @@ PresentSrc replay() {
                     if (by_ps) ++ps_dumped[pskey];
                     std::vector<uint8_t> px(size_t(1280) * 720 * 4);
                     glFinish();
-                    glBindFramebuffer(GL_READ_FRAMEBUFFER, g_sc.fbo);
-                    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-                    glReadPixels(0, 0, 1280, 720, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+                    // A1: the target's 1280x720 corner, scaled up as shown when the scene is drawn smaller.
+                    read_rgba8_shown(g_sc.fbo, uint32_t(sc_map(1280, dt.sn)), uint32_t(sc_map(720, dt.sn)), 1280, 720, px.data());
                     uint64_t sum = 0; uint32_t nz = 0, mx = 0;
                     for (size_t i = 0; i < px.size(); i += 4) { const uint32_t m = std::max({px[i], px[i + 1], px[i + 2]}); nz += m != 0; mx = std::max(mx, m); sum += px[i] + px[i + 1] + px[i + 2]; px[i + 3] = 255; }
                     char nm[64], path[160];
@@ -5494,7 +5633,7 @@ PresentSrc replay() {
                     // Build 210 (LOTR, the far blur PS 5E91DF66 softening the player): with a per-shader dump, also read the draw's depth and
                     // stencil (the quad writes neither, so this is what it was tested against). dumpz_*.png: depth 0...1 as grey, stencil
                     // in red; [GLDUMPZ] prints a histogram and a few points.
-                    if (by_ps && (r.depthcontrol & 3)) {
+                    if (by_ps && (r.depthcontrol & 3) && dt.sn == 16) {   // full size only (reads 1280x720 storage pixels)
                         std::vector<float> z(size_t(1280) * 720); std::vector<uint8_t> st(size_t(1280) * 720);
                         read_depth_stencil(0, 0, 1280, 720, z.data(), st.data());
                         uint32_t hist[6] = {}, sth[4] = {};   // < 0.9, 0.9-0.95, 0.95-0.9598, 0.9598-0.99, 0.99-<1, 1
@@ -5523,9 +5662,8 @@ PresentSrc replay() {
                 if (dumped < 12) { ++dumped;
                     std::vector<uint8_t> px(size_t(1280) * 720 * 4);
                     glFinish();
-                    glBindFramebuffer(GL_READ_FRAMEBUFFER, g_sc.fbo);
-                    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-                    glReadPixels(0, 0, 1280, 720, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+                    // A1: the target's 1280x720 corner, scaled up as shown when the scene is drawn smaller.
+                    read_rgba8_shown(g_sc.fbo, uint32_t(sc_map(1280, dt.sn)), uint32_t(sc_map(720, dt.sn)), 1280, 720, px.data());
                     uint32_t nz = 0; for (size_t i = 0; i < px.size(); i += 4) { nz += (px[i] | px[i + 1] | px[i + 2]) != 0; px[i + 3] = 255; }
                     char nm[48], path[128]; snprintf(nm, sizeof nm, "rt_after_%u.png", draw_i - 1); lsw_log_path(path, sizeof path, nm);
                     printf("[GLRTDUMP] draw #%u: %u of %u pixels non-black, saved %s dt.rt_w=%u msx=%u\n", draw_i - 1, nz, 1280u * 720u, path, dt.rt_w, dt.msx); fflush(stdout);
@@ -5562,39 +5700,40 @@ PresentSrc replay() {
         note_dest_used(f.swap_fb & 0x1FFFFFFFu);   // the presented frame is a use
         auto it = g_resolved.find(f.swap_fb & 0x1FFFFFFFu);
         if (f.swap_fb && it != g_resolved.end() && it->second.t.tex) {
-            present = {single_fbo(it->second.t), std::min<uint32_t>(it->second.t.w, kSceneW), std::min<uint32_t>(it->second.t.h, kSceneH)};
+            present = present_of(it->second.t, std::min<uint32_t>(it->second.t.w, kSceneW), std::min<uint32_t>(it->second.t.h, kSceneH));
             shown = "resolve";
         } else {
             auto ct = g_rts.find((uint64_t(g_rt_pool) << 56) | (uint64_t(0) << 40) | (uint64_t(1280) << 16) | uint64_t(kDxgiRGBA8));
-            if (ct != g_rts.end() && ct->second.t.tex) { present = {single_fbo(ct->second.t), kSceneW, kSceneH}; shown = "RT0"; }
+            if (ct != g_rts.end() && ct->second.t.tex) { present = present_of(ct->second.t, kSceneW, kSceneH); shown = "RT0"; }
         }
         if (g_capture_frame) {   // Run 102: what the present shows
             printf("[GLPRESENT] replay %llu shown=%s swap_fb=%08X present fbo %u %ux%u; resolved targets:", (unsigned long long)g_replays, shown, f.swap_fb, present.fbo, present.w, present.h);
             for (const auto& kv : g_resolved) printf(" %08X(%ux%u)", kv.first, kv.second.t.w, kv.second.t.h);
             printf("\n"); fflush(stdout);
             {   // Run 104: the resolve target and colour RT 0 at the end of the frame, as PNG
-                auto dump = [&](GLuint fbo, const char* what) {
+                auto dump = [&](const PresentSrc& ps, const char* what) {   // A1: storage ps.sw x ps.sh, saved at 1280x720 as shown
                     std::vector<uint8_t> px(size_t(1280) * 720 * 4);
-                    glFinish(); glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo); glPixelStorei(GL_PACK_ALIGNMENT, 1);
-                    glReadPixels(0, 0, 1280, 720, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+                    glFinish();
+                    read_rgba8_shown(ps.fbo, ps.sw, ps.sh, 1280, 720, px.data());
                     uint32_t nz = 0, rmax = 0; for (size_t i = 0; i < px.size(); i += 4) { if (px[i] | px[i + 1] | px[i + 2]) { ++nz; rmax = std::max<uint32_t>(rmax, uint32_t((i / 4) % 1280)); } px[i + 3] = 255; }
                     char nm[64], path[128]; snprintf(nm, sizeof nm, "end_%s_%llu.png", what, (unsigned long long)g_replays); lsw_log_path(path, sizeof path, nm);
                     printf("[GLPRESENT] %s: %u non-black pixels, rightmost non-black column %u, saved %s\n", what, nz, rmax, path); fflush(stdout);
                     save_png(path, std::move(px), 1280, 720);
                 };
-                dump(present.fbo, "present");
+                dump(present, "present");
                 auto ct = g_rts.find((uint64_t(g_rt_pool) << 56) | (uint64_t(0) << 40) | (uint64_t(1280) << 16) | uint64_t(kDxgiRGBA8));
-                if (ct != g_rts.end() && ct->second.t.tex) dump(single_fbo(ct->second.t), "rt0");
+                if (ct != g_rts.end() && ct->second.t.tex) dump(present_of(ct->second.t, 1280, 720), "rt0");
                 else { printf("[GLPRESENT] no RT0 with the present key\n"); }
             }
         }
         if (g_num_workers > 0 && !prog_wait_mode()) {   // keep this complete frame for frames held while programs compile
-            if (!g_last_good.tex) g_last_good = host_tex_create(kSceneW, kSceneH, kDxgiRGBA8);
+            if (!g_last_good.tex) g_last_good = host_tex_create(kSceneW, kSceneH, kDxgiRGBA8, g_res_sn);   // A1: at the scene's scale
+            const GLuint lg = single_fbo(g_last_good);
             glDisable(GL_SCISSOR_TEST);
             glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
             glBindFramebuffer(GL_READ_FRAMEBUFFER, present.fbo);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, single_fbo(g_last_good));
-            glBlitFramebuffer(0, 0, GLint(present.w), GLint(present.h), 0, 0, GLint(present.w), GLint(present.h),
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, lg);
+            glBlitFramebuffer(0, 0, GLint(present.sw), GLint(present.sh), 0, 0, GLint(present.sw), GLint(present.sh),
                               GL_COLOR_BUFFER_BIT, GL_NEAREST);
             glEnable(GL_SCISSOR_TEST);
         }
@@ -5781,9 +5920,7 @@ void maybe_capture(const PresentSrc& src) {
     std::vector<uint8_t> px;
     try { px.resize(size_t(w) * h * 4); }
     catch (const std::bad_alloc&) { printf("[GLSHOT] skipped: out of memory\n"); fflush(stdout); return; }
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, src.fbo);
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(0, 0, GLsizei(w), GLsizei(h), GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    read_rgba8_shown(src.fbo, src.sw, src.sh, w, h, px.data());   // A1: a scaled picture saved at its shown size
     uint32_t differ = 0;
     for (size_t i = 0; i < px.size(); i += 4) {
         px[i + 3] = 255;   // alpha as the window shows it (opaque)
@@ -5817,7 +5954,7 @@ void hist_record(const PresentSrc& src) {
     glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, src.fbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dst);
-    glBlitFramebuffer(0, 0, GLint(src.w), GLint(src.h), 0, 0, GLint(kHistW), GLint(kHistH), GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    glBlitFramebuffer(0, 0, GLint(src.sw), GLint(src.sh), 0, 0, GLint(kHistW), GLint(kHistH), GL_COLOR_BUFFER_BIT, GL_LINEAR);
     glBindFramebuffer(GL_FRAMEBUFFER, g_scene_fbo);
     glEnable(GL_SCISSOR_TEST);
     ++g_gl_epoch;
@@ -5983,9 +6120,7 @@ PresentSrc untile_check(const PresentSrc& shown) {
     std::vector<uint8_t> merged, unmerged, merged2;
     auto read = [w, h](const PresentSrc& src, std::vector<uint8_t>& px) {
         px.resize(size_t(w) * h * 4);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, src.fbo);
-        glPixelStorei(GL_PACK_ALIGNMENT, 1);
-        glReadPixels(0, 0, GLsizei(w), GLsizei(h), GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+        read_rgba8_shown(src.fbo, src.sw, src.sh, w, h, px.data());
         for (size_t k = 3; k < px.size(); k += 4) px[k] = 255;
     };
     read(shown, merged);
@@ -6045,9 +6180,7 @@ PresentSrc exact_check(const PresentSrc& shown) {
     std::vector<uint8_t> off, on, off2;
     auto read = [w, h](const PresentSrc& src, std::vector<uint8_t>& px) {
         px.resize(size_t(w) * h * 4);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, src.fbo);
-        glPixelStorei(GL_PACK_ALIGNMENT, 1);
-        glReadPixels(0, 0, GLsizei(w), GLsizei(h), GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+        read_rgba8_shown(src.fbo, src.sw, src.sh, w, h, px.data());
         for (size_t k = 3; k < px.size(); k += 4) px[k] = 255;
     };
     g_replay_same = true;
@@ -6131,7 +6264,7 @@ void maybe_resdump() {
     lsw_log_path(res_dir, sizeof res_dir, res_name);
     mkdir(res_dir, 0777);
     auto dump = [&res_dir](const HostTex& tex, uint32_t name, uint32_t rows, const char* prefix = "res") {
-        const uint32_t w = tex.w, h = std::min(tex.h, rows);
+        const uint32_t w = tex.sw(), h = std::min(tex.sh(), uint32_t(std::max(1, sc_map(int32_t(rows), tex.sn))));   // A1: storage pixels
         constexpr uint32_t kStrip = 64;
         const bool depth = tex.fmt == kDxgiR32F;
         const float zlo = zr.first, zhi = zr.second;
@@ -6201,7 +6334,8 @@ void present_frame(const PresentSrc& src) {
         glClear(GL_COLOR_BUFFER_BIT);
     }
     // Source rows are top-down; the window's are bottom-up.
-    glBlitFramebuffer(0, 0, GLint(src.w), GLint(src.h), 0, kSceneH, GLint(src.w), GLint(kSceneH - src.h),
+    // A1: a scaled picture (sw x sh of storage) is drawn up to w x h here, bilinear.
+    glBlitFramebuffer(0, 0, GLint(src.sw), GLint(src.sh), 0, kSceneH, GLint(src.w), GLint(kSceneH - src.h),
                       GL_COLOR_BUFFER_BIT, GL_LINEAR);
     glBindFramebuffer(GL_FRAMEBUFFER, g_scene_fbo);
     glEnable(GL_SCISSOR_TEST);
@@ -6791,6 +6925,7 @@ void render_thread_main() {
             g_pipe_cv.wait(lk, [] { return g_pipe_up_done == g_pipe_up_queued && g_pipe_swap_done + 1 >= g_pipe_swap_queued; });
         }
         ab_cycle_tick();
+        res_scale_tick();   // A1: the scene's scale for this replay (between frames)
         const uint64_t t0 = gp_now();
         if (!g_glpipe) span_begin();
         PresentSrc shown = replay();
