@@ -7,7 +7,7 @@ usage: python tools/tick_paths.py <stdout.log> [--from-line N] [--min-secs 4.5] 
 Lines read: the window header ("[TICKPROF] window W tag T: ..."), first-level nodes ("[TICKPROF]  <fn> <ms> (x<calls>, CPU <ms>)
 self <ms>") and deeper nodes ("[TICKPROF]   d<depth> <fn1>><fn2>>...><fn> <ms> (x<calls>) self <ms>"). A node not printed in a window
 (under 0.2 ms a tick there) counts as 0 in that window's median. With the A/B letter V, the window after a state that turned
-the timers off still holds the few ticks that ran before they stopped: --min-ticks leaves those out (run 378). Menus and level
+the timers off still holds the few ticks that ran before they stopped: --min-ticks leaves those out (run 379). Menus and level
 differ: start at a line inside the level (--from-line). --self-top: the paths with the most self time (wall time outside their
 timed callees: their own code and untimed callees), the places to look at first.
 """

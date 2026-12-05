@@ -2429,7 +2429,7 @@ Gabriel: "trouxe os logs do gameplay 18, pode analisar". Archive `private/runs/c
 - **Asked Gabriel:** the lowest acceptable scale (captures in `private/console/gameplay18-capturas/`), and whether gameplay 18
   was closed at ~8.3 min or froze.
 
-## Build 224: the main-thread timers as a calling-context tree, eight levels deep (5 December 2026, run 378)
+## Build 224: the main-thread timers as a calling-context tree, eight levels deep (5 December 2026, run 379; the side session used runs 371-378)
 
 - **Why:** gameplay 18 put ~95 % of the main thread's ~42 ms of CPU a frame in 82769148 and 82495BA8, whose work is reached
   through function pointers; hwprof's 8-frame chains reach 82769148 in only 14.8 % of main's samples and 82495BA8 in 5.7 %.
@@ -2458,7 +2458,7 @@ Gabriel: "trouxe os logs do gameplay 18, pode analisar". Archive `private/runs/c
   stack scan. Self time is the trustworthy number there (recipe 31). Main's lock wait (`svcArbitrateLock` self) per state:
   17.1 % full, 18.7 % 7/8, 16.7 % 3/4, 9.1 % 5/8: the D3D lock wait did not shrink at 7/8 and 3/4 although the GPU did, so it
   follows something besides the GPU there (the turn or the render thread: not separated).
-- **Emulator, run 378 (build 224 emulator, `play --secs 120`, states `...1i375` and `...1i375V` every 10 s):** level at 202 s,
+- **Emulator, run 379 (build 224 emulator, `play --secs 120`, states `...1i375` and `...1i375V` every 10 s):** level at 202 s,
   script done at 354 s, 0 crash lines, sound on. 26 `[TICKPROF]` windows, only in `V` windows but for a few ticks in the window
   after each switch-off (`--min-ticks 30` in `tick_paths.py` and `tick_states.py` leaves them out). In the level: 21,600 timed
   calls a tick, up to 1,861 of 8,192 nodes, 0 calls lost; root 29.4 ms a tick, CPU 25.4 (emulator). The tree (emulator ms, not the

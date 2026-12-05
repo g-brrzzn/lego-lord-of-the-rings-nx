@@ -7,7 +7,7 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 
 - **Last commit:** build 224 (progress log's last section): the main-thread timers as a calling-context tree, seven levels below
   the root sub_8277D1D8, ~560 functions, ~0.75 MB, A/B letter `V` (or `LSWTCS_TICKPROF=1`), read with `tools/tick_paths.py`;
-  `free_report` reads the clock once every 256 calls (`LSWTCS_FREEREPORT_EVERY=1` = old). Emulator run 378: tree whole, 0 crash
+  `free_report` reads the clock once every 256 calls (`LSWTCS_FREEREPORT_EVERY=1` = old). Emulator run 379: tree whole, 0 crash
   lines. Build 224a before it: A1's viewport edges round as `sc_map` (the band; `LSWTCS_RESVPTRUNC=1` = old). Build 223: A1
   (states `8` 7/8, `6` 3/4, `9` 5/8, `LSWTCS_RESSCALE`) and C1. Default states `MPSHBIkwregdqnbmyz1i375`.
 - **Gameplay 18 (223p, handheld) answered A1 and C1:** GPU draws..present 43.1 ms full, 36.2 at 7/8, 30.6 at 3/4, 26.0 at 5/8;
@@ -38,7 +38,7 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   full from gameplay 16, 7/8, 3/4, 5/8; the band in two of them is fixed in 224a), and whether gameplay 18 was closed at ~8.3 min
   (log ends at 500.5 s, right after the 31st scale change, no crash.log) or froze.
 - **C1's tree (build 224):** gameplay 19's `V` windows give the console's tree: `python tools/tick_paths.py <stdout.log>
-  --from-line <script's end> --tag <V's tag>` (`--self-top`: where the own time sits). Leads from emulator run 378 (emulator ms):
+  --from-line <script's end> --tag <V's tag>` (`--self-top`: where the own time sits). Leads from emulator run 379 (emulator ms):
   82811780 (a linked-list walk under 82495BA8 > 82762898 > 82812DF8 > 828126A8) ~4 ms of own time in one call a frame; 825C2D40
   2.3 (x7, under 825D7130 > 827D0C78); under 82769148: 82812FF8 3.7 (827F5160 x1,522 a frame), 8260F198 2.6, 825F6540 2.4. The
   cut (C2) is a native version of the heaviest walk, or skipping work, once the console confirms which.
