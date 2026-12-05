@@ -5350,11 +5350,65 @@ static inline uint64_t slot_now() {
 static bool slotpatch_on() { static const bool on = [] { const char* e = getenv("LSWTCS_SLOTPATCH"); return e && e[0] == '1'; }(); return on; }
 struct ImlSnap { uint32_t pkt, ucode, dwords, chained, put; uint64_t hash, t; };
 static ImlSnap g_imlsnap[16384];
+// [FCRACE] (same switch): the same for LOAD_ALU_CONSTANT (constants loaded from memory when the walk reaches the packet): the source
+// memory's hash at the submit against at the walk, per constant type (0 float, 1 fetch, 2 bool, 3 loop, 4 registers).
+struct LalSnap { uint32_t pkt, src, dwords, ctype; uint64_t hash, t; };
+static LalSnap g_lalsnap[32768];
+static uint64_t g_fcrace_checked[5], g_fcrace_changed[5], g_fcrace_unknown = 0;
 static inline uint64_t slot_ucode_hash(uint32_t gaddr, uint32_t dwords) {   // gl_bridge.cc hash_ucode over the guest bytes
     const uint32_t* p = reinterpret_cast<const uint32_t*>(g_base + gaddr);
     uint64_t h = 1469598103934665603ull;
     for (uint32_t i = 0; i < dwords; ++i) { h ^= p[i]; h *= 1099511628211ull; }
     return h ^ dwords;
+}
+// ── [VSIMEM] (side session, 5 Dec 2026; stretched triangles) ─────────────────────────────────────────────────────────────────
+// The 360's IM_LOAD copies a shader's microcode into the GPU's instruction memory when the command processor reaches the packet;
+// the draws after it run that copy. LOTR's D3D patches vertex shader slots in place (vfetch strides, sub_82D20D20) once GET has
+// passed the slot's fence. A draw recorded after an IM_LOAD with no IM_LOAD of its own (D3D still has that shader bound, e.g. the
+// first draw of the next segment) can be walked after D3D re-patched the slot for a later draw; our walk read the slot at the draw
+// and ran another stream's stride (runs 360-376: the buffer fits another patch's stride; the draw's last VS IM_LOAD is in the
+// previous segment). LSWTCS_VSIMEM=1 snapshots the VS microcode at each VS IM_LOAD (content-addressed, so the bridge's
+// pointer-keyed memos stay right; never freed, at most 8,192 contents) and gives the draws that copy, as the GPU does.
+// With LSWTCS_SLOTPATCH=1 it also counts the draws whose slot bytes changed since their IM_LOAD.
+static bool vsimem_on() { static const bool on = [] { const char* e = getenv("LSWTCS_VSIMEM"); return e && e[0] == '1'; }(); return on; }
+static std::unordered_map<uint64_t, std::unique_ptr<std::vector<uint32_t>>> g_vsimem_map;
+static const uint32_t* g_vsimem_ptr = nullptr;   // the copy taken at the current VS's IM_LOAD (nullptr: none, read the guest bytes)
+static uint32_t g_vsimem_addr = 0, g_vsimem_n = 0;
+static uint64_t g_vsimem_loads = 0, g_vsimem_refused = 0, g_vsimem_checked = 0, g_vsimem_changed = 0;
+static bool g_vsimem_draw_changed = false;
+static void vsimem_load(uint32_t gaddr, uint32_t dwords) {
+    g_vsimem_ptr = nullptr; g_vsimem_addr = gaddr; g_vsimem_n = dwords;
+    if (!(vsimem_on() || slotpatch_on()) || !dwords || dwords >= 0x4000 || gaddr < 0x80000000u || gaddr >= 0xA0000000u) return;
+    const uint32_t* p = reinterpret_cast<const uint32_t*>(lsw_host(gaddr));
+    uint64_t h = 1469598103934665603ull;
+    for (uint32_t i = 0; i < dwords; ++i) { h ^= p[i]; h *= 1099511628211ull; }
+    h ^= uint64_t(dwords) << 48;
+    ++g_vsimem_loads;
+    auto it = g_vsimem_map.find(h);
+    if (it == g_vsimem_map.end()) {
+        if (g_vsimem_map.size() >= 8192) { ++g_vsimem_refused; return; }
+        it = g_vsimem_map.emplace(h, std::make_unique<std::vector<uint32_t>>(p, p + dwords)).first;
+    } else if (it->second->size() != dwords || std::memcmp(it->second->data(), p, dwords * 4u) != 0) {
+        ++g_vsimem_refused; return;   // a hash collision: read the guest bytes
+    }
+    g_vsimem_ptr = it->second->data();
+}
+static const uint32_t* vsimem_ucode_for_draw(uint32_t vs_addr, uint32_t vs_dwords) {
+    const uint32_t* guest = reinterpret_cast<const uint32_t*>(lsw_host(vs_addr));
+    g_vsimem_draw_changed = false;
+    if (!g_vsimem_ptr || g_vsimem_addr != vs_addr || g_vsimem_n != vs_dwords) return guest;
+    if (slotpatch_on()) {
+        ++g_vsimem_checked;
+        if (std::memcmp(guest, g_vsimem_ptr, vs_dwords * 4u) != 0) { ++g_vsimem_changed; g_vsimem_draw_changed = true; }
+        if ((g_vsimem_checked % 1000000) == 0) {
+            printf("[VSIMEM] %llu draws checked: %llu ran a VS slot whose bytes changed after its IM_LOAD (%s) | %llu VS IM_LOADs copied, "
+                   "%zu contents, %llu refused\n", (unsigned long long)g_vsimem_checked, (unsigned long long)g_vsimem_changed,
+                   vsimem_on() ? "given the IM_LOAD's copy, LSWTCS_VSIMEM=1" : "given the slot's bytes now", (unsigned long long)g_vsimem_loads,
+                   g_vsimem_map.size(), (unsigned long long)g_vsimem_refused);
+            fflush(stdout);
+        }
+    }
+    return vsimem_on() ? g_vsimem_ptr : guest;
 }
 static void lotr_snap_segment(uint32_t phys, uint32_t dwords, uint32_t chained, uint32_t put, int depth) {
     if (!phys || !dwords || dwords > 0x20000u || phys + uint64_t(dwords) * 4 > 0x20000000ull) return;
@@ -5380,6 +5434,13 @@ static void lotr_snap_segment(uint32_t phys, uint32_t dwords, uint32_t chained, 
                     }
                 } else if ((op == 0x3F || op == 0x37) && depth < 1) {
                     lotr_snap_segment(d1 & 0x1FFFFFFFu, d2 & 0xFFFFFu, chained, put, depth + 1);
+                } else if (op == 0x2F && body >= 3 && pos + 3 < dwords) {   // [FCRACE]
+                    const uint32_t src = (d1 & 0x3FFFFFFFu) + 0x80000000u, size = rd(pos + 3) & 0xFFFu, ctype = (d2 >> 16) & 0xFFu;
+                    if (ctype <= 4 && size && src >= 0x80000000u && uint64_t(src) + uint64_t(size) * 4 <= 0xA0000000ull) {
+                        const uint32_t pkt = phys + pos * 4;
+                        LalSnap& s = g_lalsnap[(pkt >> 2) & 32767];
+                        s.pkt = pkt; s.src = src; s.dwords = size; s.ctype = ctype; s.hash = slot_ucode_hash(src, size); s.t = now;
+                    }
                 }
             }
         }
@@ -5388,14 +5449,49 @@ static void lotr_snap_segment(uint32_t phys, uint32_t dwords, uint32_t chained, 
 }
 static uint64_t g_slotrace_checked = 0, g_slotrace_changed = 0, g_slotrace_unknown = 0, g_slotrace_delay_ns = 0, g_slotrace_delay_max = 0,
                 g_slotrace_changed_chained = 0, g_slotrace_chained = 0;
+static void lotr_fcrace_walk(uint32_t pkt_phys, uint32_t src, uint32_t dwords, uint32_t ctype, uint32_t first_reg) {
+    const LalSnap& s = g_lalsnap[(pkt_phys >> 2) & 32767];
+    if (ctype > 4) return;
+    if (s.pkt != pkt_phys || s.src != src || s.dwords != dwords || s.ctype != ctype) { ++g_fcrace_unknown; return; }
+    ++g_fcrace_checked[ctype];
+    const uint64_t h = slot_ucode_hash(src, dwords);
+    if (h != s.hash) {
+        ++g_fcrace_changed[ctype];
+        static int shown = 0;
+        if (shown < 40) {
+            ++shown;
+            const uint64_t now = slot_now();
+            printf("[FCRACE] LOAD_ALU_CONSTANT at %08X (%s, registers %04X-%04X) read %u dwords at %08X that changed between the submit and the walk, "
+                   "submitted %.1f ms ago; walk's last GET %08X\n", pkt_phys, ctype == 0 ? "float" : ctype == 1 ? "FETCH" : ctype == 2 ? "bool" : ctype == 3 ? "loop" : "regs",
+                   first_reg, first_reg + dwords - 1, dwords, src, now > s.t ? (now - s.t) / 1e6 : 0.0, g_getw_walk);
+            fflush(stdout);
+        }
+    }
+    const uint64_t total = g_fcrace_checked[0] + g_fcrace_checked[1] + g_fcrace_checked[2] + g_fcrace_checked[3] + g_fcrace_checked[4];
+    if ((total % 200000) == 0) {
+        printf("[FCRACE] LOAD_ALU_CONSTANT checked / changed between submit and walk: float %llu/%llu, fetch %llu/%llu, bool %llu/%llu, loop %llu/%llu, "
+               "regs %llu/%llu; not snapshotted %llu\n", (unsigned long long)g_fcrace_checked[0], (unsigned long long)g_fcrace_changed[0],
+               (unsigned long long)g_fcrace_checked[1], (unsigned long long)g_fcrace_changed[1], (unsigned long long)g_fcrace_checked[2],
+               (unsigned long long)g_fcrace_changed[2], (unsigned long long)g_fcrace_checked[3], (unsigned long long)g_fcrace_changed[3],
+               (unsigned long long)g_fcrace_checked[4], (unsigned long long)g_fcrace_changed[4], (unsigned long long)g_fcrace_unknown);
+        fflush(stdout);
+    }
+}
+// The last VS IM_LOAD the walk met, for [VFBOUNDS]: its packet, IB, IB depth and snapshot state (0 none, 1 same, 2 changed).
+static uint32_t g_vsiml_pkt = 0, g_vsiml_ib = 0, g_vsiml_depth = 0, g_vsiml_state = 0;
+// VS IM_LOADs (by address or inline) the walk met since the current ring-level IB began (reset by the ring walk at each IB).
+static uint32_t g_vsiml_in_pass = 0;
 static void lotr_slotrace_walk(uint32_t pkt_phys, uint32_t gaddr, uint32_t dwords) {
     const ImlSnap& s = g_imlsnap[(pkt_phys >> 2) & 16383];
+    g_vsiml_pkt = pkt_phys; g_vsiml_state = 0;
     if (s.pkt != pkt_phys || s.ucode != gaddr || s.dwords != dwords) { ++g_slotrace_unknown; return; }
+    g_vsiml_state = 1;
     const uint64_t now = slot_now(), delay = now > s.t ? now - s.t : 0;
     ++g_slotrace_checked; g_slotrace_delay_ns += delay; g_slotrace_delay_max = std::max(g_slotrace_delay_max, delay);
     g_slotrace_chained += s.chained != 0;
     const uint64_t h = slot_ucode_hash(gaddr, dwords);
     if (h != s.hash) {
+        g_vsiml_state = 2;
         ++g_slotrace_changed; g_slotrace_changed_chained += s.chained != 0;
         static int shown = 0;
         if (shown < 60) {
@@ -6920,9 +7016,14 @@ static const char* tskip_content_differs(const LswGpuFrame& f, const LswGpuDrawR
     return nullptr;
 }
 // Ring-level IB about to be walked.
+// [VFBOUNDS] (side session, 5 Dec 2026): why the IB is walked the way it is: 0 lean walk, tile skip off or short IB; 1 first run this frame
+// (captured); 2 walked again with the same bin select, or its tile 0 had no draw; 3 repeat under T; 4 repeat refused by the entry check
+// (recorded in full); 5 repeat by the entry check (copies).
+static uint32_t g_tskip_reason = 0;
 static void tile_skip_begin(uint32_t addr, uint32_t len) {
     g_tskip_capture = g_tskip_repeat = nullptr;
     g_tskip_relaxed = false;
+    g_tskip_reason = 0;
     if (const bool lean = g_walk_lean_req.load(std::memory_order_relaxed) != 0; lean != g_walk_lean) {   // state n (log126)
         if (!lean) reg_hash_rebuild();
         g_tskip_ibs.clear();
@@ -6938,22 +7039,25 @@ static void tile_skip_begin(uint32_t addr, uint32_t len) {
         for (uint32_t i = 0; i < kTskipRegs; ++i) r.entry[i] = tskip_state(i);
         r.bin_select = g_bin_select;
         g_tskip_capture = &r;
+        g_tskip_reason = 1;
         return;
     }
     TileIbRec& r = it->second;
-    if (!r.first_draw_seen || r.bin_select == g_bin_select) return;   // no draws to reuse / not another tile
+    if (!r.first_draw_seen || r.bin_select == g_bin_select) { g_tskip_reason = 2; return; }   // no draws to reuse / not another tile
     if (g_tskip_relaxed_on.load(std::memory_order_relaxed)) {
         g_tskip_repeat = &r;
         g_tskip_q = 0;
         g_tskip_relaxed = true;
         g_tskip_abort = false;
         g_tskip_check = (++g_tsk_relaxed_ibs % 16) == 0;
+        g_tskip_reason = 3;
         return;
     }
     for (uint32_t i = 0; i < kTskipRegs; ++i) {
         if (r.set_before[i] || tskip_per_tile(i) || tskip_state(i) == r.entry[i]) continue;
         ++g_tskip_ibs_rejected;
         ++g_tsk_reject_regs[i];
+        g_tskip_reason = 4;
         static int nl = 0; if (++nl <= 20)
             dbg_ram("[TILESKIP] IB %08X/%u not skipped: register 0x%04X %08X at entry, tile 0 had %08X\n", addr, len, i, tskip_state(i), r.entry[i]);
         return;
@@ -6961,6 +7065,7 @@ static void tile_skip_begin(uint32_t addr, uint32_t len) {
     g_tskip_repeat = &r;
     g_tskip_q = 0;
     ++g_tskip_ibs_repeated;
+    g_tskip_reason = 5;
 }
 static void tile_skip_end(uint32_t addr, uint32_t len) {
     if (g_tskip_repeat && g_tskip_q != g_tskip_repeat->draws.size()) {
@@ -7019,7 +7124,7 @@ static bool tile_skip_copy(uint32_t initiator,uint32_t dma_base,uint32_t dma_siz
         LswGpuDraw current{};
         const uint64_t start=gp_now();
         const bool prepared=g_vs_addr>=0x80000000u && g_vs_addr<0xa0000000u && g_vs_size &&
-            lsw_gpu_prepare(g_xe_regs,reinterpret_cast<const uint32_t*>(lsw_host(g_vs_addr)),g_vs_size,
+            lsw_gpu_prepare(g_xe_regs,vsimem_ucode_for_draw(g_vs_addr,g_vs_size),g_vs_size,
                 ps_ok?reinterpret_cast<const uint32_t*>(lsw_host(g_ps_addr)):nullptr,
                 ps_ok?g_ps_size:0,endian,1280,720,&current);
         f.input_check_ns+=gp_now()-start;
@@ -7357,7 +7462,7 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
     lsw_deko_capture_read(lsw_host(g_vs_addr),size_t(g_vs_size)*4);
     if(ps_ok)lsw_deko_capture_read(lsw_host(g_ps_addr),size_t(g_ps_size)*4);
 #endif
-    int prepared = lsw_gpu_prepare(g_xe_regs, reinterpret_cast<const uint32_t*>(lsw_host(g_vs_addr)), g_vs_size,
+    int prepared = lsw_gpu_prepare(g_xe_regs, vsimem_ucode_for_draw(g_vs_addr, g_vs_size), g_vs_size,   // [VSIMEM]: the IM_LOAD's copy with LSWTCS_VSIMEM=1
                                    ps_ok ? reinterpret_cast<const uint32_t*>(lsw_host(g_ps_addr)) : nullptr,
                                    ps_ok ? g_ps_size : 0, endian, 1280, 720, &d);
     g_gpuprof[GP_PREPARE] += gp_now() - gp0;
@@ -7663,7 +7768,7 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
                         over = true; vfb_worst = std::max<uint64_t>(vfb_worst, need - d.vfetch_size[i]);
                         if (vfb_shown < 6) { ++vfb_shown; printf("[VFBOUNDS]   draw VS %016llX: %u indices (%s, endian %u), max index %u + base %u, fetch %u stride %u words: needs %llu bytes, size %u at %08X | VS at %08X%s\n",
                             (unsigned long long)r.vs_key, n, idx32 ? "32-bit" : "16-bit", endian, mx, vbase, i, d.vfetch_stride[i], (unsigned long long)need, d.vfetch_size[i], d.vfetch_addr[i],
-                            g_vs_addr, g_vsstale_draw ? ", its bytes changed since the translation used ([VSSTALE])" : "");
+                            g_vs_addr, g_vsstale_draw ? ", its bytes changed since the translation used ([VSSTALE])" : g_vsimem_draw_changed ? ", the slot re-patched after its IM_LOAD ([VSIMEM])" : "");
                             lotr_memexp_covering(dma_base & 0x1FFFFFFFu, "index buffer");   // build 159: written by a GPU copy?
                             lotr_memexp_covering(d.vfetch_addr[i] & 0x1FFFFFFFu, "vertex buffer");
                             {   // 4 Dec 2026 [SLOTPATCH]: when this draw's IB was submitted, and when its VS slot was last patched in place
@@ -7686,6 +7791,55 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
                                 if (sp.ucode == g_vs_addr && sp.n) printf("%u patches, the last %.1f ms ago (old fence %08X, put %08X, GET %08X, walk's GET %08X)\n",
                                                                          sp.n, (now - sp.t) / 1e6, sp.fence, sp.put, sp.get, sp.walk_get);
                                 else printf("no patch seen\n");
+                                printf("[VFBOUNDS]     VS IM_LOAD at %08X in IB %08X (depth %u): %s\n", g_vsiml_pkt, g_vsiml_ib, g_vsiml_depth,
+                                       g_vsiml_state == 1 ? "microcode as at the submit" : g_vsiml_state == 2 ? "microcode CHANGED since the submit" :
+                                       g_vsiml_state == 3 ? "inline (IM_LOAD_IMMEDIATE)" : "not snapshotted (IB not seen at a submit)");
+#ifdef __SWITCH__
+                                printf("[VFBOUNDS]     tile pass: %s | bin select %016llX mask %016llX | VS IM_LOADs in this IB pass before the draw: %u\n",
+                                       g_tskip_capture ? "first run of the IB this frame (tile 0, noted)" :
+                                       g_tskip_repeat ? (g_tskip_relaxed ? (g_tskip_abort ? "repeat under T, recorded in full after a hash mismatch" : "repeat under T, checked in full")
+                                                                         : "repeat (copies; a full record here is unexpected)") :
+                                       g_tskip_reason == 4 ? "repeat REFUSED by the entry check, recorded in full" :
+                                       g_tskip_reason == 2 ? "walked again with the same bin select (or tile 0 had no draw), recorded in full" :
+                                       "not tracked (lean walk, tile skip off or a short IB)",
+                                       (unsigned long long)g_bin_select, (unsigned long long)g_bin_mask, g_vsiml_in_pass);
+#endif
+                                // 5 Dec 2026: the packets of the draw's IB up to the draw (">>"), and of the last VS IM_LOAD's
+                                // segment from that IM_LOAD to its end: what D3D put at the segment boundary.
+                                static int npk = 0;
+                                if (npk < 40) {
+                                    ++npk;
+                                    auto dump = [&](const char* tag, uint32_t from, uint32_t to, uint32_t mark) {
+                                        char ln[1400]; int k = snprintf(ln, sizeof ln, "[VFBOUNDS]     %s %08X:", tag, from);
+                                        uint32_t p = from, cnt = 0;
+                                        while (p < to && cnt < 48 && k < 1300) {
+                                            const uint32_t h = PPC_LOAD_U32(p), t = h >> 30;
+                                            uint32_t len = 1;
+                                            if (t == 3) {
+                                                const uint32_t op = (h >> 8) & 0x7F, nb = ((h >> 16) & 0x3FFF) + 1;
+                                                k += snprintf(ln + k, sizeof ln - k, " %s+%X:op%02X/%u%s=%08X", p == mark ? ">>" : "", p - from, op, nb,
+                                                              (h & 1u) ? "p" : "", PPC_LOAD_U32(p + 4));
+                                                if (op == 0x27 && nb >= 2) k += snprintf(ln + k, sizeof ln - k, ",%08X", PPC_LOAD_U32(p + 8));
+                                                len = 1 + nb;
+                                            } else if (t == 0) {
+                                                const uint32_t c = ((h >> 16) & 0x3FFF) + 1;
+                                                k += snprintf(ln + k, sizeof ln - k, " %s+%X:r%04Xx%u=%08X", p == mark ? ">>" : "", p - from, h & 0x7FFFu, c, PPC_LOAD_U32(p + 4));
+                                                len = 1 + c;
+                                            } else if (t == 1) { k += snprintf(ln + k, sizeof ln - k, " +%X:t1", p - from); len = 3; }
+                                            p += len * 4; ++cnt;
+                                        }
+                                        printf("%s%s\n", ln, p < to ? " ..." : "");
+                                    };
+                                    dump("packets of the draw's IB", g_lotr_draw_ib, g_lotr_draw_pkt + 4, g_lotr_draw_pkt);
+                                    if (g_vsiml_pkt) {
+                                        uint32_t hi = g_vsiml_pkt + 0x400;
+                                        for (uint32_t q = 0; q < 1024 && q < g_submit_n; ++q) {
+                                            const SubmitRec& s = g_submits[(g_submit_n - 1 - q) % 1024];
+                                            if (g_vsiml_pkt >= s.lo && g_vsiml_pkt < s.hi) { hi = s.hi; break; }
+                                        }
+                                        dump("from the VS IM_LOAD to its segment's end", g_vsiml_pkt | 0x80000000u, hi | 0x80000000u, ~0u);
+                                    }
+                                }
                             }
                             {   // build 209: the vertex at the base, the last one inside the size and the first one past it, as
                                 // big-endian floats: plausible positions past the size mean the game meant to read there (the clamp
@@ -8297,6 +8451,8 @@ static void pm4_extract_ib(uint32_t phys_addr, uint32_t dword_count, int depth) 
                                      (ctype == 3) ? 0x4908u : (ctype == 4) ? 0x2000u : 0u;
                     uint32_t src = addr + 0x80000000u;
                     const uint32_t first = rbase + index;
+                    if (slotpatch_on() && size && src >= 0x80000000u && uint64_t(src) + uint64_t(size) * 4 <= 0xA0000000ull)
+                        lotr_fcrace_walk((guest_base + pos * 4) & 0x1FFFFFFFu, src, size, ctype, first);   // [FCRACE]
                     if (rbase >= 0x4000 && first + size <= 0x6000 && src >= 0x80000000u && uint64_t(src) + uint64_t(size) * 4 <= 0xA0000000ull &&
                         !g_cw_on && g_imlog_left_fwd() <= 0) {
                         // Constants, the usual case: as the type 0 path above.
@@ -8340,8 +8496,12 @@ static void pm4_extract_ib(uint32_t phys_addr, uint32_t dword_count, int depth) 
                 { static uint32_t nst = 0; uint32_t start = d2 >> 16;   // DIAG: instruction-memory start offset
                   if (start && nst < 60) { ++nst; printf("[IMSTART] IM_LOAD %s addr=0x%08X start=%u size=%u SQ_PROGRAM_CNTL=%08X SQ_VS_PROGRAM=%08X SQ_PS_PROGRAM=%08X\n",
                       stype ? "PS" : "VS", gaddr, start, ssize, g_xe_regs[0x2180], g_xe_regs[0x21F7], g_xe_regs[0x21F6]); fflush(stdout); } }
-                if (stype == 0) { g_vs_addr = gaddr; g_vs_size = ssize; imlog_vs("IM_LOAD", gaddr, ssize); ucw_add(gaddr, ssize);
-                                  if (slotpatch_on() && ssize && ssize < 0x4000) lotr_slotrace_walk((guest_base + pos * 4) & 0x1FFFFFFFu, gaddr, ssize); }   // [SLOTRACE]
+                if (stype == 0) { g_vs_addr = gaddr; g_vs_size = ssize; imlog_vs("IM_LOAD", gaddr, ssize); ucw_add(gaddr, ssize); vsimem_load(gaddr, ssize);
+                                  ++g_vsiml_in_pass;
+                                  if (slotpatch_on() && ssize && ssize < 0x4000) {   // [SLOTRACE]
+                                      lotr_slotrace_walk((guest_base + pos * 4) & 0x1FFFFFFFu, gaddr, ssize);
+                                      g_vsiml_ib = guest_base; g_vsiml_depth = uint32_t(depth);
+                                  } }
                 else            { g_ps_addr = gaddr; g_ps_size = ssize; if (g_imlog_left > 0) { printf("[IMLOG] IM_LOAD PS addr=0x%08X size=%u\n", gaddr, ssize); fflush(stdout); } }
                 // DIAG (LSWTCS_UCODELOG=1; was always on, and its byte-wise hash of every VS load was the
                 // hottest line of the walk): the same VS address loaded with different microcode
@@ -8370,7 +8530,9 @@ static void pm4_extract_ib(uint32_t phys_addr, uint32_t dword_count, int depth) 
                 { static uint32_t nst = 0; uint32_t start = d2 >> 16;   // DIAG: instruction-memory start offset
                   if (start && nst < 60) { ++nst; printf("[IMSTART] IM_LOAD_IMMEDIATE %s start=%u size=%u SQ_VS_PROGRAM=%08X SQ_PS_PROGRAM=%08X\n",
                       stype ? "PS" : "VS", start, ssize, g_xe_regs[0x21F7], g_xe_regs[0x21F6]); fflush(stdout); } }
-                if (stype == 0) { g_vs_addr = gaddr; g_vs_size = ssize; imlog_vs("IM_LOAD_IMM", gaddr, ssize); }
+                if (stype == 0) { g_vs_addr = gaddr; g_vs_size = ssize; imlog_vs("IM_LOAD_IMM", gaddr, ssize); vsimem_load(gaddr, ssize);
+                                  g_vsiml_pkt = (guest_base + pos * 4) & 0x1FFFFFFFu; g_vsiml_ib = guest_base; g_vsiml_depth = uint32_t(depth); g_vsiml_state = 3;
+                                  ++g_vsiml_in_pass; }   // [SLOTRACE]: inline
                 else            { g_ps_addr = gaddr; g_ps_size = ssize; if (g_imlog_left > 0) { printf("[IMLOG] IM_LOAD_IMM PS addr=0x%08X size=%u\n", gaddr, ssize); fflush(stdout); } }
             } else if (op == 0x21 && body >= 3) {            // REG_RMW (NOT a draw)
                 // Register read-modify-write. Xenia semantics: reg = rmw_info & 0x1FFF;
@@ -9701,6 +9863,7 @@ static void pm4_process_ring_flat_impl(bool allow_drain) {
 #endif
                     const size_t tl_d0 = tile_ib_log_begin(iba, ibl);
                     tile_skip_begin(iba, ibl);
+                    g_vsiml_in_pass = 0;   // [VFBOUNDS] (side session): VS IM_LOADs in this IB pass
                     const bool off = walk_off_ib_begin(ibl);
                     // Off the rotation, guest threads run during the walk, so "memory cannot change inside an epoch" holds only until they do: a new one per IB narrows it.
                     if (off) gpu_shm_new_epoch(0);

@@ -280,7 +280,7 @@ what it showed, and why it works.
   start after the last early drop and say so, next to the result from the script's end. Back the call with a mechanism metric
   (`[GLSPAN]` idle gap, `[GLPROF]` stages) that does not depend on the window choice.
 
-## 29. A vertex over-read: ask which stride the buffer fits, and group the draws by VS address
+## 30. A vertex over-read: ask which stride the buffer fits, and group the draws by VS address
 
 - **Run:** `python tools/vfbounds_strides.py <stdout.log>` on `[VFBOUNDS]` lines (every frame: `LSWTCS_VFBOUNDS_EVERY=1`). For each
   over-reading draw: fetch size / (max index + base + 1). An exact multiple of a stride other than the VS's means the buffer
@@ -294,6 +294,13 @@ what it showed, and why it works.
   times from a buffer of exactly 24 bytes a vertex: D3D re-patches the slot in place (`sub_82D20D20`), and the walk read a later
   patch. Then ask who let D3D reuse the slot (`LSWTCS_SLOTPATCH=1`); a plausible culprit can still be wrong: the BlockOnFence
   hook's GET = put for fence 0 is a real lie, yet removing it (run 361) left the over-reads (200 of 6,134 frames).
+- **Then find the draw's own IM_LOAD, and compare the bytes at the draw with the bytes at that IM_LOAD** (not only at the
+  segment's submit): the GPU runs the copy the IM_LOAD made, while a walk that keeps only the address reads the memory at the
+  draw. Print the IM_LOADs walked in the IB before the draw and the packets around the segment boundary: a draw with none
+  inherits the shader from an earlier segment. **What it found (runs 373-376):** every over-reading draw inherited the VS from
+  the previous segment; D3D re-patched the slot once that segment's fence passed (its fence means "the IM_LOAD has run");
+  `[VSIMEM]` counted 29,037 such draws in run 375, all 116 over-read details among them, and giving draws the IM_LOAD's copy
+  (`LSWTCS_VSIMEM=1`) took the over-reads from 200 of 6,032 frames to 0 of 6,000.
 
 ## Tools added for these
 
