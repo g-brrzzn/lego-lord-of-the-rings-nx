@@ -280,6 +280,21 @@ what it showed, and why it works.
   start after the last early drop and say so, next to the result from the script's end. Back the call with a mechanism metric
   (`[GLSPAN]` idle gap, `[GLPROF]` stages) that does not depend on the window choice.
 
+## 29. A vertex over-read: ask which stride the buffer fits, and group the draws by VS address
+
+- **Run:** `python tools/vfbounds_strides.py <stdout.log>` on `[VFBOUNDS]` lines (every frame: `LSWTCS_VFBOUNDS_EVERY=1`). For each
+  over-reading draw: fetch size / (max index + base + 1). An exact multiple of a stride other than the VS's means the buffer
+  and the indices agree with each other and the VS is the odd one out.
+- **Then ask whether the VS address holds more than one microcode.** One address with several keys and strides is a D3D shader
+  slot patched in place per stream stride; a draw with another patch's stride read the slot after D3D re-patched it.
+- **Rule out the cheap explanations first:** `LSWTCS_VSSTALE=1` compares the bytes at the VS address with the translation used
+  (the shader memos); and check that the attribute offsets of the VS (its GLSL's `xe_var_vfetch_address + N`) can fit the
+  smaller stride at all (949E25BE reads words 6 and 7: no 16-byte patch of it exists).
+- **What it found (run 360):** the slot at 840433A0 held 4 microcodes (strides 6, 7, 10, 11 words); F67EE481 (11 words) drew 112
+  times from a buffer of exactly 24 bytes a vertex: D3D re-patches the slot in place (`sub_82D20D20`), and the walk read a later
+  patch. Then ask who let D3D reuse the slot (`LSWTCS_SLOTPATCH=1`); a plausible culprit can still be wrong: the BlockOnFence
+  hook's GET = put for fence 0 is a real lie, yet removing it (run 361) left the over-reads (200 of 6,134 frames).
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -292,3 +307,4 @@ what it showed, and why it works.
 | `tools/sharpness.py` | Laplacian variance of pictures (whole and 3x3 grid): the step where it drops is the pass that softens |
 | `tools/capture_passes.py` | One capture frame's passes, clear rectangles and resolves; flags depth clears no draw uses |
 | `tools/bench_report.py` | GPU bench rounds (`LSWTCS_GPUBENCH`): each change's GPU ms against the same frame drawn plainly |
+| `tools/vfbounds_strides.py` | `[VFBOUNDS]` over-reads by VS address: the stride each buffer fits exactly, and VS addresses with several microcodes |

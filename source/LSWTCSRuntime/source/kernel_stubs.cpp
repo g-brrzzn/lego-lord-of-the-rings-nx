@@ -5315,7 +5315,109 @@ static inline uint32_t rb_read(uint32_t dw_idx) {
 
 // Write a 32-bit value to a guest address (EOS fence completion).
 static void gpu_shm_invalidate(uint32_t phys);
+// 4 Dec 2026 [SLOTPATCH] (lotr_game_hooks.inc): the last write to D3D's GET mirror (*[dev+11024], the last fence the GPU retired),
+// by whom: 1 the walk (an IB's EVENT_WRITE_SHD / MEM_WRITE), 2 the walk (ring level), 3 the BlockOnFence hook. Physical address
+// set by that hook; one compare per GPU write.
+// g_getw_walk: the last value the walk itself wrote there (D3D ends each segment with its fence): every segment up to it was walked.
+// g_getw_kind: the BlockOnFence hook's reason for its store, 0 fence 0, 1 the open fence (= put), 2 another fence.
+static uint32_t g_getw_phys = 0, g_getw_val = 0, g_getw_src = 0, g_getw_rptr = 0, g_getw_walk = 0, g_getw_kind = 0;
+static uint64_t g_getw_n[4];
+static inline void getw_note(uint32_t phys, uint32_t guest_val, uint32_t src) {
+    if (phys != g_getw_phys || !phys) return;
+    g_getw_val = guest_val; g_getw_src = src; g_getw_rptr = g_walk_pos.load(std::memory_order_relaxed); ++g_getw_n[src & 3];
+    if (src != 3) g_getw_walk = guest_val;
+}
+// [SLOTPATCH] (LSWTCS_SLOTPATCH=1): the last in-place patch of each VS slot (by its microcode address, direct-mapped), and the recent
+// segment submits (sub_82D0F880: physical range, D3D's put then, time), so an over-reading draw ([VFBOUNDS]) can say when its IB was
+// submitted and when its VS slot was last patched.
+struct SlotPatchRec { uint32_t ucode, fence, put, get, walk_get, n; uint64_t t; };
+static SlotPatchRec g_slotp[256];
+struct SubmitRec { uint32_t lo, hi, put; uint64_t t; uint32_t chained; };
+static SubmitRec g_submits[1024];
+static uint32_t g_submit_n = 0;
+// [SLOTRACE] (with LSWTCS_SLOTPATCH=1): at each segment submit (sub_82D0F880), every vertex-shader IM_LOAD in the segment (and in the
+// IBs it calls, one level) is noted with a hash of the microcode it points at then; when the walk reaches that IM_LOAD it hashes the
+// microcode again. Equal: the walk reads what the GPU would read at the submit. Different: the slot was rewritten between the submit
+// and the walk, so the walk read it too late. Direct-mapped by packet address.
+// The same clock as lsw_gpu_frame.h gp_now (included further down): ns from the 19.2 MHz counter on the Switch.
+static inline uint64_t slot_now() {
+#ifdef __SWITCH__
+    uint64_t ticks; __asm__ volatile("mrs %0, cntpct_el0" : "=r"(ticks)); return ticks * 625 / 12;
+#else
+    return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+#endif
+}
+static bool slotpatch_on() { static const bool on = [] { const char* e = getenv("LSWTCS_SLOTPATCH"); return e && e[0] == '1'; }(); return on; }
+struct ImlSnap { uint32_t pkt, ucode, dwords, chained, put; uint64_t hash, t; };
+static ImlSnap g_imlsnap[16384];
+static inline uint64_t slot_ucode_hash(uint32_t gaddr, uint32_t dwords) {   // gl_bridge.cc hash_ucode over the guest bytes
+    const uint32_t* p = reinterpret_cast<const uint32_t*>(g_base + gaddr);
+    uint64_t h = 1469598103934665603ull;
+    for (uint32_t i = 0; i < dwords; ++i) { h ^= p[i]; h *= 1099511628211ull; }
+    return h ^ dwords;
+}
+static void lotr_snap_segment(uint32_t phys, uint32_t dwords, uint32_t chained, uint32_t put, int depth) {
+    if (!phys || !dwords || dwords > 0x20000u || phys + uint64_t(dwords) * 4 > 0x20000000ull) return;
+    const uint8_t* b = g_base + 0x80000000ull + phys;
+    auto rd = [b](uint32_t i) { return __builtin_bswap32(*reinterpret_cast<const uint32_t*>(b + i * 4)); };
+    const uint64_t now = slot_now();
+    for (uint32_t pos = 0; pos < dwords;) {
+        const uint32_t hdr = rd(pos), type = hdr >> 30;
+        uint32_t adv = 1;
+        if (type == 0) adv = 2 + ((hdr >> 16) & 0x3FFF);
+        else if (type == 1) adv = 3;
+        else if (type == 3) {
+            const uint32_t op = (hdr >> 8) & 0x7F, body = ((hdr >> 16) & 0x3FFF) + 1;
+            adv = 1 + body;
+            if (pos + 2 < dwords && body >= 2) {
+                const uint32_t d1 = rd(pos + 1), d2 = rd(pos + 2);
+                if (op == 0x27 && (d1 & 3) == 0) {
+                    const uint32_t gaddr = (d1 & ~0xFu) + 0x80000000u, size = d2 & 0xFFFF;
+                    if (gaddr >= 0x80000000u && gaddr < 0xA0000000u && size && size < 0x4000) {
+                        const uint32_t pkt = phys + pos * 4;
+                        ImlSnap& s = g_imlsnap[(pkt >> 2) & 16383];
+                        s.pkt = pkt; s.ucode = gaddr; s.dwords = size; s.chained = chained; s.put = put; s.hash = slot_ucode_hash(gaddr, size); s.t = now;
+                    }
+                } else if ((op == 0x3F || op == 0x37) && depth < 1) {
+                    lotr_snap_segment(d1 & 0x1FFFFFFFu, d2 & 0xFFFFFu, chained, put, depth + 1);
+                }
+            }
+        }
+        pos += adv;
+    }
+}
+static uint64_t g_slotrace_checked = 0, g_slotrace_changed = 0, g_slotrace_unknown = 0, g_slotrace_delay_ns = 0, g_slotrace_delay_max = 0,
+                g_slotrace_changed_chained = 0, g_slotrace_chained = 0;
+static void lotr_slotrace_walk(uint32_t pkt_phys, uint32_t gaddr, uint32_t dwords) {
+    const ImlSnap& s = g_imlsnap[(pkt_phys >> 2) & 16383];
+    if (s.pkt != pkt_phys || s.ucode != gaddr || s.dwords != dwords) { ++g_slotrace_unknown; return; }
+    const uint64_t now = slot_now(), delay = now > s.t ? now - s.t : 0;
+    ++g_slotrace_checked; g_slotrace_delay_ns += delay; g_slotrace_delay_max = std::max(g_slotrace_delay_max, delay);
+    g_slotrace_chained += s.chained != 0;
+    const uint64_t h = slot_ucode_hash(gaddr, dwords);
+    if (h != s.hash) {
+        ++g_slotrace_changed; g_slotrace_changed_chained += s.chained != 0;
+        static int shown = 0;
+        if (shown < 60) {
+            ++shown;
+            const SlotPatchRec& sp = g_slotp[(gaddr >> 5) & 255];
+            printf("[SLOTRACE] VS microcode at %08X changed between the submit and the walk: IM_LOAD at %08X (segment put %08X, %s), submitted %.1f ms ago; "
+                   "walk's last GET %08X | slot: %u patches, the last %.1f ms ago (old fence %08X, put %08X, GET %08X, walk's GET %08X)\n",
+                   gaddr, pkt_phys, s.put, s.chained ? "chained" : "kicked", delay / 1e6, g_getw_walk,
+                   sp.ucode == gaddr ? sp.n : 0u, sp.ucode == gaddr ? (now - sp.t) / 1e6 : -1.0, sp.fence, sp.put, sp.get, sp.walk_get);
+            fflush(stdout);
+        }
+    }
+    if ((g_slotrace_checked % 20000) == 0) {
+        printf("[SLOTRACE] %llu VS IM_LOADs checked (%llu from chained segments), %llu changed between submit and walk (%llu of them chained), %llu not "
+               "snapshotted | submit-to-walk %.2f ms average, %.1f ms max\n", (unsigned long long)g_slotrace_checked, (unsigned long long)g_slotrace_chained,
+               (unsigned long long)g_slotrace_changed, (unsigned long long)g_slotrace_changed_chained, (unsigned long long)g_slotrace_unknown,
+               g_slotrace_delay_ns / 1e6 / double(g_slotrace_checked), g_slotrace_delay_max / 1e6);
+        fflush(stdout);
+    }
+}
 static inline void pm4_store32(uint32_t ga, uint32_t val) {
+    getw_note(ga & 0x1FFFFFFFu, val, 2);
     gpu_shm_invalidate(ga & 0x1FFFFFFFu);
     lsw_guest::store<uint32_t>(lsw_host(ga), __builtin_bswap32(val));
 }
@@ -5344,6 +5446,7 @@ static void pm4_gpu_write(uint32_t addr_endian, uint32_t value) {
     } else {
         dst = g_base + 0x80000000ull + addr;
         gpu_shm_invalidate(addr);
+        getw_note(addr, __builtin_bswap32(v), 1);   // [SLOTPATCH]: the value as the guest reads it
     }
     lsw_guest::copy(dst, &v, 4);   // host little-endian store of the swapped value (xe::store)
 }
@@ -7038,7 +7141,7 @@ static bool gpu_record_draw(uint32_t initiator, uint32_t dma_base, uint32_t dma_
 // address | 0x40000000, Y = 2^23, Z = endian (bits 0-2), format (bits 8-13), W = 2^23 + element count. Exports past the count or
 // with a bad index exponent are dropped (as on the GPU).
 // The last 8,192 copies' destinations, for the [VFBOUNDS] census (was a bad buffer written by a copy, and how many frames ago).
-struct LotrMemexpRec { uint32_t lo, hi, src, frame; uint64_t seq; };
+struct LotrMemexpRec { uint32_t lo, hi, src, frame; uint64_t seq; uint32_t epoch; };   // epoch: g_shm_epoch at the copy ([VSSTALE])
 static constexpr uint32_t kLotrMemexpRing = 8192;
 static LotrMemexpRec g_lotr_memexp[kLotrMemexpRing];
 static uint64_t g_lotr_memexp_n = 0;
@@ -7142,7 +7245,7 @@ static bool lotr_memexport_cpu(uint32_t initiator, uint32_t dma_base, uint32_t d
         ++n_verts;
     }
     if (hi > lo) for (uint32_t p = lo & ~(kShmPageSize - 1); p < hi; p += kShmPageSize) gpu_shm_invalidate(p);
-    if (hi > lo) { LotrMemexpRec& m = g_lotr_memexp[g_lotr_memexp_n++ % kLotrMemexpRing]; m.lo = lo; m.hi = hi; m.src = src_base; m.frame = g_shm_frame; m.seq = n_draws + 1; }
+    if (hi > lo) { LotrMemexpRec& m = g_lotr_memexp[g_lotr_memexp_n++ % kLotrMemexpRing]; m.lo = lo; m.hi = hi; m.src = src_base; m.frame = g_shm_frame; m.seq = n_draws + 1; m.epoch = g_shm_epoch; }
     ++n_draws;
     if (n_draws <= 6 || (n_draws % 2000) == 0) {
         printf("[MEMEXPCPU] draw %llu: %u vertices (src %u, prim %u), copy %08X/%u bytes (fetch endian %u) -> %08X (export endian %u, %u elements), "
@@ -7153,6 +7256,62 @@ static bool lotr_memexport_cpu(uint32_t initiator, uint32_t dma_base, uint32_t d
         fflush(stdout);
     }
     return true;
+}
+// 4 Dec 2026 [VSSTALE] (LSWTCS_VSSTALE=1, diagnostic, off by default): after each successful prepare, the bytes now at the draw's VS
+// address are hashed as gl_bridge.cc's hash_ucode does and compared with the hash of the shader the draw was prepared with
+// (d.vs_ucode_hash, from the memos when they vouched: gl_bridge.cc get_shader's address memo and the prepare memo P trust a shader
+// address for the rest of a memory epoch, and the CPU memexport copy and an off-turn IB walk change memory inside one). Lead: VS
+// 949E25BE reads 32-byte vertices from buffers sized for 16 bytes an index (console gameplay 16). Run 360: 0 of 8,760,816 draws
+// differed, so the memos are not the cause (the cause: the BlockOnFence hook's GET = put for fence 0, lotr_game_hooks.inc). One FNV
+// pass over the VS per draw: for emulator runs.
+static bool g_vsstale_draw = false;   // the draw being recorded used a VS whose bytes changed ([VFBOUNDS] marks it)
+static void lotr_vsstale_check(const LswGpuDraw& d) {
+    static const bool on = [] { const char* e = getenv("LSWTCS_VSSTALE"); return e && e[0] == '1'; }();
+    g_vsstale_draw = false;
+    if (!on || !g_vs_size) return;
+    static uint64_t n_checked = 0, n_stale = 0;
+    static uint32_t shown = 0, frame = ~0u, f_checked = 0, f_stale = 0, frames = 0, frames_stale = 0;
+    if (frame != g_shm_frame) {
+        if (frame != ~0u) {
+            ++frames; frames_stale += f_stale != 0;
+            if ((f_stale && frames_stale <= 300) || (frames % 3000) == 0) {
+                printf("[VSSTALE] frame %u: %u of %u draws used a VS whose bytes changed | frames with stale VS %u of %u, draws %llu of %llu\n",
+                       frame, f_stale, f_checked, frames_stale, frames, (unsigned long long)n_stale, (unsigned long long)n_checked);
+                fflush(stdout);
+            }
+        }
+        frame = g_shm_frame; f_checked = f_stale = 0;
+    }
+    ++n_checked; ++f_checked;
+    const uint32_t* p = reinterpret_cast<const uint32_t*>(lsw_host(g_vs_addr));
+    uint64_t h = 1469598103934665603ull;   // gl_bridge.cc hash_ucode
+    for (uint32_t i = 0; i < g_vs_size; ++i) { h ^= p[i]; h *= 1099511628211ull; }
+    h ^= g_vs_size;
+    if (h == d.vs_ucode_hash) return;
+    ++n_stale; ++f_stale; g_vsstale_draw = true;
+    if (shown >= 80) return;
+    ++shown;
+    const uint32_t phys = g_vs_addr & 0x1FFFFFFFu;
+    printf("[VSSTALE] frame %u draw VS at %08X (%u dwords): prepared with ucode %016llX (key %016llX), bytes now %016llX | epoch %u (source %d), walk %s\n",
+           g_shm_frame, g_vs_addr, g_vs_size, (unsigned long long)d.vs_ucode_hash, (unsigned long long)d.vs_key, (unsigned long long)h, g_shm_epoch,
+           g_shm_epoch_src, t_walk_off ? "OFF the turn" : "on the turn");
+    printf("[VSSTALE]   used strides:");
+    for (uint32_t i = 0; i < d.vfetch_count; ++i) printf(" [fetch at %08X size %u, stride %u words]", d.vfetch_addr[i], d.vfetch_size[i], d.vfetch_stride[i]);
+    printf("\n");
+    {   // the newest CPU memexport copy that wrote the VS address
+        const uint64_t n = g_lotr_memexp_n;
+        bool found = false;
+        for (uint64_t k = n; k > 0 && n - k < kLotrMemexpRing; --k) {
+            const LotrMemexpRec& m = g_lotr_memexp[(k - 1) % kLotrMemexpRing];
+            if (phys >= m.lo && phys < m.hi) {
+                printf("[VSSTALE]   VS address written by memexport copy #%llu (%08X-%08X from %08X) in frame %u, epoch %u (%s)\n", (unsigned long long)m.seq,
+                       m.lo, m.hi, m.src, m.frame, m.epoch, m.epoch == g_shm_epoch ? "this epoch" : "an earlier epoch");
+                found = true; break;
+            }
+        }
+        if (!found) printf("[VSSTALE]   no memexport copy in the last %llu wrote the VS address\n", (unsigned long long)std::min<uint64_t>(n, kLotrMemexpRing));
+    }
+    fflush(stdout);
 }
 #endif
 static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t dma_size,
@@ -7209,6 +7368,9 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
         static int nfail = 0; if (++nfail <= 10) dbg_ram("[GPUDRAW] prepare failed VS=0x%08X/%u PS=0x%08X/%u\n", g_vs_addr, g_vs_size, g_ps_addr, g_ps_size);
         return false;
     }
+#ifdef LSW_GAME_LOTR
+    lotr_vsstale_check(d);   // [VSSTALE], LSWTCS_VSSTALE=1
+#endif
     // DIAG (LSWTCS_CAMFIND=<swap #>): where the game keeps its camera. At that swap the first world draw's view
     // matrix rows (vertex constants c4-c6, translation in w; Eden hub dump 2026-10-09) are searched in guest memory
     // [0x80000000, 0xA0000000) as rows (3 consecutive floats) and as columns (16-byte stride), big-endian, to 1e-4.
@@ -7499,10 +7661,32 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
                     const uint64_t need = (uint64_t(mx) + vbase + 1) * d.vfetch_stride[i] * 4;
                     if (need > d.vfetch_size[i]) {
                         over = true; vfb_worst = std::max<uint64_t>(vfb_worst, need - d.vfetch_size[i]);
-                        if (vfb_shown < 6) { ++vfb_shown; printf("[VFBOUNDS]   draw VS %016llX: %u indices (%s, endian %u), max index %u + base %u, fetch %u stride %u words: needs %llu bytes, size %u at %08X\n",
-                            (unsigned long long)r.vs_key, n, idx32 ? "32-bit" : "16-bit", endian, mx, vbase, i, d.vfetch_stride[i], (unsigned long long)need, d.vfetch_size[i], d.vfetch_addr[i]);
+                        if (vfb_shown < 6) { ++vfb_shown; printf("[VFBOUNDS]   draw VS %016llX: %u indices (%s, endian %u), max index %u + base %u, fetch %u stride %u words: needs %llu bytes, size %u at %08X | VS at %08X%s\n",
+                            (unsigned long long)r.vs_key, n, idx32 ? "32-bit" : "16-bit", endian, mx, vbase, i, d.vfetch_stride[i], (unsigned long long)need, d.vfetch_size[i], d.vfetch_addr[i],
+                            g_vs_addr, g_vsstale_draw ? ", its bytes changed since the translation used ([VSSTALE])" : "");
                             lotr_memexp_covering(dma_base & 0x1FFFFFFFu, "index buffer");   // build 159: written by a GPU copy?
                             lotr_memexp_covering(d.vfetch_addr[i] & 0x1FFFFFFFu, "vertex buffer");
+                            {   // 4 Dec 2026 [SLOTPATCH]: when this draw's IB was submitted, and when its VS slot was last patched in place
+                                uint8_t* base = g_base; (void)base;
+                                const uint64_t now = slot_now();
+                                const uint32_t ibp = g_lotr_draw_ib & 0x1FFFFFFFu;
+                                const SubmitRec* sr = nullptr;
+                                for (uint32_t q = 0; q < 1024 && q < g_submit_n; ++q) {
+                                    const SubmitRec& s = g_submits[(g_submit_n - 1 - q) % 1024];
+                                    if (ibp >= s.lo && ibp < s.hi) { sr = &s; break; }
+                                }
+                                const SlotPatchRec& sp = g_slotp[(g_vs_addr >> 5) & 255];
+                                const uint32_t mir = g_fence_dev ? PPC_LOAD_U32(g_fence_dev + 11024) : 0u;
+                                printf("[VFBOUNDS]     IB %08X (packet %08X): ", g_lotr_draw_ib, g_lotr_draw_pkt);
+                                if (sr) printf("segment %08X-%08X submitted %.1f ms ago with put %08X (%s)", sr->lo, sr->hi, (now - sr->t) / 1e6, sr->put,
+                                               sr->chained ? "chained" : "kicked");
+                                else printf("in no recent segment (a nested IB?)");
+                                printf(" | walk's last GET %08X, put %08X, GET %08X | VS slot %08X: ", g_getw_walk, g_fence_dev ? PPC_LOAD_U32(g_fence_dev + 11036) : 0u,
+                                       mir >= 0x80000000u ? PPC_LOAD_U32(mir) : 0u, g_vs_addr);
+                                if (sp.ucode == g_vs_addr && sp.n) printf("%u patches, the last %.1f ms ago (old fence %08X, put %08X, GET %08X, walk's GET %08X)\n",
+                                                                         sp.n, (now - sp.t) / 1e6, sp.fence, sp.put, sp.get, sp.walk_get);
+                                else printf("no patch seen\n");
+                            }
                             {   // build 209: the vertex at the base, the last one inside the size and the first one past it, as
                                 // big-endian floats: plausible positions past the size mean the game meant to read there (the clamp
                                 // is then wrong); zeros or noise mean our base or size is.
@@ -8156,7 +8340,8 @@ static void pm4_extract_ib(uint32_t phys_addr, uint32_t dword_count, int depth) 
                 { static uint32_t nst = 0; uint32_t start = d2 >> 16;   // DIAG: instruction-memory start offset
                   if (start && nst < 60) { ++nst; printf("[IMSTART] IM_LOAD %s addr=0x%08X start=%u size=%u SQ_PROGRAM_CNTL=%08X SQ_VS_PROGRAM=%08X SQ_PS_PROGRAM=%08X\n",
                       stype ? "PS" : "VS", gaddr, start, ssize, g_xe_regs[0x2180], g_xe_regs[0x21F7], g_xe_regs[0x21F6]); fflush(stdout); } }
-                if (stype == 0) { g_vs_addr = gaddr; g_vs_size = ssize; imlog_vs("IM_LOAD", gaddr, ssize); ucw_add(gaddr, ssize); }
+                if (stype == 0) { g_vs_addr = gaddr; g_vs_size = ssize; imlog_vs("IM_LOAD", gaddr, ssize); ucw_add(gaddr, ssize);
+                                  if (slotpatch_on() && ssize && ssize < 0x4000) lotr_slotrace_walk((guest_base + pos * 4) & 0x1FFFFFFFu, gaddr, ssize); }   // [SLOTRACE]
                 else            { g_ps_addr = gaddr; g_ps_size = ssize; if (g_imlog_left > 0) { printf("[IMLOG] IM_LOAD PS addr=0x%08X size=%u\n", gaddr, ssize); fflush(stdout); } }
                 // DIAG (LSWTCS_UCODELOG=1; was always on, and its byte-wise hash of every VS load was the
                 // hottest line of the walk): the same VS address loaded with different microcode

@@ -2278,3 +2278,58 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
 - **Gameplay 17 (staged as a read-me only):** the same card files (221p, env.txt eca2cc14...), docked this time (never measured):
   1i375 against 1i37 and 1i3754 there; an optional handheld session for 5's second measure and the crash fix.
 - Recipe 28.
+
+## Stretched triangles: the draw's VS slot carries another stream's vfetch stride (side session, 4-5 December 2026, runs 360-364)
+
+Side session on branch `claude/kind-elbakyan-871bfa`; run numbers 360+ to stay clear of the main session's. Test NROs relinked
+in `build/vsstale/` from build/switch's objects with only kernel_stubs.o from the branch (runs 360-361 also gl_bridge.o). From
+run 363 on, build/switch held the main session's build-223 work in progress (gl_backend.o / gl_rt: `[GLRT] new ... (storage
+...)` lines); the census below is all kernel_stubs code. Emulator `quick_test.py play --secs 60` with `LSWTCS_VFBOUNDS_EVERY=1`.
+
+- **Not the CPU memexport copy.** `lotr_memexport_cpu` against run 195's disassembly of shader 91708C9D: export 1's eM0-eM3 are
+  the fetches at word offsets 0, 2, 4, 6 (r8, r7, r6, r5), export 2's are 8, 10, 12, 14; `.yxwz` is the halves swap; 8in32 fetch
+  and 8in16 export (c0.z 0x4B021A01: endian 1, format 26, unsigned integer) make a byte copy; element = mantissa of
+  (i - c1.x) x c255.w + 2^23, plus c255.z for export 2. Byte for byte the same.
+- **Not the translation's stride.** 949E25BE's GLSL (gameplay 16 `capglsl`) fetches `index x 8` words from slot 95: position
+  (words 0-1, 16_16_16_16_FLOAT), normal (2), bone indices (6), weights (7). Words 6-7 need a vertex of 32 bytes or more, so no
+  16-byte form of this shader exists: the 16-byte buffers belong to another shader's stream.
+- **The buffers fit another stride exactly** (`tools/vfbounds_strides.py`, new; recipe 29). Gameplay 16: every over-reading
+  draw's fetch size is (max index + 1) x 16 bytes (949E25BE: 320, 672, 1,024, 1,632, 1,936; C71A71AC 5,232 = 327 x 16;
+  65A304F4, stride 7 words, 6,144 = 384 x 16). Index buffer and vertex buffer agree; only the VS does not.
+- **Not the shader memos** (`[VSSTALE]`, new, `LSWTCS_VSSTALE=1`: each draw's VS bytes hashed at record time against the
+  translation used). Run 360: 0 of 8,760,816 draws differed.
+- **One VS slot, several patches.** Run 360 (`[VFBOUNDS]` now prints the VS address): over-reads in 87 of 5,628 frames. The
+  address 840433A0 came as 4 microcodes (2AE05593 6 words, 118E3B04 7, 39277F0A 10, F67EE481 11), and the over-reading draws'
+  buffers fit another patch's stride exactly: F67EE481 (11 words) 112 draws from 22,920 = 955 x 24 bytes and 4 from 40-byte
+  buffers; 39277F0A (10) from 24-, 28- and 32-byte buffers; 118E3B04 (7) from 12,552 = 523 x 24; 7D9AD1A1 (8, at 840E81E0)
+  from 2,280 = 95 x 24. Run 362 shows gameplay 16's 949E25BE in the emulator too (slot 84052960, 1,632 = 102 x 16).
+  LOTR's D3D patches vfetch strides into 416-byte VS slots in place (`sub_82D20D20`, patcher `sub_82D20218`) once
+  `(put - slot fence) >= (put - GET)`, GET = `*[dev+11024]`, put = `[dev+11036]` (ppc_recomp.193.cpp); when the slot is busy it
+  patches an inline copy instead (`sub_82D20B18`, into the command buffer).
+- **The BlockOnFence hook lied about GET, but that is not the wedges.** `sub_82D0E980` returns at once for fence 0 (`cmplwi
+  cr6,r4,0; beq` to its epilogue). Our hook (lotr_game_hooks.inc, since run 66) turned fence 0 into put and stored GET = put, and
+  for the open fence (fence = put) stored GET = put before the function's own kick (`sub_82D0FDC0`), so the function returned
+  without kicking. `[SLOTPATCH]` (new, `LSWTCS_SLOTPATCH=1`, a hook of `sub_82D20D20`) counts in-place patches and EARLY ones
+  (slot fence newer than the last GET the walk itself wrote; D3D ends each segment with a write of its fence to GET):
+  | Run | Setting | Hook's GET = put stores | In-place patches | EARLY | Frames with over-reads |
+  |---|---|---|---|---|---|
+  | 360 | old model | (not counted) | - | - | 87 of 5,628 |
+  | 361 | `LSWTCS_LOTR_FENCE0=1` (fence 0 only; renamed) | 3 (open fence) | - | - | 200 of 6,134 |
+  | 362 | old model | 5,089 (5,052 fence 0) | 27,991 | 72 (67 with fence = put) | 439 of 6,000 |
+  | 363 | `LSWTCS_LOTR_HONESTGET=1` | 0 (3 open fences kicked by the hook) | 30,521 | 0 | 200 of 5,129 |
+  Run 362's early patches: slot fence = put = GET, GET written by the hook, the walk's own last GET one segment behind; D3D
+  patched the same slot again and again inside the segment it was still recording. `LSWTCS_LOTR_HONESTGET=1` (off by default):
+  fence 0 leaves GET alone; an open fence is kicked first, as the function does, and the walk's own fence writes move GET.
+  No hang or crash in 363. The lie is real (a candidate fix with its switch) but **not** what makes the wedges: with no early
+  patch at all the over-reads stay. Run-to-run spread of the over-read count is large (87 to 439 frames, same setting).
+- **Next (run 364, built, waiting for the emulator): `[SLOTRACE]`** (with `LSWTCS_SLOTPATCH=1`): at each segment submit
+  (`sub_82D0F880`) every VS IM_LOAD in the segment (and one level of called IBs) is noted with a hash of its microcode then; the
+  walk hashes it again when it reaches that IM_LOAD. Changed = the slot was rewritten between submit and walk (the walk is late,
+  e.g. a chained segment walked after later ones: D3D links segments with a stub when `[dev+11152] != 0`, 6,000+ times a run);
+  unchanged = D3D bound that patch itself. `[VFBOUNDS]` over-reads also print the draw's segment (submit time, put, chained or
+  kicked) and the slot's last patch.
+- Logs and ELFs: `private/runs/run360-vsstale1`, `run361-fence0`, `run362-slotpatch`, `run363-honestget` (NTFS LZX).
+- **Emulator sharing:** one emulated SD card and save for every session. Run 364's first try hung at boot (`[SAVEFS] native save
+  mount ... failed: 0xE02`) while the main session's `picture` test ran in a second emulator; runs 362-363 overlapped the main
+  session's tests (half speed; the logs were checked to be this build's). Main session's rule: no run while
+  `private/emu/BUSY` exists or Ryujinx runs.
