@@ -15,6 +15,8 @@ Read these first, in order:
    Add to it when an analysis finds a new move worth repeating.
 10. `docs/07-handoff.md`: where the work stands, what is staged for the console, the ranked next ideas. Read it right after
    the progress log's end; update it at each hand-over.
+11. `docs/08-plan-30fps-handheld.md`: the plan for Gabriel's goal (30 frames/s stable in handheld, GPU <= 460.8 MHz): budget
+   per chain, GPU (resolution, adaptive, vertex fetch), turn and main-thread CPU cuts, order.
 
 ## What this project is
 

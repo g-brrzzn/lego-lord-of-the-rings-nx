@@ -81,6 +81,9 @@ Archive first (`private/runs/console-gameplay15-build219p`, ELF hardlink from `p
 
 ## Ranked next ideas
 
+**Gabriel's goal (4 December): 30 frames/s stable in handheld, GPU at most 460.8 MHz (no higher clock: idea 2b is dropped).**
+The plan with the budget per chain and the order is `docs/08-plan-30fps-handheld.md`; it supersedes the order below.
+
 Handheld (GPU 44-47 ms a level frame; the main thread's span ~42-47 ms right behind it):
 1. **Price the handheld GPU's work per item with the GPU bench first** (staged in gameplay 15, 300 s after the script, every 20
    s): resolves off, resolve copies off, copies with a clear after off, dead clears off, clear rectangles off, trivial pixel shaders, textures unbound, pixels off.

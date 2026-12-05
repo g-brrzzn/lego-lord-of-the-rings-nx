@@ -1,0 +1,99 @@
+# Plan: 30 frames/s, stable, in handheld (written 4 December 2026, after gameplay 16)
+
+Gabriel's goal: **at least 30 frames/s, stable, in handheld**, with the GPU at no more than 460.8 MHz (memory 1600 MHz, state 7).
+Stable means every frame within 33.3 ms in the heavy scenes, paced by a 30 frames/s lock (`LSWTCS_FPS_CAP=30`; the port's
+limiter defaults to 60). So each serial chain below needs a median of ~28 ms, leaving room for spikes.
+
+## Where each chain stands (gameplay 16, 221p, handheld, level, still view, state 1i375: ~20 frames/s, ~49 ms a frame)
+
+| Chain (runs in parallel with the others) | Now, ms a frame | Target | Gap | Source |
+|---|---|---|---|---|
+| GPU work (draws..present) | 44.0 | <= 28 | **-16** | `[GLSPAN]` |
+| Main thread's CPU (free guest thread) | 38.1 | <= 28 | **-10** | `[THREADCPU]` |
+| The turn: sched 7 25.6 + sched 1 13.1 + others ~1 (one at a time) | ~40 | <= 28 | **-12** | `[THREADCPU]` |
+| Render thread's CPU (+ mesa_worker 15.3 on its own core) | 25.9 | <= 28 | ~0, watch | `[THREADCPU]` |
+| XAudio guest thread (free) | 11.9 | <= 28 | none | `[THREADCPU]` |
+
+- All three of GPU, main and turn must fall about a quarter to a third. Fixing one alone moves the limit to the next: none of
+  them alone gets past ~25 frames/s.
+- CPU in total: ~131 ms per frame now (2.7 cores busy); at 30 frames/s even after the cuts ~110 ms in 33 ms = 3.3 cores. **30
+  frames/s needs the fourth core** (the 4-core forwarder, mask 0xF) and a placement that uses it.
+- The still view is not the worst case. The plan's yardstick adds a played stretch (the scripted walk and a fight) and reports
+  the share of frames over 33.3 ms, not only frames/s.
+- The main thread's ~8.7 ms a frame wait on the game's D3D lock is VdSwap's one-frame-in-flight hold (recipe 27): it shrinks by
+  itself when the GPU gets faster. Not a target.
+
+## A. GPU: -16 ms
+
+**A1. Static internal resolution for the 3D scene (first, largest).** A scale `s` (A/B state + `LSWTCS_RESSCALE=0.70..1.0`) applied
+to every EDRAM render target, viewport, scissor, resolve rectangle and resolve texture, the depth restore and the tile stitch
+(rows 512/208 become 512s/208s), presented scaled up to 1280x720.
+- Expected (gameplay 15's GPU bench: ~30 of the 44 ms scale with pixels: pixel shaders ~20, resolve copies ~7.5, part of the
+  textures; ~14 ms do not: vertices ~9.4 and the rest): 90 % (1152x648) ~38 ms; 85 % (1088x612) ~36; **80 % (1024x576) ~33; 75 %
+  (960x540) ~31; 70 % (896x504) ~29.** Estimates, not measured.
+- Risks: shaders that fetch by texel (not normalised) coordinates, half-texel offsets taken from the game's own constants
+  (1/1280: a slight blur or shift), the HUD drawn into the scaled target (softer HUD; a later step can draw the last target at
+  native size), the restore and stitch arithmetic, resolve textures' declared sizes.
+- Gabriel picks the lowest acceptable picture from console captures at each scale.
+
+**A2. Adaptive resolution (after A1 works).** Feasible: the replay already times the GPU per frame (`LSWTCS_GLGPUSPAN`). A
+controller picks one of a few fixed levels (100/90/80/70 %): down a level when the GPU exceeds ~30 ms two frames running, up a
+level after ~1 s under ~24 ms; changes only between frames; render targets kept per level (~18 MB a level at full size; ~390 MB
+free). Light scenes stay sharp, heavy ones drop. One or two builds once A1 is right.
+
+**A3. Vertex fetch (~9.4 ms that resolution does not touch).** The translated vertex shader fetches each vertex with 8 scalar
+`texelFetch` from `xe_shared_memory_tbo` and swaps endian at run time. Fetch four words at a time and fix the endian swap per
+fetch constant when the program is built (part of the program key). Estimate -3 to -5 ms, not measured. The translator lives in
+the TCS tree: copy what changes into this repo (never write to TCS).
+
+**A4. The stretched triangles (side session `locate-the-stretched-blu`).** Huge triangles over the screen with a blur pixel
+shader also cost fill; fixing them is a picture fix first.
+
+**A5. Then by price:** PS 4AC0A42C (one additive full-screen draw, 4.2-4.6 ms) and the resolve copies scale with A1; what is left
+gets priced again with the GPU bench at the chosen scale.
+
+## B. The turn: -12 ms (sched 7 + sched 1, one at a time)
+
+**B1. The PM4 walk and draw record (~19.5 ms of the ~40: sched 1 ~85 % of its 13.1, sched 7 ~1/3 of its 25.6).** Each cut is an
+A/B letter, priced first in the emulator by `[THREADCPU]` and hwprof, then confirmed on the console. Shares of sched 1's time
+(gameplay 15):
+- `pm4_extract_ib` ~20 % (~2.7 ms);
+- `put_block`'s compare and copy of constant blocks ~11 % (~1.5 ms): match more blocks by `cb_token`;
+- `gpu_shm_track` 7.8 %, `pack_floats` 7.4 %, `fill_fetch_derived` 3.8 %;
+- the record's zero fill at `emplace_back` (1,760 B a draw), and `get_shader`'s microcode compare.
+
+Goal: -6 to -8 ms.
+
+**B2. Free one of the two turn threads** (run it beside the turn, as the main thread and XAudio already are: +72 % in gameplay 9).
+First take its kernel-call census (`LSWTCS_IMPCOUNT=1`) and make what it calls safe. This splits the ~40 ms over two cores, the
+largest single CPU lever. Risk high: ordering faults show only on the console, and the walk has a lock. History: the async walker
+was slower (run 232: the game waited for the walk anyway); state `j` (job workers free) failed three times.
+
+**B3. A fresh PGO profile.** The console build uses the profile trained in run 295 (build 199, emulator). Retrain on the current
+code with the level and a fight. A few % on all guest code (main and turn); low risk; one long build.
+
+## C. The main thread: -10 ms
+
+**C1. Measure first:** inclusive time per subsystem of the main tick (`sub_825070B8` calls `sub_824E5FB0`, `825698C0`, `82572208`,
+`824DE198`, `8250D190`, ...; progress log run 31), from hwprof's call chains. New tool `tools/hwprof_inclusive.py`. The profile by
+leaf function is flat (top 2.3 %), so the cut has to come from a subsystem or from code generation.
+
+**C2. Then either:**
+- a subsystem's hot helpers done natively (copies, math, a crowd or animation loop if the army is simulated there); or
+- code generation for all guest code. Gameplay 6's samples: guest-memory loads 26 %, function entry and exit 19 %. B3 helps here too.
+
+**C3. The docked session (gameplay 17, staged) helps here:** docked, the GPU has room, so docked frames/s is the CPU ceiling with
+no GPU in the way.
+
+## Order and checkpoints
+
+1. **Now:** gameplay 17 (docked, staged): the CPU ceiling. Meanwhile, build A1 (static scale; emulator checks for "nothing broke")
+   and C1 (analysis only).
+2. **Gameplay 18 (handheld):** A1 at 85 / 75 % against 100 %, captures at each scale for Gabriel's choice; the first B1 cuts as letters.
+3. B1 batch, B3 PGO, then A2 (adaptive) on the chosen floor; C2 from C1's answer; B2 only if the turn is still over budget.
+
+Expected path (estimates): A1 at 75-80 % gives GPU ~31-33 ms, and the CPU then limits at ~25 frames/s. With B1 + B3, the turn
+~30 ms and main ~35 ms (~28 frames/s). Main -7 ms more (C) gives 30.
+
+Feasibility: GPU side high (resolution is a sure lever, adaptive is standard). CPU side medium: the turn has named targets, but
+the main thread's flat profile is the main risk to "stable 30". Docked (better GPU) will reach 30 first if the CPU part works.
