@@ -2237,3 +2237,17 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
   `private/console/keep/lotr-build219-bostale1.elf` for 342-343, `-bostale2.elf` for 344-346, `-bostale3.elf` for 347-348).
   These builds are build 219's objects with only `bo_check.cpp` recompiled and the six wraps added (linked by hand from
   `build/switch`).
+
+## Build 221: open problem 3's branch merged; gameplay 16 restaged with 221p and LSWTCS_TEXTKEEP=1 (4 December 2026, run 351)
+
+- **Gabriel: merge the side session's branch** (`claude/elated-knuth-be1637`, commit 2e0a917): merged into main (merge 33b36d8;
+  conflicts only in docs: its recipe stays 26, the lock-wait recipe became 27). Code: `bo_check.cpp` (LSWTCS_BOSTALE diagnostics,
+  LSWTCS_TEXTKEEP candidate fix; both off by default) and six more libdrm wraps in CMakeLists.txt.
+- **Gameplay 16's profile turns `LSWTCS_TEXTKEEP=1` on** (the code default stays off until the console agrees: no crash over
+  several sessions). Everything else in gameplay 16 is unchanged.
+- **Run 351 (build 221, `quick_test.py play --secs 45`, TEXTKEEP=1, states 1i37/1i375 every 8 s):** `[BOSTALE] armed: mode 4`, to
+  the level at 166 s, script done at 218.9 s, 0 crash lines, 0 GL errors; `[ARENACOPY]` 0.01-0.07 ms a replay.
+- **PGO build 221p** (NACP 0.0.1-r221p; ELFs `keep/lotr-build221p-r221p.elf`, `keep/lotr-build221-emu.elf`); staged with
+  `stage-pgo221.json`: lotr.nro a52a4b95... (58,026,181 B), env.txt eca2cc14... (12,395 B). The 220p read-me is kept as
+  `keep/LEIA-ME-gameplay16-220p.md`.
+

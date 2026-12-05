@@ -19,7 +19,7 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   frame in VdSwap's one-frame-in-flight hold: in handheld that wait is the GPU bound, not CPU to cut (recipe 27).
 - **Gabriel launches from a sphaira forwarder with "CPU Cores: 4"** (process mask 0xF). Builds must keep working with mask 0x7
   (hbmenu); `4` falls back to 1 there.
-- **Staged for Gabriel:** gameplay 16 with **220p** (`private/console/LEIA-ME.md`): handheld, 12 min, pad left alone; states
+- **Staged for Gabriel:** gameplay 16 with **221p** (LSWTCS_TEXTKEEP=1 on) (`private/console/LEIA-ME.md`): handheld, 12 min, pad left alone; states
   `...1i37`, `...1i375`, `...1i3754` every 15 s; one capture of 1i375; [GLSPAN] on; no bench; optional docked session.
 
 ## Open threads (check these first)
@@ -28,11 +28,11 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   copy on a helper thread while the frame is planned) against the default; [GLSPAN] on. When its logs arrive: `ab_windows.py
   --base MPSHBIkwregdqnbmyz1i37` from the script's end (no bench now, the whole still view counts), `[GLSPAN]` idle gap per state,
   `[GLPROF]` upload/plan per state, `[ARENACOPY]`, the 1i375 capture's picture; a docked session, if any, for 4.
-- **The driver crash is located** (side session, branch `claude/elated-knuth-be1637`, commit 2e0a917, not merged: Gabriel decides):
+- **The driver crash is located** (side session, branch `claude/elated-knuth-be1637`, commit 2e0a917, merged into main for build 221):
   Mesa's old shader code segment re-acquired from the 3D bufctx TEXT entry after a resize; `LSWTCS_TEXTKEEP=1` removed it in 3 of 3
   forced emulator runs. Emulator run 349 (build 220) hit the same signature in the menus.
 
-- **Waiting on Gabriel:** gameplay 16; whether to merge the crash fix branch (below).
+- **Waiting on Gabriel:** gameplay 16 (221p). The crash-fix branch is merged (build 221); check its logs for `[BOSTALE] armed: mode 4` and any crash.
 - **The driver crash (open problem 3)** came back in gameplay 14 session 1 (131 s, level load): `nouveau_bo_del` with a NULL
   device <- `pushbuf_flush` <- `arena_fence`. 2 of ~15 console sessions. **Located 4 December (runs 342-348, progress log
   "Open problem 3 located"):** Mesa's old shader code segment, freed by a submit inside a draw's validation after a code-segment
