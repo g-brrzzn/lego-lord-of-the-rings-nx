@@ -58,8 +58,9 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 | Scene at 3/4 a side (state 6) | gl_rt.inc | +3.8 to +7.6 % frames/s; all guest threads' ns per call -4.1 % (gameplay 22) |
 | Clear quads read apply_state's shadow, no glGet (glGet made Mesa's glthread drain its queue) | gl_backend.cpp | render thread's replay -14 ms; frames/s unchanged, main-bound (gameplay 22) |
 | Draw record zeroed over head and tail only (`&` old) + constant path: run packing, compares skipped where tokens never match (`=` old) | kernel_stubs.cpp, gl_bridge.cc, lsw_gpu_frame.h | sched 1 ~-10 %, sched 7 ~-6 % CPU, main's D3D-lock wait 2.9 -> 1.8 ms, frames/s +3.0 % together (gameplay 23) |
-| Free main and render threads on core 3 too (state 4) | platform_switch.cpp | main's span -8 % but frames/s neutral while GPU-bound (gameplays 13-14); untested since the main thread binds |
-| PGO trained in the emulator | build/switch-pgo3 | not separable on the console (TCS: main ~11 %) |
+| Free main and render threads on core 3 too (state 4) | platform_switch.cpp | **loss** while main-bound: frames/s -1.7 % (shown), main CPU +1.6 %, lock wait -0.7 ms (gameplay 24); off |
+| Free main thread's 1 ms guest sleeps at 100 us (`+`) | kernel_stubs.cpp | nothing: -1.0 % (gameplay 20), -0.2 % (gameplay 24), not shown; off |
+| PGO trained in the emulator | build/switch-pgo3 | not separable on the console (TCS: main ~11 %); the retrain on current code (233p) left the main thread's CPU a replay unchanged across sessions (gameplay 24) |
 
 ## Techniques that worked
 - Diff the console log against the emulator log at the same point (job pushes, draw counts) before reading code: it points at the divergence.

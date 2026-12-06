@@ -424,6 +424,15 @@ what it showed, and why it works.
 - **What it found (gameplay 23):** the main thread on the D3D lock 1.83 ms a replay (2.9 with both turn cuts off), held by sched 7
   in sub_824EB080; span 47.2 - CPU 42.8 = 4.4 ms off the CPU in all. hwprof's 19 % of samples ("~9 ms") was over-sampling.
 
+## 40. A build change across sessions: match the windows by time, and read CPU a replay before ns per call
+
+- **Run:** the default state's `[THREADCPU]` lines after the script, in both sessions, over the same seconds from launch (the scene
+  changes with time: gameplay 24's main thread used 42-43 ms a replay before 470 s and 39-40 ms after 520 s). Compare the main
+  thread's CPU a replay and all guest threads' CPU a replay first; ns per guest call only when guest calls per replay match.
+- **What it found (gameplay 24 against 23, the PGO retrain):** main 42.6 / 42.0 / 43.2 ms against 42.8 / 42.5 / 43.0, all guest
+  ~96 ms in both: no change. Guest calls per replay rose 5 % (293-299 k against 276-282 k), so ns per call read -5.7 % with no
+  saving at the frame.
+
 ## Tools added for these
 
 | Tool | What it does |

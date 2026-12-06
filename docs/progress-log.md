@@ -3002,3 +3002,29 @@ Gabriel: "pode começar esse negócio do nro ai" (the PGO retrain he had planned
   the constant path did not show there (pack_floats is 1.3 % of their walker against 7.8 % here). Their menu stutter came from GPU
   submits stalling 100-600 ms while ~1,774 shader program files (~80 MB, one file each) were read from the card; LOTR keeps the same
   layout (`sdmc:/lotr/glprogs2`: 1,941 files, 95 MB in the emulator). Their one-file version goes to a console A/B in log141.
+
+## Console gameplay 24 (233p, handheld) analysed (6 December 2026)
+
+Gabriel: "trouxe os logs da gameplay 24". Folder `private/logs/2026-12-06_13-33-19` (archived as
+`private/runs/console-gameplay24-build233p`, ELF hardlink, LZX). The build is 233p (hwprof's code range 0x3143000 = the 233p ELF's
+text segment; 232p's is 0x3192000). Launched from the 4-core forwarder (process core mask 0xF). No crash; the script ended at
+247.7 s; **the session ended at ~688 s** (frame 15,330), so 28 windows after the script (6-8 a state; 2 dropped for gaps over 1 s).
+- **Frames/s (`tools/ab_windows.py --skip-gaps 1.0 --from 248`):** 1i375 21.16, 1i375+ 21.25, 1i3754 20.92, 1i3754+ 20.88. As a 2x2
+  with a time trend (scratch fit, 28 windows; the same with a linear, square or cubic trend): **`4` -1.7 % (90 %: -2.7 to -0.7), a
+  loss shown; `+` -0.2 % (-1.2 to +0.8), not shown.** Frames/s rose over the session (~20.4 at 250-470 s, ~21.7 after 520 s).
+- **Main thread's CPU (`tools/threadcpu_fit.py --factors '4,+'`, 29 windows, guest calls as covariate):** `4` +1.6 % (+1.3 to +1.8),
+  `+` +0.4 % (+0.2 to +0.7): both cost the main thread CPU. All guest threads' ns per call +0.6 % each.
+- **`[CHAIN]` (`tools/chain_states.py`, medians after the script):** default s2s 45.1 ms, game 43.4, the render thread's replay 39.3
+  plus present 2.65; `4` s2s 46.0, `4+` 46.4. The render thread is now near the frame (waitprev 0.6-1.5 ms in the states without `4`).
+- **D3D-lock wait (`[CSWAIT]`, fixed per window; `tools/cswait_states.py`):** default 2.35 ms a replay (median of 7), `+` 3.18, `4`
+  1.66, `4+` 1.60. Core 3 shortens the main thread's lock wait ~0.7 ms but costs it ~0.7 ms more CPU, and frames/s fall.
+- **The PGO retrain, across sessions (not a measurement):** in the windows matched by time after the script (gameplay 23 ended at
+  465 s; 3 default windows each), the main thread's CPU a replay 42.6 / 42.0 / 43.2 ms against gameplay 23's 42.8 / 42.5 / 43.0: **no
+  change at the frame**; all guest threads' CPU a replay ~96 ms in both. Guest calls per replay were 293-299 k against 276-282 k, so
+  ns per guest call reads 325.7 against 345.3 (-5.7 %); the scene did more calls for the same CPU, which may be the scene and not the
+  code. Frames/s 20.43 against 20.19 over 248-465 s (+1.2 %). Later windows (after 520 s): main 38.7-40.1 ms, 21.7 frames/s.
+- **Picture:** the capture of `1i3754` (6203) is textured and lit, the HUD right; a white disc sits left of "Press X to attack" where
+  the hint's button icon would be (gameplay 22 had a white disc at the second player's portrait): one frame of an animated HUD icon
+  is the likely reading (unverified).
+- **Defaults:** `4` and `+` stay off (`4` a loss shown, `+` nothing). 233p stays the console build: its profile matches the code,
+  and nothing measured worse; its gain is not shown. The 4-core forwarder is not needed for the default.

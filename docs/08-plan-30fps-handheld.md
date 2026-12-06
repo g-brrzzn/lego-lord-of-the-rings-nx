@@ -89,6 +89,9 @@ was slower (run 232: the game waited for the walk anyway); state `j` (job worker
 code with the level and a fight. A few % on all guest code (main and turn); low risk; one long build.
 **Done 6 December (233p, runs 404-405):** trained on build 232's code with the default state alone; gameplay 24 reads it across
 sessions against gameplay 23 (main 42.8 ms of CPU a replay, 344.1 ns per guest call).
+**Gameplay 24:** the main thread's CPU a replay unchanged at the frame (42.6 / 42.0 / 43.2 ms against 42.8 / 42.5 / 43.0, time
+matched); the emulator-trained profile gives no visible gain here. `4` -1.7 % frames/s (shown loss), `+` nothing. The render thread's
+replay (39.3 ms + 2.65 present) is now within ~3 ms of the 45 ms frame, so the main thread and the render thread both need cuts.
 
 ## C. The main thread: -10 ms
 

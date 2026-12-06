@@ -1,10 +1,15 @@
-# Handoff: where the work stands and where it goes next (6 December 2026, build 233p, gameplay 24 staged)
+# Handoff: where the work stands and where it goes next (6 December 2026, build 233p, gameplay 24 analysed)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **Gameplay 24 analysed (233p, handheld, 688 s):** `4` -1.7 % frames/s (shown loss: main +1.6 % CPU, lock wait -0.7 ms), `+`
+  nothing (-0.2 %): both stay off. Default 21.16 frames/s after the script (20.43 over 248-465 s against gameplay 23's 20.19). **The
+  PGO retrain did not change the main thread's CPU at the frame** (42.6 / 42.0 / 43.2 ms against 42.8 / 42.5 / 43.0 in time-matched
+  windows); ns per call -5.7 % only because the scene made 5 % more calls. 233p stays the console build (profile matches the code).
+  The render thread's replay (39.3 + 2.65 ms present) is now close to the 45 ms frame: cutting main alone stops paying near ~42 ms.
 - **Gameplay 24 staged with 233p (handheld, 4-core forwarder):** build 232's code with the **PGO profile retrained on it** (run 404:
   the emulator, run 295's script, the default state only; the old profile in `private/pq-199`). States `1i375`, `1i3754`, `1i375+`,
   `1i3754+` (core 3 for the main and render threads; 100 us sleeps); `[CSWAIT]` per window. Read it with `tools/ab_windows.py`,
@@ -154,11 +159,11 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 
 The frame is the main thread's 47 ms, ~43 ms of it its own CPU. 30 frames/s needs ~33 ms: -10 ms of main-thread CPU (with the GPU at
 3/4 or adaptive, which already fits).
-1. **PGO retrain (B3): done (233p, runs 404-405).** To redo it after code changes: `build/switch-pgo3` with `LSW_PGO=generate`
+1. **PGO retrain (B3): done (233p, runs 404-405); gameplay 24: no change at the frame.** To redo it after code changes: `build/switch-pgo3` with `LSW_PGO=generate`
    (NACP `0.0.1-pgoN`), the emulator with `tests/scripts/lotr_train_emu.txt` and the default state alone (progress log, "PGO
    retrained"), copy the stream from the emulated SD's `lotr/pgo`, empty `private/pq`, `tools/pgo_merge.py <streams> --profile-dir
    private/pq`, `LSW_PGO=use`. ~40 min, ~10 min, ~7 min.
-1b. **State 4 again, in gameplay 24 (staged with 233p):** the free main and render threads may also use core 3 (today mask 7: they
+1b. **State 4: measured, a loss (gameplay 24: -1.7 % frames/s); stays off. Was:** the free main and render threads may also use core 3 (today mask 7: they
    share cores 0-2 with the turn and with core 2's pinned host threads, ~35 ms a frame of Mesa worker, XAudio, arena copy). In
    gameplays 13-14 it cut the main thread's span 8 % while the GPU held the frame; now the main thread holds it (47.2 ms span,
    42.8 CPU, ~1.3 ms unexplained), so it can show. A/B states default vs `4`.
