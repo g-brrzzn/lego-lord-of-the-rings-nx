@@ -2960,3 +2960,16 @@ Gabriel: "trouxe os logs da gameplay 23". Folder `private/logs/2026-12-06_00-29-
   gameplay 22's 19.66 (different scene minutes; cross-session, not a measurement).
 - **Picture:** the default's capture (6241) is textured and lit, the HUD right.
 - **Defaults:** both cuts stay (exact; turn CPU and the lock wait shown, frames/s +3.0 % together).
+
+## Build 232: [CSWAIT] per window; gameplay 24 staged for states 4 and + (6 December 2026, run 403)
+
+- **`[CSWAIT]`:** `lsw_cswait_report` turns the running replay total into the window's count, as `[THREADCPU]` does (build 231
+  divided by the total). Emulator run 403 (`play --secs 60`, states default and `+` every 15 s, run beside the 232p build, so its
+  times are noisy): `tools/cswait_states.py` without `--build231` gives 2.6-24 ms a replay a window, on the right scale; 0 crash
+  lines. Archived in `private/runs/run403-build232`.
+- **Gameplay 24 staged (232p, handheld, 15 min, the 4-core forwarder):** a 2x2 of two existing letters aimed at the main thread's
+  ~4.4 ms a frame off the CPU: `4` (the free main and render threads may also run on core 3; today mask 7, sharing cores 0-2 with the
+  turn and core 2's pinned host threads) and `+` (the free main thread's 1 ms guest sleeps at 100 us; gameplay 20: -1.0 %, not
+  shown, while main shared the limit with the GPU). States `1i375`, `1i3754`, `1i375+`, `1i3754+`; capture of `1i3754`. NRO
+  28618a9d... (58,734,789 B), env.txt b59acdb1... (19,713 B), script unchanged; ELF `keep/lotr-build232p-r232p.elf`; gameplay 23's
+  read-me in `keep/LEIA-ME-gameplay23-231p.md`. Whatever wins goes into the default before the PGO retrain, so the training runs it.

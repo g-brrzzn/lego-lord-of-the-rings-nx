@@ -1,10 +1,13 @@
-# Handoff: where the work stands and where it goes next (6 December 2026, build 231, gameplay 23 analysed)
+# Handoff: where the work stands and where it goes next (6 December 2026, build 232, gameplay 24 staged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **Gameplay 24 staged (232p, handheld, 4-core forwarder):** states `1i375`, `1i3754`, `1i375+`, `1i3754+` (core 3 for the main and
+  render threads; 100 us sleeps); `[CSWAIT]` fixed per window. Read it with `tools/ab_windows.py`, `tools/chain_states.py`,
+  `tools/threadcpu_fit.py --factors '4,+'` and `tools/cswait_states.py`; a winner goes into the default before the PGO retrain.
 - **Gameplay 23 analysed (231p, handheld, ended at 465 s):** both turn cuts shown (sched 1 -4.6 % and -5.5 %, sched 7 -3.8 % and
   -2.5 % CPU; the main thread's D3D-lock wait -0.50 and -0.58 ms from 2.9 to 1.8 ms a replay); frames/s +3.0 % for both together
   (shown), 20.19 in the default. **The main thread's span (47.2 ms) is ~43 ms of its own CPU**: hwprof had overstated its waits
