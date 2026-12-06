@@ -140,6 +140,12 @@ leaf function is flat (top 2.3 %), so the cut has to come from a subsystem or fr
   mostly glthread finishes forced by a glGet at every clear quad (fixed in build 230, `~` = old). So 30 frames/s needs main CPU
   <= ~30 ms, the replay <= ~33 ms of wall and the GPU <= ~33 ms (3/4 or adaptive), together. G1 (`^`) is back in the console
   test: its emulator verdict did not hold (the composite was noise without it too).
+- **Console (gameplay 22, 230p):** the clear-quad fix cut the replay 41.7 -> 27.1 ms (27.1 -> 25.8 at 3/4), frames/s unchanged
+  (`~` -0.2 %, not shown); `^` +0.6 % (not shown, stays off); 3/4 +3.8 to +4.0 % (shown). **Now the main thread alone sets the
+  frame** (`[CHAIN]`: render idle at 100 % of posts, game span = swap-to-swap 49.5 ms): 42.7 ms of CPU + ~6.6 ms on the D3D lock,
+  held by sched 7 while it runs D3D code and the PM4 walk and record (it no longer waits in VdSwap). So the budget is now one
+  number: **the main thread's span 49 -> 33 ms**, by its own CPU (C2, B3) and by the lock's hold (B1 on sched 7). 3/4 cut all guest
+  threads' ns per call 4.1 % (shown): GPU traffic slows the CPU, so GPU-side cuts pay twice.
 
 **C2. Then either:**
 - a subsystem's hot helpers done natively (copies, math, a crowd or animation loop if the army is simulated there); or

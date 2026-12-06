@@ -392,6 +392,17 @@ what it showed, and why it works.
   `tools/threadcpu_fit.py <stdout.log> --factors '!,6' --from-line <the script's end>` fits a 2x2 with a time trend (and guest calls
   as covariate): gameplay 21's `!` was -4.0 to -4.6 % of the main thread's CPU (shown) while its frames/s interval crossed 0.
 
+## 37. After a cut on one chain, ask which chain the frame now waits on: the render thread's state at each post
+
+- **Run:** `tools/chain_states.py <stdout.log> --from-line <the script's end>`: per state the medians of `[CHAIN]`'s swap-to-swap,
+  the game's span (posted..next swap), the replay and "render idle when posted".
+- **Read:** idle at ~100 % of posts and the game's span equal to swap-to-swap = the game side (the main thread and its waits) sets
+  the frame; the replay and the GPU finish inside it. Then split the main thread's span into its CPU (`[THREADCPU]`) and its waits
+  (hwprof, recipe 27), and check whether the lock's holder waits or works.
+- **What it found (gameplay 22):** the clear-quad fix cut the replay by 14 ms and frames/s did not move: idle 60/60 in every state,
+  game span 49.2 of 49.5 ms; main = 42.7 ms CPU + ~6.6 ms on the D3D lock, whose holder (sched 7) was busy with the walk, not in
+  VdSwap's hold.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -415,3 +426,4 @@ what it showed, and why it works.
 | `tools/hwprof_under.py` | Inclusive hwprof samples per guest function of one thread, `--under FN`: only the functions below FN, any depth; `--list` for the timer list (recipe 33) |
 | `tools/tick_flat.py` | `[TICKFLAT]` (build 227) folded to a median per state: own ms, inclusive ms and calls a tick per function at any depth; skip candidates for `LSWTCS_TICKPROF_SKIP` |
 | `tools/threadcpu_fit.py` | Per-letter effects on one thread's `[THREADCPU]` CPU ms (and all guest threads' ns per call), a 2x2 or more with a time trend and a 90 % interval (recipe 36) |
+| `tools/chain_states.py` | Medians of `[CHAIN]` spans per A/B state and the share of posts that found the render thread idle: which chain holds the frame (recipe 37) |

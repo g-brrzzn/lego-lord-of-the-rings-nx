@@ -1,10 +1,16 @@
-# Handoff: where the work stands and where it goes next (5 December 2026, build 230, gameplay 22 staged)
+# Handoff: where the work stands and where it goes next (5 December 2026, build 230, gameplay 22 analysed)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **Gameplay 22 analysed (230p, handheld, the full 15 min):** default 19.66 frames/s; `~` -0.2 % and `^` +0.6 % (neither shown),
+  3/4 +3.8 to +4.0 % (shown). The clear-quad fix cut the render thread's replay 41.7 -> 27.1 ms and changed nothing in frames/s:
+  **the main thread holds the frame** (`[CHAIN]`: the render thread idle at 100 % of posts, the game's span = swap-to-swap 49.5 ms;
+  recipe 37). Its 49 ms: 42.7 ms of CPU plus ~6.6 ms waiting for the D3D lock, whose holder (sched 7) is busy running D3D code and
+  the PM4 walk and record inside D3D's ring and fence waits, no longer waiting in VdSwap. 3/4 also cut all guest threads' ns per call
+  4.1 % (shown). `^` stays off.
 - **Last commit:** gameplay 21 analysed and build 230 (progress log's last two sections). **Gameplay 21 (229p):** `!` cut the main
   thread's CPU 4.0-4.6 % (shown; frames/s not shown), 3/4 +6.8 to +7.6 % frames/s (shown), the black-object fix and the Ring
   confirmed in the captures; the session ended at 516 s. The render thread's replay took 38-41 ms of wall at every scale: 65 % of
@@ -130,20 +136,21 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 
 ## Next (after gameplay 22)
 
-1. **`~` (the clear-quad fix):** read frames/s and frames.log `replay_ms` per state with a time trend (`tools/threadcpu_fit.py
-   --thread render/-1 --factors '~,6'` for the render thread's CPU, `tools/ab_windows.py` for frames/s); the gain should be larger at
-   3/4, where the replay held the frame. Then hwprof the render thread again (recipe 36): what is left of its waits
-   (`_mesa_marshal_FenceSync` was 2 %), and whether the Mesa worker now becomes the limit.
-2. **`^`:** into the default if it gains and its capture matches the default's (no alpha-dependent change); else drop it.
-3. **The memcpy:** its samples should be gone from the main thread's and sched 8/9's hwprof. LOTR may have more CRT routines worth
-   doing natively (memset, strlen, memmove): look for byte/word loops among the top leaves of every guest thread.
-3. **Gabriel's answers** (scale floor; closed or froze) were passed over twice: do not ask again unless he brings them up.
-   Gameplay 18 shows 7/8 +4.4 % and 3/4 +5.7 %; gameplay 19 7/8 +1.0 % (not shown): the scale pays only once the CPU shrinks.
-4. **Main thread (C2):** the console's flat table (gameplay 20) puts the render-list path first: 8280EAA0 > 8280DE40 > 82809C78
-   > 822D0AE8 > 8249F5E0 > 82523758 > 82522978, ~9.4 ms inclusive a frame, ~750-990 object parts. Read 82522978 / 8249F5E0 for
-   a native version or for parts that need no new entry each frame; more waits like `+` (the D3D lock 824E5FB0, ~1.2 ms own);
-   fewer objects is a visual trade (Gabriel's call); code generation for all guest code.
-5. **The turn (B1) and PGO retrain (B3)** as before.
+The frame is the main thread's 49 ms: 42.7 ms of CPU + ~6.6 ms on the D3D lock. 30 frames/s needs it at ~33 ms with the GPU at 3/4
+or adaptive (30.6 ms at 3/4 already fits). Levers, each an A/B letter where it can be:
+1. **The D3D lock's hold (sched 7, the turn):** the PM4 walk and record run inside D3D's ring and fence waits with the lock held
+   (`pm4_walk_site` <- sub_82D0E378). Shorter record = shorter hold = less of main's 6.6 ms wait. Targets on sched 7 and sched 1:
+   the record's zero fill (`f.draws.emplace_back()`, kernel_stubs.cpp ~7603, 1,760 B a draw; the sampler arrays `ps_smp`/`vs_smp`
+   are most of it: zero only what the replay reads past the counts, or check that it reads none), `put_block`'s tail memset
+   (lsw_gpu_frame.h:166), pm4_extract_ib, gpu_shm_track, pack_floats. First check with `hwprof_where` which guest D3D function
+   holds CS 83010AB4 while the walk runs (recipe 27), and whether the walk could run after the lock is released.
+2. **PGO retrain (B3):** the profile is from build 199 (run 295); the runtime's record path changed much since. Instrumented build,
+   `tests/scripts/lotr_train_emu.txt` in the emulator, `tools/pgo_merge.py`, use build: ~2 h of machine time (announce it). Not an
+   in-session A/B: compare ns per guest call across sessions (230p default 345.4).
+3. **Main thread's own CPU (C2):** the render-list path (8280EAA0 > ... > 82522978, ~9.4 ms inclusive a frame in gameplay 20).
+4. **GPU bandwidth helps the CPU:** 3/4 cut ns per guest call 4.1 %, so GPU-side cuts (resolve copies, PS 4AC0A42C) are worth
+   more than their GPU ms. Adaptive scale (A2) stays after the CPU cuts.
+5. **Gabriel's answers** (scale floor; closed or froze) were passed over twice: do not ask again unless he brings them up.
 
 ## Ranked next ideas
 

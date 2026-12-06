@@ -2855,3 +2855,37 @@ ended at 516 s** (8.6 min, not 15), so 3-5 windows a state, and the last minute 
 - **Gameplay 22 staged (230p, handheld, 15 min):** `1i375`, `1i375~`, `1i3756`, `1i375~6`, `1i375^` every 15 s; captures of
   `1i375`, `1i375^`, `1i3756`. NRO 310f9dd3... (58,726,597 B), env.txt 3a084c56... (18,425 B), script unchanged; ELF
   `keep/lotr-build230p-r230p.elf`; gameplay 21's read-me in `keep/LEIA-ME-gameplay21-229p.md`.
+
+## Console gameplay 22 (230p, handheld) analysed (5 December 2026)
+
+Gabriel: "trouxe os logs da gameplay 22". Folder `private/logs/2026-12-05_23-17-42` (archived as
+`private/runs/console-gameplay22-build230p`, ELF hardlink, LZX). No crash; the script ended at 241.6 s, the session ran to 987 s
+(the full 15 min: 10 windows a state after the script).
+- **Frames/s (`tools/ab_windows.py --skip-gaps 1.0 --from 245`):** 1i375 19.66, 1i375~ 19.62, 1i375^ 19.77, 1i3756 20.41,
+  1i375~6 20.44. **`~` -0.2 % (not shown), `^` +0.6 % (not shown), 3/4 +3.8 to +4.0 % (shown).** Gameplay 21's default was 19.73.
+- **The clear-quad fix did what it was for, and the frame did not move:** frames.log `replay_ms` p50 27.1 ms (default) against 41.7
+  (`~`), 25.8 (3/4) against 39.6 (`~6`): **-14 ms of the render thread's wall a replay**. `[THREADCPU]` fits over the 50 windows
+  after the script (`tools/threadcpu_fit.py --factors '~,6,^'`): the render thread's CPU with `~` +9.8 % (90 %: +4.5 to +15.4), the
+  Mesa worker's -11.2 % (-12.0 to -10.4: it does more of the work once the render thread stops draining it), the main thread +1.7 %
+  (+0.9 to +2.7); `^` nowhere shown (main +0.4 %, -0.8 to +1.6).
+- **3/4 makes every guest thread faster:** all guest threads' ns per guest call -4.1 % at 3/4 (90 %: -4.8 to -3.3, shown), the main
+  thread's CPU -4.8 % (-5.6 to -3.9), sched 10 -8.8 %. The scaled scene draws the same CPU work; the likely cause is less GPU
+  traffic on the shared memory (unverified: no bandwidth counter). So GPU bandwidth cuts help the CPU chain too.
+- **Who holds the frame (new `tools/chain_states.py`, recipe 37):** `[CHAIN]` medians per state: swap-to-swap 49.5 ms (47.8 at
+  3/4), the game's span (posted..next swap) 49.2 (47.6), and **the render thread idle when the frame was posted in 100 % of the
+  frames, in every state**. The replay (39 ms there, to swap..done) and the GPU (30.6 ms at 3/4, idle 15-17 ms) finish inside the
+  game's span: **the main thread sets the frame**, at full scale too.
+- **The main thread's 49 ms (hwprof, default state):** CPU 42.7 ms a replay (76.9 % of wall), 13.7 % of its samples in
+  `svcArbitrateLock <- rmutexLock` (~6.6 ms a frame), 2/3 of them through the D3D lock (824E5FB0 <- 8249B910), 2.4 % in the guest's
+  1 ms sleeps. **The lock's holder no longer waits:** sched 7 holds the turn in 82 % of its samples and waits in only 1.4 %
+  (gameplay 15: its holder sat in VdSwap's one-frame hold). It runs the game's D3D code and, inside D3D's ring and fence waits
+  (`pm4_walk_site` <- sub_82D0E378), the PM4 walk and draw record: gpu_record_draw_impl 4.8 %, memset 4.1 % (77 % of it the
+  record's zero fill, stl_construct.h:110), pm4_extract_ib 4.7 %, memcmp 2.7 %, gpu_shm_track 2.7 %, memmove 2.6 %, pm4_regs_copy
+  2.6 %, pack_floats 2.2 % (~30 % of its turn samples). Sched 1: the same work, memset 6.7 % (70 % the zero fill).
+- **The memcpy:** sub_82C858A0 now samples as the native routine (1.1 % of the main thread), no `__imp__` guest copy left.
+- **Across sessions (default state, all guest threads' ns per guest call, `[THREADCPU]` after the script):** 225p 346.3, 227p 353.6,
+  229p 349.8 (without `!`), 230p 345.4. No sign that build 229's FZ pass cost the PGO profile (it changes the toggles' branches).
+- **Pictures:** the `^` capture (7235) looks like the default's (6442): no colour or brightness shift. The default capture shows a
+  white disc where the second player's portrait is (the `^` one shows the portrait); one frame of the HUD's portrait animation is
+  the likely reading (unverified).
+- **Defaults:** the clear-quad fix stays (exact, replay -14 ms); `^` stays off (frames/s not shown); no new default.
