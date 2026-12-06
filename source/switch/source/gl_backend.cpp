@@ -3240,7 +3240,12 @@ void scene_rescale(uint32_t sn) {
             swap_in(r.t);
         }
     }
-    for (auto& kv : g_composed) swap_in(kv.second.t);
+    for (auto& kv : g_composed) {   // build 235: a composite can hold a target's storage too (region_finish)
+        Resolved& r = kv.second;
+        if (!r.t.tex) continue;
+        if (r.handed) { HostTex n = rescaled_copy(r.t, sn); resolved_free_tex(r); r.t = n; }
+        else swap_in(r.t);
+    }
     for (auto& kv : g_views) swap_in(kv.second.t);
     for (auto& kv : g_storage_views) { forget_fbos_of(kv.second); glDeleteTextures(1, &kv.second); }
     g_storage_views.clear();
@@ -4476,6 +4481,7 @@ void ab_cycle_tick() {
     g_polyofs_on = has('O');
     g_glpipe_ab = has('$');   // $ (build 234): the glthread pipeline (LSWTCS_GLPIPE) per state; switched in the render loop
     g_handover_ab = has('o');   // o (log123): resolve hand-over instead of the copy (gl_rt.inc resolve_hand_over)
+    g_region_ab = has('*');     // * (build 235): an untiled group's stitched copies handed over as one (gl_rt.inc region_finish)
     g_sc.key_valid = false;
     stitch_set(has('S'));
     ++g_ab_changes;
@@ -5304,9 +5310,12 @@ PresentSrc replay() {
                 if (!copy) ++dead_resolves;
                 static std::vector<LswGpuDrawRec> held;   // resolves of an untiled group whose clears wait
                 if (ut.clear[rec_i]) {
+                    g_region_defer = true;    // build 235: stitched copies of whole target rows wait (gl_rt.inc region_finish)
                     do_resolve(r, copy, false);
+                    g_region_defer = false;
                     held.push_back(r);
                     if (ut.clear[rec_i] == 2) {
+                        region_finish();      // before the clears: hand over what the held copies cover exactly, copy the rest
                         for (const LswGpuDrawRec& h : held) do_resolve(h, false, true);
                         held.clear();
                     }
@@ -5320,6 +5329,7 @@ PresentSrc replay() {
             }
             continue;
         }
+        if (!g_region_pending.empty()) region_copy_pending("draw", uint32_t(rec_i) | (uint32_t(ut.act[rec_i]) << 24));   // build 235: a draw may change a held copy's target or read its composite
         ++draw_i;
         // 1. Vertex data into shared memory (every recorded draw: residency tracking assumed it). A walk-time tile copy
         //    shares tile 0's ranges, uploaded with tile 0's record.
@@ -5762,6 +5772,7 @@ PresentSrc replay() {
         }
         ++drawn;
     }
+    if (!g_region_pending.empty()) region_copy_pending("replay end");   // build 235: nothing held past the replay
     rp_close(RP_LOOP, t_loop, t_loop_in);
     lsw_replay_textures_read(f.serial);   // log85: every texture of this frame has been read from guest memory
     inv_report();

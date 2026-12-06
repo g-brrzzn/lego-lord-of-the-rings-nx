@@ -1,16 +1,20 @@
-# Handoff: where the work stands and where it goes next (6 December 2026, build 234p, gameplay 25 staged)
+# Handoff: where the work stands and where it goes next (6 December 2026, build 235p, gameplay 25 staged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
-- **Gameplay 25 staged (234p, handheld, 4-core forwarder):** `1i375`, `1i375@` (XAudio on core 3), `1i375$` (glthread pipeline),
-  `1i375@$`. Read the render thread's `[GLPROF]` replay and fence per state, mesa_worker's `[THREADCPU]`, `[CHAIN]`, frames/s
+- **Gameplay 25 staged (235p, handheld, 4-core forwarder):** `1i375`, `1i375@` (XAudio on core 3), `1i375$` (glthread pipeline),
+  `1i375@$`, `1i375<@` / `1i375>@` (CPU 1224 / 1785 MHz, a measurement with Gabriel's OK), `1i375*` (the G-buffer's six colour copies
+  handed over, build 235, progress log "Build 235"); captures of `1i375@$`, `1i375`, `1i375*` (compare the last two: identical
+  expected). For `*`: `[GLGPU]` resolves ms per state (`tools/glpass_sum.py` on the pass after the G-buffer), `[REGIONHAND]` counts.
+  Read the render thread's `[GLPROF]` replay and fence per state, mesa_worker's `[THREADCPU]`, `[CHAIN]`, frames/s
   (`tools/ab_windows.py`, `tools/threadcpu_fit.py --factors '@,$'`). `$` adds a frame of latency: Gabriel's opinion before a default.
 - **Where the frame goes (gameplay 24):** GPU 42-45 ms, main 40 ms of CPU, render replay 38 + 2.7 ms: three chains at 43-45 ms.
   The main thread's guest code is flat (`tools/hwprof_classes.py`, recipe 41): 30 frames/s at 1020 MHz would need -25 % of it.
-  **Asked Gabriel (6 December):** may a session try the CPU at 1224 (`<`) or 1785 MHz (`>`)? Built in 234, off by default.
+  Gabriel (6 December): clocks may be tested, but the non-clock cuts go on. GPU per pass (`tools/glpass_sum.py`): G-buffer 12.5 ms,
+  its resolves 2.2, PS 4AC0A42C 2.6-3.9 (fill), clear rectangles 3.0 (memory-bound). Untiling already merges the G-buffer.
 - **Gameplay 24 analysed (233p, handheld, 688 s):** `4` -1.7 % frames/s (shown loss: main +1.6 % CPU, lock wait -0.7 ms), `+`
   nothing (-0.2 %): both stay off. Default 21.16 frames/s after the script (20.43 over 248-465 s against gameplay 23's 20.19). **The
   PGO retrain did not change the main thread's CPU at the frame** (42.6 / 42.0 / 43.2 ms against 42.8 / 42.5 / 43.0 in time-matched

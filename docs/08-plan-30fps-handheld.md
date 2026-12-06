@@ -84,6 +84,9 @@ shader also cost fill; fixing them is a picture fix first.
 
 **A5. Then by price:** PS 4AC0A42C (one additive full-screen draw, 4.2-4.6 ms) and the resolve copies scale with A1; what is left
 gets priced again with the GPU bench at the chosen scale.
+- **Build 235 (`*`, gameplay 25):** the G-buffer's tile copies (rows 0-512 and 512-720 of three targets into their stitched
+  composites) handed over as one per target; expected -1 to -1.5 ms of GPU, not measured. PS 4AC0A42C (program 1127) is cheap a
+  pixel (one sample, ~40 ALU) over 384 vertices of overlapping blended triangles: fill, so only resolution cuts it.
 
 ## B. The turn: -12 ms (sched 7 + sched 1, one at a time)
 

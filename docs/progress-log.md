@@ -3068,3 +3068,41 @@ Gabriel: "pode seguir ... precisamos chegar em pelo menos 30 fps".
   os problemas além do overclock". Six states: `1i375`, `1i375@`, `1i375$`, `1i375@$`, `1i375<@` (1224 MHz), `1i375>@` (1785 MHz);
   `<@`/`>@` against `@` give the clock alone (a measurement; no clock goes into the default). env.txt 783ca0e4... (20,606 B);
   read-me kept as `keep/LEIA-ME-gameplay25-234p.md`.
+
+## Build 235: the G-buffer's tile copies handed over as one (state *), GPU cuts priced per pass; gameplay 25 restaged (6 December 2026, runs 408-412)
+
+Gabriel: "pode testar com outros clocks, mas não deixe de atacar os problemas além do overclock".
+- **GPU time per pass (new `tools/glpass_sum.py`, gameplay 24, 33 logged level replays):** 42.2 ms of stamps a replay = draws 32.2 +
+  resolves 10.0. The G-buffer pass alone 12.5 ms (474 draws, 1.1 M vertices, 3 RGBA8 targets + depth); its resolves (8: three colour
+  targets and depth, two tiles each) 2.2 ms; then a 1-draw pass 2.6-3.9 ms (PS 4AC0A42C, program 1127: one texture sample and ~40
+  ALU a pixel, 384 vertices of overlapping blended triangles: fill, only resolution helps). By program: PS 6A920C7F 5.6-5.8 ms over
+  ~226 draws, PS 0 (depth only) 3.5 ms over ~670, the clear rectangles 3.0 ms over 12 (already GL clears since build 214, memory-bound).
+- **Checked and closed:** the G-buffer is already drawn once: plan_untile merges it (`[GLDRAW] untiled: 1 tile groups, 494-619 tile
+  repeats skipped`; `capture_passes.py` shows the recorded list, both tiles). Compressed targets: closed by TCS (run 40: no gain,
+  colour blurred). Clear rectangles: build 214 (docs/04).
+- **Why the G-buffer copies were not handed over:** tile 0 copies rows 0-512 to 0x1256B000 and tile 1 rows 512-720 to 0x127EB000 (512
+  rows further on), two parts of one stitch region; `resolve_hand_over` takes only a whole-target copy (`[HANDOVER] no: ... rect
+  0,0..1280,512` / `0,512..1280,720`, composite 1).
+- **Build 235, letter `*` (`LSWTCS_GLREGIONHAND=1` for every state; off by default; `gl_rt.inc` region_finish):** within an untiled
+  group's held resolves, a stitched colour copy that maps target rows 1:1 to the same composite rows waits; the group's last resolve,
+  before its held clears, gives the composite the target's storage (a view of its 720 rows, as resolve_hand_over) when the held copies
+  of that target cover the composite exactly and each is followed by its colour clear; the target takes the composite's previous
+  storage (ping-pong) or a spare. Everything else copies as before: any other copy that shares a held copy's target or composite, any
+  draw, a resolve outside the group and the replay's end copy what is held first. A handed-over composite gives its storage back
+  when texture_source drops it or the scale changes.
+- **Emulator (perf, `1i375` against `1i375*`; GPU times mean nothing there, and resolves through the CPU, the only way to judge a
+  post-processed picture in the emulator, skip every hand-over):**
+  - run 408: `[REGIONHAND]` never fired (no diagnostics yet); run 409 (`*` only, diagnostics): nothing printed after the level, as
+    the monitor tailed the log too late; run 410: every group's held copies were copied early by the group's **depth resolve**
+    ("other copy 121D3000"), which came between the colour copies. Fixed: only a copy that shares a target or composite flushes.
+  - run 411: hand-overs every frame, but the composite's height read after host_tex_free had zeroed it (`1280x0`), so
+    texture_source rebuilt the composite each frame. Fixed (height read first).
+  - run 412: `[REGIONHAND] 1..9000: a composite (1280x720 fmt 28) takes storage ... from 2 held copies`, three storages ping-ponging,
+    0 refused, 0 copies the old way, 0 crash lines; swap p50 26.8 / 26.8 ms. Not a measurement. The ELF of run 412 is kept
+    (`keep/lotr-build235-emu.elf`); runs 408-411 were builds overwritten by the next fix.
+- **Expected on the console:** the six colour copies of 1280x512 and 1280x208 (~1.5 of the 2.2 ms of that pass; depth copies stay):
+  -1 to -1.5 ms of GPU, unverified. The picture should be identical; only the console shows it.
+- **Gameplay 25 restaged (235p, PGO profile of 233p):** seven states: `1i375`, `1i375@`, `1i375$`, `1i375@$`, `1i375<@`, `1i375>@`,
+  `1i375*`; captures of `1i375@$`, `1i375` and `1i375*`. NRO 5d5dc906... (58,460,357 B), env.txt fb577eba... (21,001 B); ELF
+  `keep/lotr-build235p-r235p.elf`; `private/console/stage-pgo235.json`; read-me `keep/LEIA-ME-gameplay25-235p.md`.
+- Runs archived under `private/runs/run408-build235` ... `run412-build235`.

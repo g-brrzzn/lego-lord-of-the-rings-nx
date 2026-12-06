@@ -664,9 +664,112 @@ void stitch_set(bool on) {
     g_stitch_on = on;
 }
 
+// ---- region hand-over (build 235, A/B letter *; LSWTCS_GLREGIONHAND=1 on for every state) ----------------------------------
+// The level's G-buffer (3 RGBA8 targets, 1280x720) is drawn once (untiled) and then copied out per EDRAM tile: rows 0-512 into
+// one guest address and rows 512-720 into the address 512 rows further on (gameplay 24: [HANDOVER] no: ... rect 0,0..1280,512 and
+// 0,512..1280,720, two parts of one stitch region). With stitching both copies go straight into the region's composite, at the
+// rows they came from, and then the group's held clears wipe the target. Together the copies are the whole target, 1:1, so the
+// composite can take the target's storage as resolve_hand_over does for a single copy (gameplay 24: the 8 resolves of that group
+// 2.17 ms of GPU a frame, 6 of them colour). Within an untiled group's held resolves a stitched colour copy that maps target rows
+// to the same composite rows is held back (region_pending); the group's last resolve then hands over every target whose held copies
+// cover its composite exactly and whose clears follow, and copies the rest as before. Anything else first copies what is held.
+struct RegionPending { Rt* src; GLuint src_tex; HostTex* comp; int32_t y0, y1; bool cleared; };
+std::vector<RegionPending> g_region_pending;
+bool g_region_defer = false;     // set by the replay loop around an untiled group's held resolves
+bool g_region_ab = false;        // state * of LSWTCS_ABSTATES
+uint64_t g_region_handovers = 0, g_region_copied = 0;
+bool region_hand_on() { static const bool on = env_on("LSWTCS_GLREGIONHAND", false); return on || g_region_ab; }
+Resolved* composite_of(const HostTex* t) {
+    for (auto& kv : g_composed) if (&kv.second.t == t) return &kv.second;
+    return nullptr;
+}
+// The held copies, as do_resolve would have made them.
+void region_copy_pending(const char* why = "finish", uint32_t what = 0) {
+    if (!g_region_pending.empty() && std::strcmp(why, "finish") != 0) {   // DIAG: who copies the held copies before the group's end
+        static int n = 0;
+        if (++n <= 16) { printf("[REGIONHAND] held copies (%zu) made early: %s %08X%c", g_region_pending.size(), why, what, 10); fflush(stdout); }
+    }
+    for (const RegionPending& p : g_region_pending) {
+        HostTex src = p.src->t;
+        if (src.tex != p.src_tex) continue;   // cannot happen: nothing runs between (counted below as copied anyway)
+        blit(src, *p.comp, 0, p.y0, int(p.comp->w), p.y1 - p.y0, 0, 0, 0, 1, 1);
+        ++g_region_copied;
+    }
+    g_region_pending.clear();
+}
+// The group's last resolve, before its held clears: hand over what qualifies, copy the rest.
+void region_finish() {
+    {   // DIAG
+        static int n = 0;
+        if (++n <= 6) { printf("[REGIONHAND] group end: %zu held copies (on %d)%c", g_region_pending.size(), int(region_hand_on()), 10); fflush(stdout); }
+    }
+    if (g_region_pending.empty()) return;
+    std::vector<RegionPending> rest;
+    std::vector<bool> done(g_region_pending.size(), false);
+    for (size_t i = 0; i < g_region_pending.size(); ++i) {
+        if (done[i]) continue;
+        const RegionPending& a = g_region_pending[i];
+        std::vector<std::pair<int32_t, int32_t>> rows;
+        std::vector<size_t> members;
+        bool ok = true;
+        for (size_t k = i; k < g_region_pending.size(); ++k) {
+            const RegionPending& b = g_region_pending[k];
+            if (b.src != a.src) continue;
+            if (b.comp != a.comp || b.src_tex != a.src_tex || !b.cleared) ok = false;
+            rows.push_back({b.y0, b.y1});
+            members.push_back(k);
+        }
+        for (size_t k : members) done[k] = true;
+        std::sort(rows.begin(), rows.end());
+        int32_t at = 0;
+        for (const auto& r : rows) { if (r.first != at) ok = false; at = std::max(at, r.second); }
+        Resolved* c = composite_of(a.comp);
+        ok = ok && c && at == int32_t(a.comp->h) && a.src->t.tex == a.src_tex && a.comp->w == a.src->t.w && a.comp->fmt == a.src->t.fmt &&
+             a.comp->sn == a.src->t.sn && a.comp->h < kRtH;
+        if (!ok) {
+            static int n = 0;
+            if (++n <= 24) {   // DIAG
+                printf("[REGIONHAND] refused: %zu held copies of target %u, rows up to %d of %u, composite %d, comp %ux%u fmt %u sn %u, src %ux%u fmt %u sn %u tex %u/%u%c",
+                       members.size(), a.src_tex, at, a.comp->h, int(c != nullptr), a.comp->w, a.comp->h, a.comp->fmt, a.comp->sn, a.src->t.w, a.src->t.h,
+                       a.src->t.fmt, a.src->t.sn, a.src->t.tex, a.src_tex, 10);
+                for (size_t k : members) printf("[REGIONHAND]   rows %d..%d cleared %d%c", g_region_pending[k].y0, g_region_pending[k].y1, int(g_region_pending[k].cleared), 10);
+                fflush(stdout);
+            }
+            for (size_t k : members) rest.push_back(g_region_pending[k]);
+            continue;
+        }
+        Rt& src = *a.src;
+        const uint32_t rows_n = a.comp->h;   // before host_tex_free below clears the composite's HostTex (a.comp points at it)
+        HostTex spare;
+        if (c->handed) {
+            spare = c->storage;
+            forget_fbos_of(c->t.tex);
+        } else {
+            forget_fbos_of(c->t.tex);
+            host_tex_free(c->t);
+            spare = spare_storage(src.t.w, src.t.fmt, src.t.sn);
+        }
+        const HostTex old = src.t;
+        src.t = spare;
+        c->storage = old;
+        c->handed = true;
+        c->t = HostTex{storage_view(old, rows_n), old.w, rows_n, old.fmt, old.sn};
+        ++g_src_epoch;
+        if (++g_region_handovers <= 6 || g_region_handovers % 3000 == 0) {
+            printf("[REGIONHAND] %llu: a composite (%ux%u fmt %u) takes storage %u from %zu held copies, its target now %u; %llu copies made "
+                   "the old way so far\n", (unsigned long long)g_region_handovers, old.w, rows_n, old.fmt, old.tex, members.size(), src.t.tex,
+                   (unsigned long long)g_region_copied);
+            fflush(stdout);
+        }
+    }
+    g_region_pending.swap(rest);
+    region_copy_pending();
+}
+
 // One recorded resolve: copy the source rectangle into the destination texture, then the clears.
 uint32_t g_resolves_done = 0;
 void do_resolve(const LswGpuDrawRec& r, bool copy = true, bool clears = true) {
+    if (!g_region_defer && !g_region_pending.empty()) region_copy_pending("resolve outside", r.rs_dest);   // build 235: held copies first
     uint32_t sx, sy; msaa_scale(r.surf_info, sx, sy);
     const bool depth_src = r.rs_src >= 4;
     const int32_t x0 = r.rs_rect[0], y0 = r.rs_rect[1], x1 = r.rs_rect[2], y1 = r.rs_rect[3];
@@ -798,7 +901,29 @@ void do_resolve(const LswGpuDrawRec& r, bool copy = true, bool clears = true) {
                     if (++n <= 8 || (n & (n - 1)) == 0) { printf("[RESOLVECPU] %u copies through the CPU (last: %08X %dx%d %s, x%g)%c", n, r.rs_dest, w, h, depth_src ? "depth" : "colour", copy_mul, 10); fflush(stdout); }
                 } else {
                 g_blit_mul = copy_mul;
-                if (composite) blit(src->t, *composite, r.rs_dest_x, r.rs_dest_y + int(row), w, h, x0 - r.rs_dest_x, y0 - (r.rs_dest_y + int(row)), mode, int32_t(sx), int32_t(sy));
+                // Build 235 (region hand-over): an untiled group's stitched colour copy of whole target rows into the same composite rows
+                // waits for the group's last resolve (region_finish).
+                const bool region_hold = composite && g_region_defer && region_hand_on() && copy_mul == 1.0f && mode == 0 && !depth_src &&
+                                         x0 == 0 && r.rs_dest_x == 0 && uint32_t(w) == composite->w && composite->w == src->t.w &&
+                                         y0 == r.rs_dest_y + int32_t(row) && composite->fmt == src->t.fmt && composite->sn == src->t.sn &&
+                                         !g_bench_copy_quarter;
+                if (!region_hold && g_region_defer && region_hand_on() && !depth_src) {   // DIAG: why a held colour copy did not qualify
+                    static int n = 0;
+                    if (++n <= 24) {
+                        printf("[REGIONHAND] no: 0x%08X composite %d mul %g mode %d x0 %d dx %d w %d comp %ux%u fmt %u sn %u src %ux%u fmt %u sn %u y0 %d dy %d row %u%c",
+                               r.rs_dest, int(composite != nullptr), copy_mul, mode, x0, r.rs_dest_x, w, composite ? composite->w : 0u, composite ? composite->h : 0u,
+                               composite ? composite->fmt : 0u, composite ? composite->sn : 0u, src->t.w, src->t.h, src->t.fmt, src->t.sn, y0, r.rs_dest_y, row, 10);
+                        fflush(stdout);
+                    }
+                }
+                // Only a copy that shares a held copy's target or composite has to wait for it (emulator run 3 of build 235: the group's
+                // depth resolve, from the depth target into its own region, came between the colour copies and let none of them through).
+                if (!region_hold && !g_region_pending.empty() &&
+                    std::any_of(g_region_pending.begin(), g_region_pending.end(), [&](const RegionPending& p) {
+                        return p.src == src || p.comp == composite || p.comp == &dst->t; }))
+                    region_copy_pending("other copy", r.rs_dest);   // any other copy keeps its order after the held ones
+                if (region_hold) g_region_pending.push_back({src, src->t.tex, const_cast<HostTex*>(composite), y0, y0 + h, r.rs_clear_color != 0});
+                else if (composite) blit(src->t, *composite, r.rs_dest_x, r.rs_dest_y + int(row), w, h, x0 - r.rs_dest_x, y0 - (r.rs_dest_y + int(row)), mode, int32_t(sx), int32_t(sy));
                 else if (hand && copy_mul == 1.0f) resolve_hand_over(*src, *dst, r.rs_dest, dh);
                 else blit(src->t, dst->t, r.rs_dest_x, r.rs_dest_y, w, h, x0 - r.rs_dest_x, y0 - r.rs_dest_y, mode, int32_t(sx), int32_t(sy));
                 g_blit_mul = 1.0f;
@@ -965,7 +1090,7 @@ bool texture_source(uint32_t base, uint32_t tfmt, uint32_t w, uint32_t h, const 
             stitch_copy_back_all();
             g_stitch_regions.clear();   // relearned from the next compositions
         }
-        forget_fbos_of(c.t.tex); host_tex_free(c.t); c = Resolved{}; ++g_src_epoch;
+        resolved_free_tex(c); c = Resolved{}; ++g_src_epoch;   // build 235: a handed-over composite gives its storage back
     }
     if (!c.t.tex) {
         c.t = scene_tex_create(w, h, fmt);

@@ -442,6 +442,18 @@ what it showed, and why it works.
   has two names at one address (`__imp__sub_X`, the weak `sub_X(PPCContext&, ...)`); naming by nm's first match put 24.7 % of
   the samples under "wrappers" until the tool preferred the `__imp__` name.
 
+## 42. Price the GPU per pass and per program before choosing a cut; check what the plan already does
+
+- **Run:** `tools/glpass_sum.py <stdout.log> --from <first level replay>` (mean draw and resolve ms a replay per pass index, or
+  `--by sig` per target signature) and the `[GLGPU]   program` lines of the last frames (ms and draws per pixel shader).
+- **What it found (gameplay 24):** the G-buffer pass 12.5 of 42.2 ms, its 8 resolves 2.2, one blended draw 2.6-3.9. The capture
+  (`capture_passes.py`) shows the recorded list, where the G-buffer appears twice (two tiles); `[GLDRAW] ... untiled: 1 tile groups,
+  ~550 tile repeats skipped` showed the plan already draws it once. **Rule:** read the plan's own counters before building a cut
+  against what a capture shows.
+- **Pitfall (build 235):** a held operation that every other operation flushes never survives a group with mixed work: the group's
+  depth resolve, between the colour copies, flushed them in every frame (emulator run 410). Flush only on a real conflict (same
+  target or destination), and print who flushed (`[REGIONHAND] held copies made early: <why>`) from the first build.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -468,3 +480,4 @@ what it showed, and why it works.
 | `tools/chain_states.py` | Medians of `[CHAIN]` spans per A/B state and the share of posts that found the render thread idle: which chain holds the frame (recipe 37) |
 | `tools/cswait_states.py` | `[CSWAIT]` per A/B state: one waiter's contended critical-section ms a replay, per window and median; `--build231` rescales that build's lines (recipe 39) |
 | `tools/hwprof_classes.py` | One thread's hwprof samples by class (blocked, runtime, guest code), guest code by place and leaf-instruction kind, and loads/stores by base register (recipe 41) |
+| `tools/glpass_sum.py` | GPU ms per pass (draws and resolves) averaged over a run's logged replays, by pass index or target signature (recipe 42) |
