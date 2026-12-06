@@ -47,6 +47,20 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
    wall at every scale. Fix: apply_state's shadow of those states (`LSWTCS_CLEARQUAD_GLGET=1` or letter `~` = old); 65,536 clear
    quads checked equal in the emulator. Console gain: gameplay 22. Found by the hwprof chains of the render thread's waits (recipe 36).
 
+## Performance techniques measured on the console (handheld unless said; details in progress-log.md under each gameplay)
+
+| Technique | Where | Console result |
+|---|---|---|
+| Guest threads beside the turn (states b, m) | kernel_stubs.cpp | +72.1 % frames/s (gameplay 9) |
+| Free threads spread over cores (state 1) | platform_switch.cpp | +30.8 % (gameplay 12) |
+| Handheld memory at 1600 MHz (state 7, apm 0x92220007) | platform_switch.cpp | +5.1 % (gameplay 14) |
+| FZ off, generated flush toggles never write FPCR (`!`) | tools/passes/flush_mask.py | main-thread CPU -4.0 to -4.6 % (gameplay 21) |
+| Scene at 3/4 a side (state 6) | gl_rt.inc | +3.8 to +7.6 % frames/s; all guest threads' ns per call -4.1 % (gameplay 22) |
+| Clear quads read apply_state's shadow, no glGet (glGet made Mesa's glthread drain its queue) | gl_backend.cpp | render thread's replay -14 ms; frames/s unchanged, main-bound (gameplay 22) |
+| Draw record zeroed over head and tail only (`&` old) + constant path: run packing, compares skipped where tokens never match (`=` old) | kernel_stubs.cpp, gl_bridge.cc, lsw_gpu_frame.h | sched 1 ~-10 %, sched 7 ~-6 % CPU, main's D3D-lock wait 2.9 -> 1.8 ms, frames/s +3.0 % together (gameplay 23) |
+| Free main and render threads on core 3 too (state 4) | platform_switch.cpp | main's span -8 % but frames/s neutral while GPU-bound (gameplays 13-14); untested since the main thread binds |
+| PGO trained in the emulator | build/switch-pgo3 | not separable on the console (TCS: main ~11 %) |
+
 ## Techniques that worked
 - Diff the console log against the emulator log at the same point (job pushes, draw counts) before reading code: it points at the divergence.
 - Per-function print hooks (`lotr_game_hooks.inc`), counters, and `addr2line -f -C -i -e <kept ELF>` on the crash offsets of the console's `crash.log`.

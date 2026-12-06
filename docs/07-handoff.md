@@ -153,6 +153,10 @@ The frame is the main thread's 47 ms, ~43 ms of it its own CPU. 30 frames/s need
    in the emulator with `tests/scripts/lotr_train_emu.txt` (run 295: the route, moves, a fight, idle), `tools/pgo_merge.py <streams>
    --profile-dir private/pq`, `LSW_PGO=use`. ~40 min a build plus ~10 min of training. Compare across sessions by ns per guest call
    (231p default 344.1) and main-thread CPU (42.8 ms a replay). The record function lost its profile in 231p.
+1b. **State 4 again, in gameplay 24 with the PGO build:** the free main and render threads may also use core 3 (today mask 7: they
+   share cores 0-2 with the turn and with core 2's pinned host threads, ~35 ms a frame of Mesa worker, XAudio, arena copy). In
+   gameplays 13-14 it cut the main thread's span 8 % while the GPU held the frame; now the main thread holds it (47.2 ms span,
+   42.8 CPU, ~1.3 ms unexplained), so it can show. A/B states default vs `4`.
 2. **Main thread's own CPU (C2):** the render-list path (8280EAA0 > ... > 82522978, ~9.4 ms inclusive a frame in gameplay 20); with
    hwprof's flat profile, code generation for all guest code (guest-memory loads 26 %, entry/exit 19 % of samples in gameplay 6).
 3. **The D3D lock (now ~1.8 ms):** smaller than thought; sub_824EB080 > 824EAD68 on sched 7. Further turn cuts (pm4_extract_ib,
