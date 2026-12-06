@@ -4,7 +4,24 @@ Gabriel's goal: **at least 30 frames/s, stable, in handheld**, with the GPU at n
 Stable means every frame within 33.3 ms in the heavy scenes, paced by a 30 frames/s lock (`LSWTCS_FPS_CAP=30`; the port's
 limiter defaults to 60). So each serial chain below needs a median of ~28 ms, leaving room for spikes.
 
-## Where each chain stands (gameplay 16, 221p, handheld, level, still view, state 1i375: ~20 frames/s, ~49 ms a frame)
+## Where each chain stands now (gameplay 24, 233p, handheld, full scale, still view after the script: 21.2 frames/s, 45 ms)
+
+| Chain | Now, ms a frame | Target | Route | Source |
+|---|---|---|---|---|
+| GPU (draws..present) | 42-45 (`gpu_load` 76-97 %) | <= 31 | 3/4 scale measured 30.6 (gameplay 18; Gabriel's picture call), A3, resolves | `[GLGPU]`, `[GLSPAN]`, `[CLOCK]` |
+| Main thread's CPU (span 43) | 39-40 | <= 31 | flat profile (top function 2.4 %): CPU clock `<` 1224 (~33) / `>` 1785 (~23), codegen | `[THREADCPU]`, `tools/hwprof_classes.py` |
+| Render thread: replay wall + present | 38 + 2.7 | <= 31 | `fence` 9.3 = waiting for Mesa's worker (core 2, preempted by XAudio 14.6 at 0x2B): `@`, `$` | `[GLPROF]`, `[CHAIN]` |
+| The turn: sched 7 22.5 + sched 1 10.6 | ~33 | <= 31 | clock; B items | `[THREADCPU]` |
+| CPU in total | ~129 in 45 ms | ~120 in 33 ms (4 cores) | clock; the fourth core | `[THREADCPU]` |
+
+- **Three chains sit at 43-45 ms together** (GPU, main, render), so no single cut shows in frames/s; measure each on its own
+  metric. At 1020 MHz the main thread would need -25 % of a flat guest-code profile (67 % guest code: loads 61 %, stores 24 % of
+  its leaf instructions; ctx-based loads/stores ~23 %, entry code 17 %): not in reach by codegen alone.
+- **Build 234 (gameplay 25):** `<` / `>` the CPU at 1224 / 1785 MHz (clkrst; off by default, an overclock in handheld: Gabriel's
+  call); `@` the free XAudio thread on core 3 (4-core forwarder) so Mesa's worker has core 2; `$` the glthread pipeline per
+  state (`LSWTCS_GLPIPE`; one frame more of latency).
+
+## Where each chain stood (gameplay 16, 221p, handheld, level, still view, state 1i375: ~20 frames/s, ~49 ms a frame)
 
 | Chain (runs in parallel with the others) | Now, ms a frame | Target | Gap | Source |
 |---|---|---|---|---|

@@ -2417,6 +2417,11 @@ extern "C" void lsw_free_main_core1_set(int on) { g_free_main_core1.store(on != 
 // Build 216: the argument is the mask (7, or 0xF with state 4 when the process has core 3: a forwarder launch), 0 off.
 static std::atomic<unsigned> g_free_spread{0};
 extern "C" void lsw_free_spread_set(int mask) { g_free_spread.store(unsigned(mask) & 0xFu, std::memory_order_relaxed); }
+// State @ (build 234): the free XAudio thread (candidate m) on core 3 at its own 0x2B instead of core 2 (gl_backend.cpp passes 8 only when
+// the process has core 3: a 4-core forwarder launch). Gameplay 24 (233p): core 2 carried XAudio 14.6 ms a frame at 0x2B above Mesa's
+// glthread worker (0x2C, 16 ms), and the render thread waited 9.3 ms a replay for that worker to finish the frame (glFenceSync).
+static std::atomic<unsigned> g_free_xa_mask{0};
+extern "C" void lsw_free_xa_mask_set(int mask) { g_free_xa_mask.store(unsigned(mask) & 0xFu, std::memory_order_relaxed); }
 static inline int free_ideal_core(unsigned mask) { return (mask & 7u) == 7u ? 1 : mask ? __builtin_ctz(mask) : 1; }
 static thread_local unsigned t_free_mask = 0;   // the core mask this free thread was placed on (0: lsw_offcore_begin's own)
 static thread_local uint64_t t_free_since = 0;
@@ -2496,11 +2501,12 @@ static void free_switch() {
     static const unsigned job_mask = [] { const char* e = getenv("LSWTCS_FREEJOB_MASK"); return e ? unsigned(strtoul(e, nullptr, 0)) : 2u; }();
     static const int job_prio = [] { const char* e = getenv("LSWTCS_FREEJOB_PRIO"); return e ? int(strtol(e, nullptr, 0)) : 0x3B; }();
     const unsigned mask = t_free_candidate == 2 ? (g_free_spread.load(std::memory_order_relaxed) ? g_free_spread.load(std::memory_order_relaxed) : g_free_main_core1.load(std::memory_order_relaxed) ? 2u : main_mask)
-                        : t_free_candidate == 3 ? job_mask : 0u;
-    const int prio = t_free_candidate == 3 ? job_prio : main_prio;
+                        : t_free_candidate == 3 ? job_mask : g_free_xa_mask.load(std::memory_order_relaxed);
+    const int prio = t_free_candidate == 3 ? job_prio : t_free_candidate == 1 ? 0x2B : main_prio;
     if (want && g_guest_free && mask != t_free_mask) {   // z changed while free: the same thread, another core
         lsw_offcore_end();
-        lsw_offcore_begin_mask(free_ideal_core(mask), mask ? mask : 6u, prio);
+        if (!mask && t_free_candidate == 1) lsw_offcore_begin();   // @ ended: XAudio back to core 2 at 0x2B
+        else lsw_offcore_begin_mask(free_ideal_core(mask), mask ? mask : 6u, prio);
         t_free_mask = mask;
         return;
     }

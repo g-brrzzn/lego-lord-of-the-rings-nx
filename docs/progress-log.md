@@ -3028,3 +3028,39 @@ text segment; 232p's is 0x3192000). Launched from the 4-core forwarder (process 
   is the likely reading (unverified).
 - **Defaults:** `4` and `+` stay off (`4` a loss shown, `+` nothing). 233p stays the console build: its profile matches the code,
   and nothing measured worse; its gain is not shown. The 4-core forwarder is not needed for the default.
+
+## Where the 45 ms frame goes, and build 234: CPU clock, XAudio on core 3, the pipeline per state (6 December 2026, runs 406-407)
+
+Gabriel: "pode seguir ... precisamos chegar em pelo menos 30 fps".
+- **Three chains at the frame (gameplay 24, 233p, default, full scale):** GPU 41.5-45.6 ms a frame (`[GLGPU]`; `[GLSPAN]` draws..present
+  43-45 with no idle gap; `[CLOCK]` gpu_load 76-97 %), the main thread 38.7-40.1 ms of CPU a replay (span 43.4), the render thread's
+  replay 38 ms of wall plus present 2.7 (`[GLPROF]`; 19 ms of its own CPU). The turn: sched 7 22.5 + sched 1 10.6 ms. CPU in all
+  ~129 ms a frame. 30 frames/s needs each chain at <= ~31 ms.
+- **The main thread (new `tools/hwprof_classes.py`, recipe 41):** 67 % of its samples in guest code, 21.6 % blocked (over-sampled),
+  4 % runtime. Guest code by leaf instruction: loads 61 % (immediate-offset 41 %, register-offset guest loads 20 %), stores 24 %;
+  ctx-based (x0/x19) loads and stores ~23 %; the first 20 instructions of a function 17 %. The top function holds 2.4 %. A guest
+  function has two names at one address (`__imp__sub_X` and the weak `sub_X(PPCContext&, unsigned char*)`); the tool keeps the
+  first, so only real overrides read as runtime. Codegen alone would need -25 % of that flat profile.
+- **The render thread:** `[GLPROF]` per replay: fence 9.3 (arena_fence's glFenceSync waits until Mesa's glthread worker has run the
+  whole frame), bind 5.9, plan 5.3, units 2.4, program 2.2, loop 2.1, draw 1.8, state 1.7; 5,198 UBO binds a replay. hwprof: 45 % of
+  its condition waits in `_mesa_marshal_FenceSync`'s finish, 18 % in a full glthread queue. The worker (16 ms of CPU a frame) is
+  pinned to core 2 at 0x2C beside the free XAudio thread (sched 10, 14.6 ms a frame at 0x2B: XMA decode and the game's mixer),
+  arena_copy (4.1) and the audio output: ~36 ms of 45 busy, and XAudio preempts the worker.
+- **The CPU clock is readable and settable from the NRO:** `[CLOCK]` on the console opens clkrst sessions (rc 0, firmware 23.0.1);
+  every handheld configuration that keeps the GPU at 460.8 MHz runs the CPU at 1020 MHz. SoC 33-41 C over gameplay 24.
+- **Build 234 (three A/B letters, all off by default):**
+  - `<` / `>`: the CPU at 1224 / 1785 MHz through `clkrstSetClockRate` (pcv before 8.0), `LSWTCS_CPUMHZ` picks 1224/1428/1581/1785
+    for `>`; leaving the letter puts 1020 back; the monitor thread re-applies a clock the system changed and drops to 1020 for the
+    launch above `LSWTCS_CPUCLK_MAXC` (default 70 C) (`hw_monitor.cpp`, `[CPUCLK]`). An overclock in handheld: Gabriel's call.
+  - `@`: the free XAudio thread on core 3 at its 0x2B when the process has core 3 (a 4-core forwarder launch), so the worker keeps
+    core 2 (`kernel_stubs.cpp` `g_free_xa_mask`).
+  - `$`: `LSWTCS_GLPIPE` per state: the render loop switches between replays, and turning it off first waits until the worker has
+    run every queued upload, fence and swap. One frame more of input latency while on.
+- **Emulator (no clock service answers there, and the process mask is 0x7, so `<`, `>` and `@` do nothing):** run 406 (build 234,
+  `perf`, `1i375`, `@`, `<`, `>`): 0 crash lines, swap p50 28.0-29.2 ms in every state. Run 407 (`1i375` and `$` every 10 s): six
+  switches each way, no stall, 0 crash lines; `[GLPROF]` fence 2.3 -> 0.6 ms but replay 11.6 -> 17.0 ms (all replays incl. menus;
+  the emulator's threads are not the console's).
+- **Gameplay 25 staged (234p, handheld, 4-core forwarder):** `1i375`, `1i375@`, `1i375$`, `1i375@$`; capture of `1i375@$`. NRO
+  70c8768f... (58,435,781 B), env.txt 7ad675ed... (20,403 B); ELF `keep/lotr-build234p-r234p.elf`; `private/console/stage-pgo234.json`.
+  `<` and `>` are not in the list.
+- Runs archived under `private/runs/run406-build234` and `run407-build234`.

@@ -68,6 +68,7 @@ extern "C" void lsw_free_main_ab_set(int on);                   // kernel_stubs.
 extern "C" void lsw_free_job_ab_set(int on);                    // kernel_stubs.cpp: j (the job workers beside the turn, core 1)
 extern "C" void lsw_free_main_core1_set(int on);                // kernel_stubs.cpp: z (a free main thread on core 1, not core 2)
 extern "C" void lsw_clearquad_misses(unsigned long long out[6]);   // kernel_stubs.cpp (build 216)
+extern "C" void lsw_free_xa_mask_set(int mask);                  // kernel_stubs.cpp: @ (build 234)
 extern "C" void lsw_free_spread_set(int mask);                  // kernel_stubs.cpp: 1 (build 215: free main thread on cores 0-2; 216: the mask)
 extern "C" void lsw_prep_memo_set(int on);                      // gl_bridge.cc: P
 extern "C" void lsw_xma_async_set(int on);                      // lsw_xma.cc: X
@@ -3303,6 +3304,11 @@ bool g_ring_piped = false;     // ... by the glthread worker (LSWTCS_GLPIPE): fe
 extern "C" int lsw_glthread_call(void (*fn)(void*), void* arg);
 extern "C" EGLBoolean lsw_egl_swap_buffers_worker(EGLDisplay dpy, EGLSurface surface);
 bool g_glpipe = false;
+// Build 234, A/B state $: the pipeline per state (the render loop switches between replays; turning it off first waits until the
+// worker has run everything queued, swaps included). Gameplay 24 (233p): the render thread's replay was 38 ms of wall a frame with
+// 19 ms of CPU, 9.3 ms of it in arena_fence's glFenceSync waiting for the worker to finish the frame; the frame was 45 ms and the
+// render thread its third chain beside the main thread and the GPU. One frame more of input latency while on.
+bool g_glpipe_ok = false, g_glpipe_env = false, g_glpipe_ab = false;
 std::mutex g_pipe_mtx;
 std::condition_variable g_pipe_cv;
 uint64_t g_pipe_up_done = 0, g_pipe_swap_done = 0;   // worker progress (under g_pipe_mtx)
@@ -4201,6 +4207,7 @@ uint32_t g_ab_changes = 0;
 // LSWTCS_ABTOGGLE (log65): states the A/B toggle combo (hold L + R, click the left stick) steps through, then back to the cycle
 // above. A toggled state holds until the next press ([ABTOGGLE]; frames.log writes it as "# ab STATE" like any state). For a
 // fault that shows in one place: the tester stands there and steps through the suspects.
+extern "C" void lsw_cpu_clock_set(unsigned mhz);
 extern "C" void lsw_gpu_boost_set(bool on);   // hw_monitor.cpp (log92, state v)
 extern "C" void lsw_gpu_mem_set(bool m1600);  // hw_monitor.cpp (build 217, state 7)
 uint64_t g_ab_since_ns = 0;   // gp_now() when the current A/B state began (build 217, LSWTCS_SHOTSTATES)
@@ -4399,6 +4406,7 @@ void ab_cycle_tick() {
     static const bool proc_core3 = [] { u64 m = 0; return R_SUCCEEDED(svcGetInfo(&m, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0)) && (m & 8); }();
     const int spread_mask = has('1') ? (has('4') && proc_core3 ? 0xF : 7) : 0;
     lsw_free_spread_set(spread_mask);
+    lsw_free_xa_mask_set(has('@') && proc_core3 ? 8 : 0);   // @ (build 234): the free XAudio thread on core 3 (kernel_stubs.cpp)
     {
         static int render_mask = 0;
         const int want = spread_mask ? spread_mask : 2;
@@ -4461,10 +4469,12 @@ void ab_cycle_tick() {
     lsw_nvc0_zcull = has('c');   // c (log62): ZCULL set up in nouveau (mesa_zcull_edits.py); out after run 62, exact but no gain
     g_quad_tris = has('q');   // q (log63): quad lists as indexed triangles, without the quad geometry shader (quad_expand_frame)
     lsw_gpu_mem_set(has('7'));     // 7 (build 217): with the default v, the handheld configuration 0x92220007 (memory 1600 MHz; hw_monitor.cpp)
+    lsw_cpu_clock_set(has('>') ? 1785u : has('<') ? 1224u : 0u);   // < > (build 234): CPU 1224 / 1785 MHz (hw_monitor.cpp), off by default
     lsw_gpu_boost_set(has('v'));   // v (log92): handheld GPU at 460.8 MHz, the official configuration 0x92220008 (hw_monitor.cpp)
     lsw_shm_age_set(has('E'));
     lsw_quantum_div_set(has('Q') ? 4 : 0);
     g_polyofs_on = has('O');
+    g_glpipe_ab = has('$');   // $ (build 234): the glthread pipeline (LSWTCS_GLPIPE) per state; switched in the render loop
     g_handover_ab = has('o');   // o (log123): resolve hand-over instead of the copy (gl_rt.inc resolve_hand_over)
     g_sc.key_valid = false;
     stitch_set(has('S'));
@@ -6922,7 +6932,9 @@ void enable_glthread() {
         g_glsync_log = env_on("LSWTCS_GLSYNCLOG", false);
         lsw_glthread_sync_hook = glsync_count;
     }
-    g_glpipe = after != before && env_on("LSWTCS_GLPIPE", false);
+    g_glpipe_ok = after != before;
+    g_glpipe_env = env_on("LSWTCS_GLPIPE", false);
+    g_glpipe = g_glpipe_ok && g_glpipe_env;
     if (g_glpipe) printf("[GL] glthread pipeline ON: fences, arena upload and swap run on the worker (LSWTCS_GLPIPE=1)\n");
 }
 
@@ -6987,6 +6999,16 @@ void render_thread_main() {
             g_pipe_cv.wait(lk, [] { return g_pipe_up_done == g_pipe_up_queued && g_pipe_swap_done + 1 >= g_pipe_swap_queued; });
         }
         ab_cycle_tick();
+        if (const bool want_pipe = g_glpipe_ok && (g_glpipe_env || g_glpipe_ab); want_pipe != g_glpipe) {   // $ (build 234)
+            if (g_glpipe) {   // off: the worker runs everything queued first (uploads, fences, swaps), so only this thread uses them after
+                RpScope rp(RP_PIPE);
+                std::unique_lock<std::mutex> lk(g_pipe_mtx);
+                g_pipe_cv.wait(lk, [] { return g_pipe_up_done == g_pipe_up_queued && g_pipe_swap_done == g_pipe_swap_queued; });
+            }
+            g_glpipe = want_pipe;
+            static int logs = 0;
+            if (++logs <= 6) { printf("[GL] glthread pipeline %s from replay %llu (A/B state $)\n", g_glpipe ? "on" : "off", (unsigned long long)g_replays); fflush(stdout); }
+        }
         res_scale_tick();   // A1: the scene's scale for this replay (between frames)
         const uint64_t t0 = gp_now();
         if (!g_glpipe) span_begin();

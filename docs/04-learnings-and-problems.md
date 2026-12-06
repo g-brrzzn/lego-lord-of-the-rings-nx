@@ -61,6 +61,8 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 | Free main and render threads on core 3 too (state 4) | platform_switch.cpp | **loss** while main-bound: frames/s -1.7 % (shown), main CPU +1.6 %, lock wait -0.7 ms (gameplay 24); off |
 | Free main thread's 1 ms guest sleeps at 100 us (`+`) | kernel_stubs.cpp | nothing: -1.0 % (gameplay 20), -0.2 % (gameplay 24), not shown; off |
 | PGO trained in the emulator | build/switch-pgo3 | not separable on the console (TCS: main ~11 %); the retrain on current code (233p) left the main thread's CPU a replay unchanged across sessions (gameplay 24) |
+| CPU clock 1224 / 1785 MHz (`<` / `>`, clkrst) | hw_monitor.cpp | built (234), not run: an overclock in handheld, Gabriel's call |
+| Free XAudio thread on core 3 (`@`) and the glthread pipeline per state (`$`) | kernel_stubs.cpp, gl_backend.cpp | built (234), gameplay 25 |
 
 ## Techniques that worked
 - Diff the console log against the emulator log at the same point (job pushes, draw counts) before reading code: it points at the divergence.

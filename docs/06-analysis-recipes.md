@@ -433,6 +433,15 @@ what it showed, and why it works.
   ~96 ms in both: no change. Guest calls per replay rose 5 % (293-299 k against 276-282 k), so ns per call read -5.7 % with no
   saving at the frame.
 
+## 41. A flat thread: classify its samples before hunting a function
+
+- **Run:** `tools/hwprof_classes.py <run folder> --elf <elf> --sched 0 --state <default state>`: blocked / runtime / guest code;
+  guest code by place (entry, body, exit) and by the leaf instruction's kind; immediate-offset loads and stores by base register.
+- **What it found (gameplay 24, main thread):** 67 % guest code, loads 61 % and stores 24 % of it, ~23 % on ctx (x0/x19), entry
+  code 17 %, the top function 2.4 %: no function to rewrite; the levers are the clock and codegen. **Pitfall:** a guest function
+  has two names at one address (`__imp__sub_X`, the weak `sub_X(PPCContext&, ...)`); naming by nm's first match put 24.7 % of
+  the samples under "wrappers" until the tool preferred the `__imp__` name.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -458,3 +467,4 @@ what it showed, and why it works.
 | `tools/threadcpu_fit.py` | Per-letter effects on one thread's `[THREADCPU]` CPU ms (and all guest threads' ns per call), a 2x2 or more with a time trend and a 90 % interval (recipe 36) |
 | `tools/chain_states.py` | Medians of `[CHAIN]` spans per A/B state and the share of posts that found the render thread idle: which chain holds the frame (recipe 37) |
 | `tools/cswait_states.py` | `[CSWAIT]` per A/B state: one waiter's contended critical-section ms a replay, per window and median; `--build231` rescales that build's lines (recipe 39) |
+| `tools/hwprof_classes.py` | One thread's hwprof samples by class (blocked, runtime, guest code), guest code by place and leaf-instruction kind, and loads/stores by base register (recipe 41) |

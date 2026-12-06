@@ -4,6 +4,7 @@
 // clock, and whether a heavy frame is limited by the GPU depends on it. Services that do not answer are logged once and
 // their fields stay empty.
 #include <switch.h>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 
@@ -68,6 +69,7 @@ double clock_mhz(ClockSource& c) {
 }
 
 void boost_check(double gpu, double emc, bool handheld);
+void cpu_clock_check(double cpu, float soc);   // build 234 (below)
 
 void sample() {
     const double cpu = clock_mhz(g_clocks[0]), gpu = clock_mhz(g_clocks[1]), emc = clock_mhz(g_clocks[2]);
@@ -86,6 +88,7 @@ void sample() {
     PsmChargerType charger = PsmChargerType_Unconnected;
     if (g_have_psm) { psmGetBatteryChargePercentage(&battery); psmGetChargerType(&charger); }
     boost_check(gpu, emc, appletGetOperationMode() == AppletOperationMode_Handheld);
+    cpu_clock_check(cpu, soc);
     ApmPerformanceMode mode = ApmPerformanceMode_Invalid;
     u32 config = 0;
     if (g_have_apm) {
@@ -157,6 +160,53 @@ extern "C" void lsw_gpu_boost_set(bool on) {
     current = want;
     printf("[GPUCLK] state v %s%s: handheld configuration 0x%08X (original 0x%08X) rc=0x%X\n", on ? "on" : "off",
            on && g_mem1600 ? ", state 7 (memory 1600 MHz)" : "", want, original, rc);
+}
+
+// Build 234, A/B states '<' (CPU 1224 MHz) and '>' (CPU 1785 MHz; LSWTCS_CPUMHZ picks another of 1224/1428/1581/1785 for '>'):
+// the CPU clock set through clkrst (pcv before 8.0), as sys-clk does. Off by default and in every state without the letter: an
+// overclock against the handheld configurations (1020 MHz in all of them that keep the GPU at 460.8), so Gabriel's call per
+// session. Gameplay 24 (233p): the main thread's 40 ms of CPU a frame is the frame's longest chain with the GPU, and its profile
+// is flat (no function over 2.4 %). Leaving the letter puts 1020 MHz back. The monitor thread re-applies a clock the system
+// changed (logged), and drops to 1020 MHz for the rest of the launch if the SoC passes LSWTCS_CPUCLK_MAXC (default 70 C).
+namespace {
+std::atomic<unsigned> g_cpu_want{0};       // MHz the A/B state asks for; 0 = the system's 1020
+std::atomic<bool> g_cpu_set_by_us{false};  // a clock of ours is (or was) in place: 0 puts 1020 back
+std::atomic<bool> g_cpu_thermal_off{false};
+bool cpu_clock_apply(unsigned mhz, const char* why) {
+    if (!g_have_clocks) return false;
+    const u32 hz = mhz * 1000000u;
+    const Result rc = g_use_clkrst ? (g_clocks[0].open ? clkrstSetClockRate(&g_clocks[0].session, hz) : 1)
+                                   : pcvSetClockRate(PcvModule_CpuBus, hz);
+    printf("[CPUCLK] %s: %u MHz rc=0x%X, now %.1f MHz\n", why, mhz, rc, clock_mhz(g_clocks[0]));
+    fflush(stdout);
+    return R_SUCCEEDED(rc);
+}
+void cpu_clock_check(double cpu, float soc) {
+    static const float max_c = [] { const char* e = getenv("LSWTCS_CPUCLK_MAXC"); return e ? float(atof(e)) : 70.0f; }();
+    const unsigned want = g_cpu_want.load();
+    if (want && !g_cpu_thermal_off.load() && soc > max_c) {
+        g_cpu_thermal_off.store(true);
+        printf("[CPUCLK] SoC at %.1f C (limit %.1f): back to 1020 MHz for the rest of this launch\n", soc, max_c);
+        cpu_clock_apply(1020, "thermal");
+        return;
+    }
+    if (want && !g_cpu_thermal_off.load() && (cpu < want - 5.0 || cpu > want + 5.0)) cpu_clock_apply(want, "re-applied (the system changed it)");
+}
+}  // namespace
+extern "C" void lsw_cpu_clock_set(unsigned mhz) {
+    if (mhz == 1785u) {
+        if (const char* e = getenv("LSWTCS_CPUMHZ")) {
+            const unsigned v = unsigned(atoi(e));
+            if (v == 1224u || v == 1428u || v == 1581u || v == 1785u) mhz = v;
+        }
+    }
+    if (g_cpu_thermal_off.load()) mhz = 0;
+    if (g_cpu_want.exchange(mhz) == mhz) return;
+    if (mhz) {
+        if (cpu_clock_apply(mhz, "A/B state")) g_cpu_set_by_us.store(true);
+    } else if (g_cpu_set_by_us.load()) {
+        cpu_clock_apply(1020, "A/B state without the letter");
+    }
 }
 
 extern "C" void lsw_hw_monitor_start() {
