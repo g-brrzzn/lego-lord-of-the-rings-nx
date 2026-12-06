@@ -179,4 +179,5 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 4. **Heap headroom:** 176 MB vs ~190-200 MB estimated; the console's `[LOTRHEAP]` minimum decides.
 5. **"Skip (Y)" (answered in the emulator, run 167):** Y at poll 541 skips the intro cutscene ("Load Successful" follows). Not yet checked on the console.
 6. **State word 0x83114BE4 stays 12** while the game runs on; 12 is also the value through the level in run 177, so it is a normal in-game state, not a stall (written by `sub_8274AEC0`).
+7. **The 7e3 HDR target as R11F_G11F_B10F breaks the composite (build 229, state `^`, emulator runs 388 and 390; clean without it in 387 and 389):** the scene copy stays clean, the composite's output is noise. Resolves are blits and the picture runs' CPU copy converts through float, so something still reads that target (base 0, 1280 wide) as RGBA16F bytes; not found.
 7. XGTile low-pointer diagnostics (`[XGTILEBAD]`, skip off by default) and `[LOTRALLOCBAD]` are kept as diagnostics.

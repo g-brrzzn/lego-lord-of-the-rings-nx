@@ -76,6 +76,7 @@ extern "C" void lsw_fncount_ab_set(int on);                     // lotr_fn_count
 extern "C" void lsw_tickprof_ab_set(int on);                    // lotr_tick_prof.inc (build 224): V
 extern "C" void lsw_vsimem_ab_set(int on);                      // kernel_stubs.cpp (build 225): 0
 extern "C" void lsw_finesleep_ab_set(int on);                   // kernel_stubs.cpp (build 227): +
+extern "C" void lsw_flush_ab_set(int on);                       // kernel_stubs.cpp (build 229): !
 #endif
 extern "C" void lsw_lz2k_off_turn_set(int on);                  // native_lz2k.cpp: X
 extern "C" void lsw_tile_relaxed_set(int on);                  // kernel_stubs.cpp: T
@@ -4402,6 +4403,8 @@ void ab_cycle_tick() {
     lsw_tickprof_ab_set(has('V'));   // V (build 224): the main thread's frame timers on ([TICKPROF]; as LSWTCS_TICKPROF=1, for some states only)
     lsw_vsimem_ab_set(has('0'));     // 0 (build 225): draws run the VS microcode copied at its IM_LOAD, as the GPU does (the stretched triangles; LSWTCS_VSIMEM=1)
     lsw_finesleep_ab_set(has('+'));  // + (build 227): the free main thread's 1 ms guest sleeps last 100 us (LSWTCS_FINESLEEP=1; all letters and digits are taken)
+    lsw_flush_ab_set(has('!'));      // ! (build 229): FZ stays off, the generated flush toggles never write FPCR (LSWTCS_FPCRFIXED=1; tools/passes/flush_mask.py)
+    g_rt7e3_r11_ab = has('^');       // ^ (build 229): 7e3 colour targets as R11F_G11F_B10F, 4 bytes a pixel (LSWTCS_RT7E3R11=1; gl_rt.inc)
 #endif
     g_epi_ext = has('g');   // g: with e, also depth-writing shaders and an exponent bias of 1 (g_epi_ext)
     g_prepass_ab = has('p');   // p: depth pre-pass (prepass_ps); out after run 59 (-5.6 %), kept for the bench

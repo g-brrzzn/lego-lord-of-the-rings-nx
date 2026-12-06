@@ -11576,6 +11576,17 @@ PPC_FUNC(__imp__XamWriteGamerTile) { PPC_FUNC_PROLOGUE(); LSW_XSTUB_LOG(); ctx.r
 PPC_FUNC(__imp__DbgBreakPoint) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
 PPC_FUNC(__imp__FscGetCacheElementCount) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
 PPC_FUNC(__imp__FscSetCacheElementCount) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
+// Build 229, A/B letter '!' (or LSWTCS_FPCRFIXED=1): FZ stays off and the generated flush toggles never write FPCR
+// (tools/passes/flush_mask.py). Default FZ|FZ16: the toggles as generated. Console gameplay 20: 3.74 % of the main thread's samples
+// at or just after an `msr fpcr`. Off, VMX float ops keep denormals where the 360 flushes them.
+extern "C" uint32_t lsw_flush_mask = (1u << 19) | (1u << 24);
+extern "C" void lsw_flush_ab_set(int on) {
+    static const bool env = [] { const char* e = getenv("LSWTCS_FPCRFIXED"); return e && e[0] == '1'; }();
+    static int shown = -1;
+    const int fixed = (env || on) ? 1 : 0;
+    __atomic_store_n(&lsw_flush_mask, fixed ? 0u : ((1u << 19) | (1u << 24)), __ATOMIC_RELAXED);
+    if (fixed != shown) { shown = fixed; printf("[FPCRFIXED] %s%c", fixed ? "FZ stays off, no flush toggles" : "flush toggles as generated", 10); fflush(stdout); }
+}
 // Build 227, A/B letter '+' (or LSWTCS_FINESLEEP=1): the free main thread's 1 ms sleeps last LSWTCS_FINESLEEP_US (default 100) us
 // instead. Gameplay 19's timers: once a frame the update (824662C8 > 825070B8 > 824EB288) sleeps 1 ms at a time while its frame
 // counter is ahead of the one another thread advances (824EB288: Sleep(1) through 82CFC498 > 82CFC408 while [2728] > [2732]),

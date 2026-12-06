@@ -2765,3 +2765,35 @@ Gabriel: "(e sim, temos alguns bugs de algumas coisas que ficam pretas que não 
 - **Gameplay 21 staged (228p, handheld, 15 min):** `...1i375` (the default, with the fix) and `...1i375+` every 15 s (two states
   for more windows each), captures of both. NRO 0e8c6dd8... (58,587,333 B), env.txt 3d5259f0... (16,879 B); ELF kept as
   `keep/lotr-build228p-r228p.elf`; gameplay 20's read-me in `keep/LEIA-ME-gameplay20.md`.
+
+## Build 229: two cuts for gameplay 21, the FPCR toggles ('!') and 7e3 targets at 4 bytes ('^') (5 December 2026)
+
+Gabriel: "deixo a sua escolha o que fazer, pode ir fazendo bastante coisa ai, visando os 30 fps"; gameplay 21 waits for more to test.
+- **Budget from gameplay 20 (227p, handheld):** CPU per replay render 26.6 ms, main 41.5-42.7, sched 7 26.5-26.9, sched 1 15.1,
+  mesa_worker 15.2, sched 10 12.9-14.1, arena_copy 4.4: ~143 ms of CPU a frame, where 30 frames/s on 4 cores allows at most 133.
+  The main thread waits 21.3 % of its samples in svcArbitrateLock (the D3D lock held through VdSwap's one-frame hold, recipe 27):
+  in handheld the GPU (draws..present 43.7 ms p50) is the bound, then the total CPU.
+- **'!' (LSWTCS_FPCRFIXED=1; tools/passes/flush_mask.py, step 14 of run_passes.py):** the generated code holds 65,076 conditional
+  FZ disables, 620 conditional and 625 unconditional enables and 530 unconditional disables; each change is an `msr fpcr`
+  (serializing). Gameplay 20: 3.74 % of the main thread's samples at or just after one (scratch fpcr.py over the hwprof PCs). The
+  toggles now read `lsw_flush_mask` (kernel_stubs.cpp): FZ|FZ16 by default (as generated), 0 with '!': FZ stays off, no toggle
+  writes FPCR. Cost of '!': VMX float ops keep denormals where the 360 flushes them. The unconditional disable became conditional
+  (csr mirrors FPCR, so with the default mask it writes exactly when the old form did). Needs the full GameCode rebuild.
+- **'^' (LSWTCS_RT7E3R11=1; gl_rt.inc rt_color_format):** 7e3 colour targets (formats 3 and 12) as R11F_G11F_B10F, 4 bytes a
+  pixel instead of RGBA16F's 8 (docs/08 G1). No negatives (as 7e3), 6/6/5 mantissa bits (7e3: 7), no alpha (reads 1; the 360
+  keeps 2 bits). Resolves are blits, so they convert. The format is in the target key: a switch starts new targets (one frame lost).
+- **Emulator, runs 388-391 (build 229; `private/runs/run388-build229`):**
+  - 388, `picture --warm 90` with both: the composite's output is noise (`build229-r11-vs-228.png`); the scene copy
+    `post_11373000` is clean. 389, `!` alone: clean, mean colour 36/36/27 as run 387's. 390, `^` alone: noise again. Runs 387
+    and 389 (no `^`, warm 90) clean, 388 and 390 (`^`) noisy: `^` most likely breaks the composite. Cause not found: resolves
+    are blits, the CPU copy of picture runs reads `GL_RGBA`/`GL_FLOAT` (format-free), and no code branches on the RGBA16F tag
+    for this target. Lead: something reads the HDR target's bytes as RGBA16F (a view, an alias at base 0, the depth restore
+    drawing at base 0). `[GLRT]`: the only 7e3 target is the HDR scene at base 0 (1280 wide); the G-buffer is RGBA8, so `^`
+    could only have helped the passes on that target (the mist pass, 4.6 ms). Out of gameplay 21.
+  - 391, `perf --states 1i375,1i375! --secs 120`: swap p50 28.0 / 28.3 ms, ns per guest call 182.1 / 184.7: no difference in
+    the emulator, whose ARM JIT does not price `msr fpcr` as the A57 does. 0 crash lines in all four.
+- **Gameplay 21 restaged (229p, handheld, 15 min):** a 2x2 of `!` and the 3/4 scale: `1i375`, `1i375!`, `1i3756`, `1i375!6`.
+  At 3/4 the GPU had room in gameplay 18 (30.6 ms) and the main thread held the frame, so that is where `!` should show most.
+  `+` is out (gameplay 20: not shown). Captures of `1i375` and `1i375!6`. NRO f88c2548... (58,722,501 B), env.txt 01a6618b...
+  (17,563 B), script unchanged; ELF kept as `keep/lotr-build229p-r229p.elf`; 228p's read-me in
+  `keep/LEIA-ME-gameplay21-228p.md` (228p is not run). The PGO build reported 0 profile mismatches.

@@ -1,11 +1,17 @@
-# Handoff: where the work stands and where it goes next (5 December 2026, build 228, gameplay 21 staged)
+# Handoff: where the work stands and where it goes next (5 December 2026, build 229, gameplay 21 restaged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
-- **Last commit:** build 228 (progress log's last section): **the black objects fixed** (gl_rt.inc `texture_source`: a
+- **Last commit:** build 229 (progress log's last section): two cuts for gameplay 21. **`!`** (`LSWTCS_FPCRFIXED=1`;
+  `tools/passes/flush_mask.py`, step 14 of `run_passes.py`): FZ stays off and the generated flush toggles never write FPCR
+  (gameplay 20: 3.74 % of the main thread's samples at an `msr fpcr`); emulator: picture clean (run 389), no speed difference
+  (run 391; its JIT does not price `msr fpcr`). **`^`** (`LSWTCS_RT7E3R11=1`): the 7e3 HDR target as R11F_G11F_B10F; it broke the
+  composite in both emulator runs with it (388, 390), cause not found, out of gameplay 21. **Gameplay 21 restaged with 229p:** a
+  2x2 of `!` and the 3/4 scale (`1i375`, `1i375!`, `1i3756`, `1i375!6`), captures of `1i375` and `1i375!6`.
+- **Build 228 before it:** **the black objects fixed** (gl_rt.inc `texture_source`: a
   block-compressed fetch never takes resolved data; `LSWTCS_TEXSRC_BC=1` = old). The 2048x2048 DXT1 texture at 0D08E000 was
   sized at 4 bytes a pixel, so the 1280x720 resolve at 0D604000 counted as its row 699 and the texture became a black composed
   target: rocks and fallen objects in the level, the Ring in the intro drew black. Emulator: those objects textured and lit in
@@ -119,7 +125,12 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
    textured. If something still draws black, grep its capture's unit lists (recipe 35) for `RESOLVED` / `DUMMY` / `DIM-MISMATCH`.
    Also suspicious, unproven: `tfmt_bpp` gives k_16_16_16_16 (26) 2 bytes instead of 8 (can only miss parts); the 8 `DUMMY`
    binds of a 256x256 k_32_32_32_32_FLOAT texture (fmt 38, unit 16) in gameplay 19's early captures (no host format for it).
-2. **`+`:** into the default (with `LSWTCS_FINESLEEP=0` to turn it off) if gameplay 21 shows it; else drop the letter.
+2. **`!`:** into the default (with `LSWTCS_FPCRFIXED=0` to turn it off) if gameplay 21 shows it at full scale or at 3/4; look
+   for denormal-related oddities in the captures (none expected). `+` was taken out of gameplay 21 (gameplay 20: -1.0 %, not
+   shown); try it again only beside a larger main-thread cut.
+2b. **`^`'s composite noise:** find what reads the HDR target (base 0, 1280 wide) as RGBA16F bytes (a view, an alias at base 0,
+   the depth restore drawing there) before trying R11F_G11F_B10F again; it could only help the passes on that target (~4.6 ms
+   mist pass), the G-buffer is RGBA8.
 3. **Gabriel's answers** (scale floor; closed or froze) were passed over twice: do not ask again unless he brings them up.
    Gameplay 18 shows 7/8 +4.4 % and 3/4 +5.7 %; gameplay 19 7/8 +1.0 % (not shown): the scale pays only once the CPU shrinks.
 4. **Main thread (C2):** the console's flat table (gameplay 20) puts the render-list path first: 8280EAA0 > 8280DE40 > 82809C78

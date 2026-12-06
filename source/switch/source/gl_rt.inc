@@ -10,7 +10,7 @@
 // Host formats are kept as DXGI numbers (shared with the PC logic and lsw_gpu_texture.cc).
 enum : uint32_t {
     kDxgiRGBA16F = 10, kDxgiRGBA16Snorm = 13, kDxgiRG32F = 16, kDxgiRGB10A2 = 24, kDxgiRGBA8 = 28,
-    kDxgiRG16F = 34, kDxgiRG16Snorm = 37, kDxgiR32F = 41, kDxgiRG8 = 49, kDxgiR8 = 61, kDxgiD32S8 = 20,
+    kDxgiRG16F = 34, kDxgiRG16Snorm = 37, kDxgiR32F = 41, kDxgiRG8 = 49, kDxgiR8 = 61, kDxgiD32S8 = 20, kDxgiR11G11B10F = 26,
 };
 // Depth render targets (tagged kDxgiD32S8 as on the PC) are GL_DEPTH24_STENCIL8: sampling a
 // GL_DEPTH32F_STENCIL8 texture returns 0 on switch-mesa (LSWTCS_GLDEPTHPROBE, 2026-10-07), which zeroed
@@ -24,6 +24,7 @@ bool depth_d32f() {
 GLenum rt_internal(uint32_t dxgi) {
     switch (dxgi) {
         case kDxgiRGBA16F: return GL_RGBA16F;
+        case kDxgiR11G11B10F: return GL_R11F_G11F_B10F;
         case kDxgiRGBA16Snorm: return GL_RGBA16_SNORM;
         case kDxgiRG32F: return GL_RG32F;
         case kDxgiRGB10A2: return GL_RGB10_A2;
@@ -36,11 +37,21 @@ GLenum rt_internal(uint32_t dxgi) {
         default: return GL_RGBA8;
     }
 }
+// Build 229, A/B letter '^' (or LSWTCS_RT7E3R11=1): 7e3 colour targets (k_2_10_10_10_FLOAT and its _AS_16_16_16_16 form) as
+// R11F_G11F_B10F, 4 bytes a pixel instead of RGBA16F's 8 (docs/08 G1: the G-buffer and the mist pass write such targets). Like the
+// 360's 7e3 it holds no negatives; it has 6/6/5 mantissa bits (7e3: 7) and no alpha (reads 1; the 360 keeps 2 bits). Toggled, the
+// targets are new ones (the format is in the key), so a switch loses their contents for a frame, as with Z and J.
+bool g_rt7e3_r11_ab = false;
+bool rt7e3_r11() {
+    static const bool env = [] { const char* e = getenv("LSWTCS_RT7E3R11"); return e && e[0] == '1'; }();
+    return env || g_rt7e3_r11_ab;
+}
 // RB_COLOR_INFO color_format (xenos::ColorRenderTargetFormat) -> host format.
 uint32_t rt_color_format(uint32_t f) {
     switch (f) {
         case 2: case 10: return kDxgiRGB10A2;
-        case 3: case 12: case 7: return kDxgiRGBA16F;
+        case 3: case 12: return rt7e3_r11() ? kDxgiR11G11B10F : kDxgiRGBA16F;
+        case 7: return kDxgiRGBA16F;
         case 4: return kDxgiRG16Snorm;
         case 5: return kDxgiRGBA16Snorm;
         case 6: return kDxgiRG16F;

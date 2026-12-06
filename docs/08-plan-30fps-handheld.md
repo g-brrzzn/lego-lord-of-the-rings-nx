@@ -125,6 +125,15 @@ leaf function is flat (top 2.3 %), so the cut has to come from a subsystem or fr
   a frame (x991), 82809C78 2.21, 8249F5E0 1.65, 824FCA28 1.37, 82452068 1.31, then ~1.2 ms each for the update's sleep,
   82512620 and the D3D lock 824E5FB0; the render-list path (8280EAA0 inclusive 9.4 ms) is the largest group. Main ~42.9 ms of CPU
   a replay. C2's first target is that path (natively, or fewer object parts a frame).
+- **The CPU budget (gameplay 20):** per replay render 26.6 ms, main 41.5-42.7, sched 7 26.5-26.9, sched 1 15.1, mesa_worker 15.2,
+  sched 10 12.9-14.1, arena_copy 4.4: ~143 ms of CPU a frame, where 30 frames/s on 4 cores allows at most 133. So besides the
+  main thread's 42 -> 33 ms, the total has to fall ~15 %. The main thread waits 21.3 % of its samples in svcArbitrateLock (the D3D
+  lock through VdSwap's one-frame hold): at full scale the GPU bounds it first.
+- **Build 229 (code generation for all guest code, a first piece):** state `!` (`LSWTCS_FPCRFIXED=1`, `tools/passes/flush_mask.py`):
+  FZ stays off and the 66,851 generated flush toggles never write FPCR (3.74 % of the main thread's samples sat at an `msr fpcr`
+  in gameplay 20; it helps every guest thread). Gameplay 21 (restaged) runs it at full scale and at 3/4. G1 (`^`, the 7e3 HDR
+  target as R11F_G11F_B10F) broke the composite in the emulator and is out; the G-buffer is RGBA8, so G1 could only touch the
+  HDR target's passes anyway.
 
 **C2. Then either:**
 - a subsystem's hot helpers done natively (copies, math, a crowd or animation loop if the army is simulated there); or
