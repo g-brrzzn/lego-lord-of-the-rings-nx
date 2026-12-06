@@ -116,6 +116,11 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 - Build 229 dropped state `^` after two noisy emulator composites against two clean ones (runs 388-390); build 230's runs 396-398
   were noisy without it. The emulator's composite is noisy in most `picture` runs even at `--warm 90` (5 of 7): judge a picture
   change in the emulator from the scene copy (`post_*`, a framebuffer read) or by an exact check, never from the composite alone.
+- Gameplay 22's notes put the main thread's D3D-lock wait at ~6.6 ms a frame from hwprof's sample share (13.7 %); gameplay 23's
+  `[CSWAIT]` measured 1.8-2.9 ms, and the span minus CPU left only ~4.4 ms for all waits. A blocked free thread is over-sampled:
+  size waits by timers or span minus CPU (recipe 39).
+- Build 231's `[CSWAIT]` divided by the running replay total (the argument `[THREADCPU]` turns into a window count itself), so its
+  ms read ~20x small on the console; caught by comparing with the span minus CPU. Fixed for build 232.
 - Run 399 passed `quick_test.py perf --states 1i375,1i375&`: the tool takes whole state strings, so both states ran without the
   base letters (the prepare memo off: no constant token ever matched; swap 123 ms). Pass the full `MPSHBIkwregdqnbmyz1i375...`.
 - Build 231's `pbstat.py` went through a Bash heredoc and its `\n` in a C string became a line break (compile error), as CLAUDE.md

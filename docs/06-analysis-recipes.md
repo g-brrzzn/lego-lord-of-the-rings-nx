@@ -268,6 +268,9 @@ what it showed, and why it works.
   lines (`stl_construct.h:110` is a value-initialised `emplace_back`).
 - **Convert with care:** host threads and a guest thread's samples off the turn come at the wall rate (share x frame time = ms a
   frame); a turn holder's samples come ~4x denser, so divide before converting.
+- **Correction (gameplay 23):** for the free main thread, blocked samples were over-represented: 19 % in svcArbitrateLock would be
+  ~9 ms a frame, but its span minus its `[THREADCPU]` CPU was ~4.4 ms and `[CSWAIT]` measured 1.8 ms on the lock. Size a wait by
+  span minus CPU or a timer (`[CSWAIT]`, recipe 39), never by sample share alone.
 - **What it found (gameplay 15):** main waited 17.5 % of wall time (~8.7 ms a frame) on CS 83010AB4; its holder waited 14.9 %
   (~7.4 ms) inside VdSwap's hold with the section held: in handheld the main thread's lock wait was the GPU bound, not CPU to cut.
 
@@ -413,6 +416,14 @@ what it showed, and why it works.
   cost, so build 231 skips them. Also: quick_test's `perf --states` needs whole state strings (`1i375` alone drops the base letters,
   run 399).
 
+## 39. A lock wait: time it at the lock, and check it against the thread's span minus its CPU
+
+- **Run:** `tools/cswait_states.py <stdout.log> --from-line <script end>` (`--build231` for that build's mis-scaled lines): the
+  waiter's contended critical-section waits per state, with the holder's scheduler id and Enter lr in the raw `[CSWAIT]` line.
+  Then `[CHAIN]`'s game span minus `[THREADCPU]` CPU bounds every wait together.
+- **What it found (gameplay 23):** the main thread on the D3D lock 1.83 ms a replay (2.9 with both turn cuts off), held by sched 7
+  in sub_824EB080; span 47.2 - CPU 42.8 = 4.4 ms off the CPU in all. hwprof's 19 % of samples ("~9 ms") was over-sampling.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -437,3 +448,4 @@ what it showed, and why it works.
 | `tools/tick_flat.py` | `[TICKFLAT]` (build 227) folded to a median per state: own ms, inclusive ms and calls a tick per function at any depth; skip candidates for `LSWTCS_TICKPROF_SKIP` |
 | `tools/threadcpu_fit.py` | Per-letter effects on one thread's `[THREADCPU]` CPU ms (and all guest threads' ns per call), a 2x2 or more with a time trend and a 90 % interval (recipe 36) |
 | `tools/chain_states.py` | Medians of `[CHAIN]` spans per A/B state and the share of posts that found the render thread idle: which chain holds the frame (recipe 37) |
+| `tools/cswait_states.py` | `[CSWAIT]` per A/B state: one waiter's contended critical-section ms a replay, per window and median; `--build231` rescales that build's lines (recipe 39) |

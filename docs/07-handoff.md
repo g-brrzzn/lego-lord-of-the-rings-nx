@@ -1,10 +1,16 @@
-# Handoff: where the work stands and where it goes next (6 December 2026, build 231, gameplay 23 staged)
+# Handoff: where the work stands and where it goes next (6 December 2026, build 231, gameplay 23 analysed)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **Gameplay 23 analysed (231p, handheld, ended at 465 s):** both turn cuts shown (sched 1 -4.6 % and -5.5 %, sched 7 -3.8 % and
+  -2.5 % CPU; the main thread's D3D-lock wait -0.50 and -0.58 ms from 2.9 to 1.8 ms a replay); frames/s +3.0 % for both together
+  (shown), 20.19 in the default. **The main thread's span (47.2 ms) is ~43 ms of its own CPU**: hwprof had overstated its waits
+  (19 % of samples, ~9 ms "by share", against ~4.4 ms of span minus CPU). The next cut has to come from the main thread's own CPU:
+  PGO retrain, then C2. `[CSWAIT]`'s ms were wrong in build 231 (divided by the running replay total; fixed in the source for 232,
+  `tools/cswait_states.py --build231` rescales).
 - **Build 231 (gameplay 23 staged, 231p, handheld):** two exact cuts on the turn threads that hold the D3D lock: the record's zero
   fill only over the head and tail (`&` = old), and the constant path (`=` = old: float constants packed by runs, 13 M packs checked
   equal; `put_block` skips compares that never match for VS floats, fetch and derived blocks). `[CSWAIT]` names the lock's holder
@@ -141,21 +147,18 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 
 ## Next (after gameplay 23)
 
-1. **Gameplay 23:** `tools/threadcpu_fit.py --factors '&,=' --from-line <script end>` for sched 1 (`guest_82D1CB50/1`), sched 7
-   (`guest_8244C688/7`) and main; `[CSWAIT]` per state (CS 83010AB4's ms a replay: does the main thread's wait fall?);
-   `tools/ab_windows.py` and `tools/chain_states.py` for frames/s and the game's span. Into the default stays what does not lose;
-   both are exact.
-2. **PGO retrain (B3), Gabriel's plan for 6 December:** reconfigure `build/switch-pgo3` with `LSW_PGO=generate` (NACP `0.0.1-pgo4`),
-   train in the emulator with `tests/scripts/lotr_train_emu.txt` (run 295's recipe: the route, moves, a fight, idle), then
-   `tools/pgo_merge.py <streams> --profile-dir private/pq`, `LSW_PGO=use`. ~40 min each build plus ~10 min training. Compare across
-   sessions by ns per guest call (230p default 345.4).
-3. **The D3D lock's holder:** sub_824EB080 holds CS 83010AB4 around 824EAD68; read what 824EAD68 does on sched 7 (the D3D frame
-   build or the kick that runs the walk) and whether the walk inside D3D's ring/fence waits (`pm4_walk_site` <- sub_82D0E378) can run
-   after the section is left.
-4. **Main thread's own CPU (C2):** the render-list path (8280EAA0 > ... > 82522978, ~9.4 ms inclusive a frame in gameplay 20).
-5. **GPU bandwidth helps the CPU:** 3/4 cut ns per guest call 4.1 % (gameplay 22), so GPU-side cuts (resolve copies, PS 4AC0A42C)
-   are worth more than their GPU ms.
-6. **Gabriel's answers** (scale floor; closed or froze) were passed over twice: do not ask again unless he brings them up.
+The frame is the main thread's 47 ms, ~43 ms of it its own CPU. 30 frames/s needs ~33 ms: -10 ms of main-thread CPU (with the GPU at
+3/4 or adaptive, which already fits).
+1. **PGO retrain (B3), planned for 6 December:** reconfigure `build/switch-pgo3` with `LSW_PGO=generate` (NACP `0.0.1-pgo4`), train
+   in the emulator with `tests/scripts/lotr_train_emu.txt` (run 295: the route, moves, a fight, idle), `tools/pgo_merge.py <streams>
+   --profile-dir private/pq`, `LSW_PGO=use`. ~40 min a build plus ~10 min of training. Compare across sessions by ns per guest call
+   (231p default 344.1) and main-thread CPU (42.8 ms a replay). The record function lost its profile in 231p.
+2. **Main thread's own CPU (C2):** the render-list path (8280EAA0 > ... > 82522978, ~9.4 ms inclusive a frame in gameplay 20); with
+   hwprof's flat profile, code generation for all guest code (guest-memory loads 26 %, entry/exit 19 % of samples in gameplay 6).
+3. **The D3D lock (now ~1.8 ms):** smaller than thought; sub_824EB080 > 824EAD68 on sched 7. Further turn cuts (pm4_extract_ib,
+   gpu_shm_track, put_block's copy) still shorten it, worth ~0.5 ms each at most.
+4. **GPU bandwidth helps the CPU:** 3/4 cut ns per guest call 4.1 % (gameplay 22).
+5. **Gabriel's answers** (scale floor; closed or froze) were passed over twice: do not ask again unless he brings them up.
 
 ## Ranked next ideas
 

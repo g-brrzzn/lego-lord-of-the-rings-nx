@@ -2932,3 +2932,31 @@ threads (sched 7 and sched 1) should shorten that hold.
 - **Gameplay 23 staged (231p, handheld, 15 min):** `1i375`, `1i375&`, `1i375=`, `1i375&=` every 15 s (a 2x2); capture of the default.
   NRO 6e18e4eb... (58,734,789 B), env.txt d8f946be... (19,045 B), script unchanged; ELF `keep/lotr-build231p-r231p.elf`; gameplay
   22's read-me in `keep/LEIA-ME-gameplay22-230p.md`.
+
+## Console gameplay 23 (231p, handheld) analysed (6 December 2026)
+
+Gabriel: "trouxe os logs da gameplay 23". Folder `private/logs/2026-12-06_00-29-37` (archived as
+`private/runs/console-gameplay23-build231p`, ELF hardlink, LZX). No crash; the script ended at 228.8 s; **the session ended at
+~465 s** (frame 9,870), so 15 windows after the script, 3-5 a state.
+- **Turn threads' CPU (`tools/threadcpu_fit.py --factors '&,='`, 15 windows):** with the old record fill `&` sched 1 +4.6 % (90 %:
+  +3.3 to +5.9) and sched 7 +3.8 % (+3.2 to +4.4); with the old constant path `=` sched 1 +5.5 % (+4.2 to +6.8) and sched 7 +2.5 %
+  (+1.9 to +3.1): **both cuts shown**, ~10 % of sched 1 and ~6 % of sched 7 together. Main thread unchanged (+0.2 %, -0.7 to +1.0),
+  render and Mesa worker not shown.
+- **The main thread's D3D-lock wait (`[CSWAIT]`, new `tools/cswait_states.py --build231`):** default 1.83 ms a replay, `&` +0.50
+  (+0.32 to +0.68), `=` +0.58 (+0.40 to +0.76), both shown (a fit without a time trend; one capture window of 25.9 ms dropped).
+  Holder always sched 7 at lr 824EB12C (sub_824EB080), waiter the main thread at 824E5FCC. **Build 231's `[CSWAIT]` divided by the
+  running replay total instead of the window's replays** (printed values ~20x too small); the tool rescales them from the
+  `[THREADCPU]` line before each, and build 232 fixes the line.
+- **Frames/s (`tools/ab_windows.py --skip-gaps 1.0 --from 232`):** 1i375 20.19, 1i375& 20.15, 1i375= 20.21, 1i375&= 19.70. As a 2x2
+  with a time trend (scratch fit, 15 windows): `&` -1.6 % (-3.5 to +0.3), `=` -1.4 % (-3.3 to +0.7), each not shown; **both old
+  against the default -2.9 % (-5.6 to -0.3): the two cuts together +3.0 % frames/s, shown**. `[CHAIN]` swap-to-swap 47.2 ms
+  (default) against 48.8 (`&=`); render idle at every post in every state.
+- **The main thread's span is mostly its own CPU:** 42.8 ms of CPU a replay in a 47.2 ms frame leaves ~4.4 ms off the CPU: the D3D
+  lock ~1.8, the guest's 1 ms sleeps ~1.3, the rest small. **hwprof overstated the waits:** 19 % of the main thread's samples in
+  `svcArbitrateLock` would be ~9 ms a frame (gameplay 22's "6.6 ms" came the same way); a free thread's blocked samples are
+  over-represented against its running ones, so recipe 27's "share x frame time" does not hold for it. Read a thread's waits as
+  span minus `[THREADCPU]` CPU, or from `[CSWAIT]`.
+- **Across sessions (default, all guest threads' ns per guest call):** 230p 345.4, 231p 344.1; default 20.19 frames/s against
+  gameplay 22's 19.66 (different scene minutes; cross-session, not a measurement).
+- **Picture:** the default's capture (6241) is textured and lit, the HUD right.
+- **Defaults:** both cuts stay (exact; turn CPU and the lock wait shown, frames/s +3.0 % together).

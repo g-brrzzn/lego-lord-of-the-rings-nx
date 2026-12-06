@@ -149,6 +149,10 @@ leaf function is flat (top 2.3 %), so the cut has to come from a subsystem or fr
 - **Build 231 (B1, first pieces):** the record's zero fill over the head and tail only (`&` = old) and the constant path (`=` =
   old: run packing, compares skipped where they never match). `[CSWAIT]` measures the main thread's D3D-lock wait per state, so
   gameplay 23 shows whether a shorter turn shortens the main thread's span. The lock's holder is sub_824EB080 > 824EAD68 (sched 7).
+- **Console (gameplay 23, 231p):** both cuts shown on the turn (sched 1 ~-10 %, sched 7 ~-6 % CPU) and on the main thread's lock
+  wait (2.9 -> 1.8 ms a replay); frames/s +3.0 % together (shown). **Correction:** the main thread's span is ~43 ms of its own CPU
+  in 47 ms; the "6.6 ms lock wait" of gameplay 22 was hwprof's over-sampling of a blocked free thread. **The budget is now the main
+  thread's own CPU, 43 -> ~32 ms**: B3 (PGO retrain) and C2 first; the turn and the lock have ~2 ms left to give.
 
 **C2. Then either:**
 - a subsystem's hot helpers done natively (copies, math, a crowd or animation loop if the army is simulated there); or

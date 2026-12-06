@@ -2665,6 +2665,11 @@ extern "C" void lsw_cswait_report(const char* state, unsigned long long replays)
     CsWaitRow rows[32]; uint64_t lost;
     { std::lock_guard<std::mutex> g(g_cswait_lock); std::memcpy(rows, g_cswait, sizeof rows); lost = g_cswait_lost;
       std::memset(g_cswait, 0, sizeof g_cswait); g_cswait_lost = 0; }
+    // Build 232: the caller passes the running replay total (g_replays), as to [THREADCPU]; build 231 divided by it, so its ms were
+    // too small by the total over the window's replays (gameplay 23 recomputed them from [THREADCPU]'s window counts).
+    static unsigned long long last_replays = 0;
+    const unsigned long long total = replays;
+    replays = total - last_replays; last_replays = total;
     if (!replays) return;
     std::sort(rows, rows + 32, [](const CsWaitRow& a, const CsWaitRow& b) { return a.ticks > b.ticks; });
     char buf[1024]; int k = snprintf(buf, sizeof buf, "[CSWAIT] state %s: ms of contended critical-section waits per replay by section, holder and waiter:", state);
