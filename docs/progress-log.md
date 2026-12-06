@@ -2973,3 +2973,32 @@ Gabriel: "trouxe os logs da gameplay 23". Folder `private/logs/2026-12-06_00-29-
   shown, while main shared the limit with the GPU). States `1i375`, `1i3754`, `1i375+`, `1i3754+`; capture of `1i3754`. NRO
   28618a9d... (58,734,789 B), env.txt b59acdb1... (19,713 B), script unchanged; ELF `keep/lotr-build232p-r232p.elf`; gameplay 23's
   read-me in `keep/LEIA-ME-gameplay23-231p.md`. Whatever wins goes into the default before the PGO retrain, so the training runs it.
+
+## PGO retrained on build 232's code: build 233p; gameplay 24 restaged with it (6 December 2026, runs 404-405)
+
+Gabriel: "pode começar esse negócio do nro ai" (the PGO retrain he had planned for 6 December).
+- **Instrumented build:** `build/switch-pgo3` reconfigured `LSW_PGO=generate`, NACP `0.0.1-pgo4` (build 232's code; 71 objects
+  compiled, ~40 min). Kept as `keep/lotr-build232-pgo4.nro` and `.elf`. The old profile (build 199's, run 295) is kept in
+  `private/pq-199`.
+- **Training (run 404):** the emulator with `tests/scripts/lotr_train_emu.txt` (run 295's script: the route to the level, 4 rounds of
+  walking, jumps, attacks, camera, walking while attacking, then 130 s idle), `profiles/lotr-console-pgo.env` plus the console's
+  settings that change code paths (`LSWTCS_WALKOFF_MIN=256`, `LSWTCS_WALKOFF_CORE=1`, `LSWTCS_TEXTKEEP=1`) and **one A/B state
+  only, the default `MPSHBIkwregdqnbmyz1i375`** (run 295 alternated bm and bmW, so its profile also counted a state the console
+  does not run). Level at ~179 s, script done at 523.6 s, 0 crash lines; 4 snapshots, the last after the moves (69 objects,
+  5.2 MB). Stream in `private/pgo-emu/t2`.
+- **Profile:** `private/pq` emptied, then `tools/pgo_merge.py private/pgo-emu/t2 --profile-dir private/pq`: 69 `.gcda`, summaries
+  set (largest arc count clamped to 32 bits).
+- **Build 233p:** `LSW_PGO=use`, NACP `0.0.1-r233p`: all 69 profiled objects recompiled with the new profile (the use build took
+  ~7 min against ~40 for the instrumented one). NRO 58,423,493 B (232p: 58,734,789), ELF 257 MB.
+- **Emulator (run 405, `perf`, default state, 120 s still view):** level at 199 s, 0 crash lines, swap p50 27.6 ms, main 43.2 ms of
+  guest time a replay, 175.6 ns per guest call. Run 393 (build 229p-era code, same mode) had 28.4 ms and 184.5 ns. Different code
+  and the emulator retranslates the ARM code: **not a measurement**, only "nothing broke".
+- **Gameplay 24 restaged with 233p** (same env.txt b59acdb1..., same states `1i375`, `1i3754`, `1i375+`, `1i3754+`, capture of
+  `1i3754`): NRO 37231403... (58,423,493 B), ELF `keep/lotr-build233p-r233p.elf`, `private/console/stage-pgo233.json`. The 2x2 is
+  in-session; the PGO is read across sessions against gameplay 23's default (main thread 42.8 ms of CPU a replay, all guest threads
+  344.1 ns per guest call): indicative only. The profile's comment still says 232p (left as is so env.txt keeps its hash).
+- Runs archived under `private/runs/run404-build232pgo4` (with the stream) and `private/runs/run405-build233p` (LZX, ELF hardlinks).
+- **From the TCS session (log140, console):** the partial record zero fill (our `&` inverse) cut TCS's walker CPU 9.3 % (shown);
+  the constant path did not show there (pack_floats is 1.3 % of their walker against 7.8 % here). Their menu stutter came from GPU
+  submits stalling 100-600 ms while ~1,774 shader program files (~80 MB, one file each) were read from the card; LOTR keeps the same
+  layout (`sdmc:/lotr/glprogs2`: 1,941 files, 95 MB in the emulator). Their one-file version goes to a console A/B in log141.

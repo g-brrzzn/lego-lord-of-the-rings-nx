@@ -1,13 +1,15 @@
-# Handoff: where the work stands and where it goes next (6 December 2026, build 232, gameplay 24 staged)
+# Handoff: where the work stands and where it goes next (6 December 2026, build 233p, gameplay 24 staged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
-- **Gameplay 24 staged (232p, handheld, 4-core forwarder):** states `1i375`, `1i3754`, `1i375+`, `1i3754+` (core 3 for the main and
-  render threads; 100 us sleeps); `[CSWAIT]` fixed per window. Read it with `tools/ab_windows.py`, `tools/chain_states.py`,
-  `tools/threadcpu_fit.py --factors '4,+'` and `tools/cswait_states.py`; a winner goes into the default before the PGO retrain.
+- **Gameplay 24 staged with 233p (handheld, 4-core forwarder):** build 232's code with the **PGO profile retrained on it** (run 404:
+  the emulator, run 295's script, the default state only; the old profile in `private/pq-199`). States `1i375`, `1i3754`, `1i375+`,
+  `1i3754+` (core 3 for the main and render threads; 100 us sleeps); `[CSWAIT]` per window. Read it with `tools/ab_windows.py`,
+  `tools/chain_states.py`, `tools/threadcpu_fit.py --factors '4,+'` and `tools/cswait_states.py`; the PGO across sessions against
+  gameplay 23's default (main 42.8 ms of CPU a replay, 344.1 ns per guest call). A winner of `4`/`+` goes into the default.
 - **Gameplay 23 analysed (231p, handheld, ended at 465 s):** both turn cuts shown (sched 1 -4.6 % and -5.5 %, sched 7 -3.8 % and
   -2.5 % CPU; the main thread's D3D-lock wait -0.50 and -0.58 ms from 2.9 to 1.8 ms a replay); frames/s +3.0 % for both together
   (shown), 20.19 in the default. **The main thread's span (47.2 ms) is ~43 ms of its own CPU**: hwprof had overstated its waits
@@ -152,11 +154,11 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 
 The frame is the main thread's 47 ms, ~43 ms of it its own CPU. 30 frames/s needs ~33 ms: -10 ms of main-thread CPU (with the GPU at
 3/4 or adaptive, which already fits).
-1. **PGO retrain (B3), planned for 6 December:** reconfigure `build/switch-pgo3` with `LSW_PGO=generate` (NACP `0.0.1-pgo4`), train
-   in the emulator with `tests/scripts/lotr_train_emu.txt` (run 295: the route, moves, a fight, idle), `tools/pgo_merge.py <streams>
-   --profile-dir private/pq`, `LSW_PGO=use`. ~40 min a build plus ~10 min of training. Compare across sessions by ns per guest call
-   (231p default 344.1) and main-thread CPU (42.8 ms a replay). The record function lost its profile in 231p.
-1b. **State 4 again, in gameplay 24 with the PGO build:** the free main and render threads may also use core 3 (today mask 7: they
+1. **PGO retrain (B3): done (233p, runs 404-405).** To redo it after code changes: `build/switch-pgo3` with `LSW_PGO=generate`
+   (NACP `0.0.1-pgoN`), the emulator with `tests/scripts/lotr_train_emu.txt` and the default state alone (progress log, "PGO
+   retrained"), copy the stream from the emulated SD's `lotr/pgo`, empty `private/pq`, `tools/pgo_merge.py <streams> --profile-dir
+   private/pq`, `LSW_PGO=use`. ~40 min, ~10 min, ~7 min.
+1b. **State 4 again, in gameplay 24 (staged with 233p):** the free main and render threads may also use core 3 (today mask 7: they
    share cores 0-2 with the turn and with core 2's pinned host threads, ~35 ms a frame of Mesa worker, XAudio, arena copy). In
    gameplays 13-14 it cut the main thread's span 8 % while the GPU held the frame; now the main thread holds it (47.2 ms span,
    42.8 CPU, ~1.3 ms unexplained), so it can show. A/B states default vs `4`.
@@ -165,6 +167,9 @@ The frame is the main thread's 47 ms, ~43 ms of it its own CPU. 30 frames/s need
 3. **The D3D lock (now ~1.8 ms):** smaller than thought; sub_824EB080 > 824EAD68 on sched 7. Further turn cuts (pm4_extract_ib,
    gpu_shm_track, put_block's copy) still shorten it, worth ~0.5 ms each at most.
 4. **GPU bandwidth helps the CPU:** 3/4 cut ns per guest call 4.1 % (gameplay 22).
+4b. **Shader program files on the card (from TCS):** LOTR keeps one file per GL program binary (`sdmc:/lotr/glprogs2`, 1,941 files,
+   95 MB in the emulator); TCS traced its menu stutter (GPU submits stalling 100-600 ms) to the same layout and tests one zlib file
+   in log141. Load times and hitches, not steady frames/s: port it if their console A/B shows it.
 5. **Gabriel's answers** (scale floor; closed or froze) were passed over twice: do not ask again unless he brings them up.
 
 ## Ranked next ideas

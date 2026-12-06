@@ -87,6 +87,8 @@ was slower (run 232: the game waited for the walk anyway); state `j` (job worker
 
 **B3. A fresh PGO profile.** The console build uses the profile trained in run 295 (build 199, emulator). Retrain on the current
 code with the level and a fight. A few % on all guest code (main and turn); low risk; one long build.
+**Done 6 December (233p, runs 404-405):** trained on build 232's code with the default state alone; gameplay 24 reads it across
+sessions against gameplay 23 (main 42.8 ms of CPU a replay, 344.1 ns per guest call).
 
 ## C. The main thread: -10 ms
 
