@@ -3064,3 +3064,7 @@ Gabriel: "pode seguir ... precisamos chegar em pelo menos 30 fps".
   70c8768f... (58,435,781 B), env.txt 7ad675ed... (20,403 B); ELF `keep/lotr-build234p-r234p.elf`; `private/console/stage-pgo234.json`.
   `<` and `>` are not in the list.
 - Runs archived under `private/runs/run406-build234` and `run407-build234`.
+- **Gameplay 25 restaged with the clocks (same NRO):** Gabriel (6 December): "pode testar com outros clocks, mas não deixe de atacar
+  os problemas além do overclock". Six states: `1i375`, `1i375@`, `1i375$`, `1i375@$`, `1i375<@` (1224 MHz), `1i375>@` (1785 MHz);
+  `<@`/`>@` against `@` give the clock alone (a measurement; no clock goes into the default). env.txt 783ca0e4... (20,606 B);
+  read-me kept as `keep/LEIA-ME-gameplay25-234p.md`.
