@@ -40,6 +40,12 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
    target (rocks and fallen objects in the level, the Ring in the intro). A resolve writes only uncompressed formats: block-compressed
    fetches no longer take resolved data (`LSWTCS_TEXSRC_BC=1` = old). Found from the captures' `[GLDRAWCAP]` unit lists:
    `fmt18 ... RESOLVED` (recipe 35).
+15. **A glGet on the frame's path drained Mesa's glthread queue (gameplay 21, build 230).** `clear_quad_issue` read the viewport,
+   scissor and depth range back with glGetIntegerv / glGetFloatv at every clear quad (~12 a level frame). Under glthread a glGet
+   cannot be queued: the render thread waits until the Mesa worker has executed everything before it. 65 % of the render thread's
+   waits (~23 % of its samples) were `_mesa_glthread_finish` under `_mesa_marshal_GetIntegerv`, and the replay took 38-41 ms of
+   wall at every scale. Fix: apply_state's shadow of those states (`LSWTCS_CLEARQUAD_GLGET=1` or letter `~` = old); 65,536 clear
+   quads checked equal in the emulator. Console gain: gameplay 22. Found by the hwprof chains of the render thread's waits (recipe 36).
 
 ## Techniques that worked
 - Diff the console log against the emulator log at the same point (job pushes, draw counts) before reading code: it points at the divergence.
@@ -107,6 +113,9 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 - Build 227's notes called the black objects in gameplay 19's captures "likely black LEGO pieces, not a bug" from one picture.
   They were a texture bound wrong; the capture's own unit lists showed it (`RESOLVED` on a DXT1 fetch). Before calling odd pixels
   content, read the draw's texture units in `[GLDRAWCAP]` (recipe 35).
+- Build 229 dropped state `^` after two noisy emulator composites against two clean ones (runs 388-390); build 230's runs 396-398
+  were noisy without it. The emulator's composite is noisy in most `picture` runs even at `--warm 90` (5 of 7): judge a picture
+  change in the emulator from the scene copy (`post_*`, a framebuffer read) or by an exact check, never from the composite alone.
 
 ## Open problems
 0a. **Page hashing replaced by write marks (build 189, state `b`, emulator only so far):** guest stores clear a per-page byte
@@ -179,5 +188,5 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 4. **Heap headroom:** 176 MB vs ~190-200 MB estimated; the console's `[LOTRHEAP]` minimum decides.
 5. **"Skip (Y)" (answered in the emulator, run 167):** Y at poll 541 skips the intro cutscene ("Load Successful" follows). Not yet checked on the console.
 6. **State word 0x83114BE4 stays 12** while the game runs on; 12 is also the value through the level in run 177, so it is a normal in-game state, not a stall (written by `sub_8274AEC0`).
-7. **The 7e3 HDR target as R11F_G11F_B10F breaks the composite (build 229, state `^`, emulator runs 388 and 390; clean without it in 387 and 389):** the scene copy stays clean, the composite's output is noise. Resolves are blits and the picture runs' CPU copy converts through float, so something still reads that target (base 0, 1280 wide) as RGBA16F bytes; not found.
+7. ~~The 7e3 HDR target as R11F_G11F_B10F breaks the composite~~ (build 229, state `^`): **not shown.** Runs 388 and 390 (with `^`) were noisy and 387, 389 clean, but build 230's runs 396-398 were noisy without `^` too (5 noisy of 7 at `--warm 90`): the emulator's composite noise (problem 2). The console judges `^` (gameplay 22).
 7. XGTile low-pointer diagnostics (`[XGTILEBAD]`, skip off by default) and `[LOTRALLOCBAD]` are kept as diagnostics.

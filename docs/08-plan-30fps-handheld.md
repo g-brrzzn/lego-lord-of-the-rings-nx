@@ -134,6 +134,12 @@ leaf function is flat (top 2.3 %), so the cut has to come from a subsystem or fr
   in gameplay 20; it helps every guest thread). Gameplay 21 (restaged) runs it at full scale and at 3/4. G1 (`^`, the 7e3 HDR
   target as R11F_G11F_B10F) broke the composite in the emulator and is out; the G-buffer is RGBA8, so G1 could only touch the
   HDR target's passes anyway.
+- **Console (gameplay 21, 229p):** `!` -4.0 to -4.6 % of the main thread's CPU (shown; in the default since build 230), 3/4 +6.8
+  to +7.6 % frames/s (shown). **A third chain:** at 3/4 the GPU took 30 ms but the frame 44-46 ms, and the render thread's replay
+  38-41 ms of wall at every scale: the replay sits on the frame's path (main -> D3D lock -> VdSwap's hold -> replay). Its waits were
+  mostly glthread finishes forced by a glGet at every clear quad (fixed in build 230, `~` = old). So 30 frames/s needs main CPU
+  <= ~30 ms, the replay <= ~33 ms of wall and the GPU <= ~33 ms (3/4 or adaptive), together. G1 (`^`) is back in the console
+  test: its emulator verdict did not hold (the composite was noise without it too).
 
 **C2. Then either:**
 - a subsystem's hot helpers done natively (copies, math, a crowd or animation loop if the army is simulated there); or

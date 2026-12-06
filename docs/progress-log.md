@@ -2797,3 +2797,61 @@ Gabriel: "deixo a sua escolha o que fazer, pode ir fazendo bastante coisa ai, vi
   `+` is out (gameplay 20: not shown). Captures of `1i375` and `1i375!6`. NRO f88c2548... (58,722,501 B), env.txt 01a6618b...
   (17,563 B), script unchanged; ELF kept as `keep/lotr-build229p-r229p.elf`; 228p's read-me in
   `keep/LEIA-ME-gameplay21-228p.md` (228p is not run). The PGO build reported 0 profile mismatches.
+
+## Console gameplay 21 (229p, handheld) analysed (5 December 2026)
+
+Gabriel: "trouxe os logs da gameplay 21. pode continuar da melhor forma". Folder `private/logs/2026-12-05_22-08-29` (archived as
+`private/runs/console-gameplay21-build229p`, ELF hardlink). No crash, no crash.log; the script ran to its end (238 s); **the session
+ended at 516 s** (8.6 min, not 15), so 3-5 windows a state, and the last minute ran ~8 % slower in every state (scene drift).
+- **Frames/s (`tools/ab_windows.py --skip-gaps 1.0 --from 240`):** 1i375 19.73, 1i375! 19.73, 1i3756 21.31, 1i375!6 21.06 (two
+  capture windows dropped). Pairwise, every interval crosses 0. As a 2x2 with a time trend over the 17 windows (scratch fit): `!`
+  +0.7 % (90 %: -2.9 to +4.5; quadratic trend +2.3 %, -0.1 to +4.7), **3/4 +6.8 % (+3.0 to +10.7; quadratic +7.6 %, +5.3 to +10.1):
+  shown**. `!` on frames/s: not shown.
+- **CPU (`[THREADCPU]` after the script, `tools/threadcpu_fit.py --factors '!,6'`, new):** the main thread 44.4 / 42.9 / 42.3 / 39.6
+  ms a replay (1i375, !, 6, !6). **`!` -4.6 % (90 %: -6.1 to -3.0), -4.0 % (-4.4 to -3.6) with guest calls as covariate: shown**,
+  ~1.8 ms a replay, near the 3.74 % of samples gameplay 20 had at an `msr fpcr`. All guest threads' ns per guest call -1.6 % (-2.5
+  to -0.6, shown). `!` goes into the default (build 230).
+- **Where the frame goes (`tools/span_states.py --from-line` the script's end, frames.log):** draws..present 43.2 (full) and 30.0 ms
+  (3/4), swap-to-swap 44-46 ms in every state, idle gap 12-14 ms at 3/4. The render thread's replay (frames.log `replay_ms`) is
+  **38-41 ms of wall in every state, 3/4 included**: recipe 27's chain (main -> D3D lock -> sched 7 in VdSwap's one-frame hold ->
+  the replay) puts the replay on the frame's path once the GPU has room.
+- **Why the replay is long (hwprof, render thread, band 2; `tools/hwprof_where.py ... render svcWaitProcessWideKeyAtomic --chains`):**
+  35 % of its samples wait on a condition variable; **65 % of those waits are `_mesa_glthread_finish` under
+  `_mesa_marshal_GetIntegerv`**: a glGet makes Mesa's glthread finish its whole queue, so the render thread stops until the Mesa
+  worker has drained it (~23 % of the render thread's samples). 29 % are the idle wait for the next frame, 2 % `_mesa_marshal_FenceSync`.
+  The 8-frame stacks end at GetIntegerv; the source has one glGet on the frame's path: `clear_quad_issue` (build 214) read
+  GL_VIEWPORT, GL_SCISSOR_BOX and GL_DEPTH_RANGE back at every clear quad (~12 a level frame). Its caller symbol is replay's
+  `issue` lambda (gl_backend.cpp:5551 in 229p).
+- **Main thread (hwprof):** 15 % waiting for the D3D lock (rmutexLock); leaves flat: 82512620 3.1 %, 82522978 2.4 %, **82C858A0
+  1.6 %: LOTR's memcpy** (also 10 % of sched 9 and 4 % of sched 8). LOTR had no native CRT: native_crt.cpp's hooks are TCS's
+  addresses, none a function in LOTR (the linker drops them).
+- **Pictures:** the default's level capture (6684) shows the fallen object and rocks textured and lit, and the intro capture shows
+  the Ring golden: **the black-object fix holds on the console**. The `!6` capture (6192) is softer from the scale; nothing odd.
+
+## Build 230: `!` in the default, clear quads without glGet, LOTR's memcpy native (5 December 2026, runs 392-398)
+
+- **`!` in the default:** `lsw_flush_mask` starts at 0; `LSWTCS_FPCRFIXED=0` restores the toggles as generated (except in states
+  with `!`).
+- **Clear quads read apply_state's shadow (gl_backend.cpp):** apply_state records the viewport, depth range (clamped as
+  glDepthRangef clamps) and scissor it sets (`g_applied_vp/sc/dr`); clear_quad_issue uses them instead of glGetIntegerv /
+  glGetFloatv. Every other setter of these states bumps `g_gl_epoch`, so the next draw runs apply_state again: the shadow holds the
+  GL state whenever a draw is issued, as the state cache already assumes. `LSWTCS_CLEARQUAD_GLGET=1` or the A/B letter `~`: the old
+  read-back. `LSWTCS_CLEARQUAD_CHECK=1`: both, `[CQCHECK]` prints differences.
+- **LOTR's memcpy native (native_crt.cpp, `#ifdef LSW_GAME_LOTR`):** sub_82C858A0 (1,550 call sites) copies forward, stores r3 at
+  r1-8 and returns r3; the native version does the same with `lsw_guest::move` (marks the written pages for the PM4 walk) when the
+  ranges do not overlap or dst <= src, else runs the guest code. `LSWTCS_NATIVECRT=0` or letter `%`: the guest code;
+  `LSWTCS_CRTCHECK=1` runs both and prints `[CRTCHECK]` (printf: dbg_ram's buffer is off by default, so the first check run, 394,
+  showed nothing). Run 122's print-only `[LOTRMEMCPY]` hook moved there from lotr_game_hooks.inc (it clashed at link).
+- **Emulator (build 230; `private/runs/run392-build230`; runs 392-393 on the build without the memcpy):**
+  - 392, `play --secs 60` with `LSWTCS_CLEARQUAD_CHECK=1`: **65,536 clear quads checked, 0 differ**; 0 crash lines.
+  - 393, `perf --states 1i375,1i375~ --secs 120`: swap p50 28.4 / 28.0 ms, ns per guest call 184.5 / 184.9: no difference in the
+    emulator (its Mesa and GPU timing are not the console's).
+  - 395, `play --secs 60` with `LSWTCS_CRTCHECK=1`: **33,554,432 copies compared, 0 differ, 0 ran the guest code**.
+  - 396 (defaults), 397 (`LSWTCS_NATIVECRT=0`), 398 (`LSWTCS_CLEARQUAD_GLGET=1`), all `picture --warm 90`: **the composite is
+    noise in all three**, while the scene copy `post_11373000` is clean (objects textured). With each change off the noise stays,
+    and both changes are exact by their checks, so this is the emulator's composite noise (open problem 2), now 5 noisy of 7 runs at
+    `--warm 90` (387 and 389 clean). **So build 229's verdict on `^` (runs 388 and 390) does not hold:** the noise came without it.
+    `^` goes back into the console test; open problem 7 corrected.
+- **Gameplay 22 staged (230p, handheld, 15 min):** `1i375`, `1i375~`, `1i3756`, `1i375~6`, `1i375^` every 15 s; captures of
+  `1i375`, `1i375^`, `1i3756`. NRO 310f9dd3... (58,726,597 B), env.txt 3a084c56... (18,425 B), script unchanged; ELF
+  `keep/lotr-build230p-r230p.elf`; gameplay 21's read-me in `keep/LEIA-ME-gameplay21-229p.md`.

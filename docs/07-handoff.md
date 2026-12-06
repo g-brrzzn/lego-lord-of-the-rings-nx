@@ -1,11 +1,20 @@
-# Handoff: where the work stands and where it goes next (5 December 2026, build 229, gameplay 21 restaged)
+# Handoff: where the work stands and where it goes next (5 December 2026, build 230, gameplay 22 staged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
-- **Last commit:** build 229 (progress log's last section): two cuts for gameplay 21. **`!`** (`LSWTCS_FPCRFIXED=1`;
+- **Last commit:** gameplay 21 analysed and build 230 (progress log's last two sections). **Gameplay 21 (229p):** `!` cut the main
+  thread's CPU 4.0-4.6 % (shown; frames/s not shown), 3/4 +6.8 to +7.6 % frames/s (shown), the black-object fix and the Ring
+  confirmed in the captures; the session ended at 516 s. The render thread's replay took 38-41 ms of wall at every scale: 65 % of
+  its waits were Mesa glthread finishes forced by `clear_quad_issue`'s glGet calls. **Build 230:** `!` in the default
+  (`LSWTCS_FPCRFIXED=0` = off); clear quads read apply_state's shadow instead of glGet (`~` or `LSWTCS_CLEARQUAD_GLGET=1` = old;
+  65,536 checked equal, run 392); LOTR's memcpy 82C858A0 native (`%` or `LSWTCS_NATIVECRT=0` = old; 33.5 M copies equal, run 395).
+  The emulator's composite was noise in runs 396-398 with or without either change, so build 229's verdict on `^` did not hold.
+  **Gameplay 22 staged (230p, handheld, 15 min):** `1i375`, `1i375~`, `1i3756`, `1i375~6`, `1i375^`; captures of `1i375`, `1i375^`,
+  `1i3756`.
+- **Build 229 before it:** two cuts for gameplay 21. **`!`** (`LSWTCS_FPCRFIXED=1`;
   `tools/passes/flush_mask.py`, step 14 of `run_passes.py`): FZ stays off and the generated flush toggles never write FPCR
   (gameplay 20: 3.74 % of the main thread's samples at an `msr fpcr`); emulator: picture clean (run 389), no speed difference
   (run 391; its JIT does not price `msr fpcr`). **`^`** (`LSWTCS_RT7E3R11=1`): the 7e3 HDR target as R11F_G11F_B10F; it broke the
@@ -119,18 +128,15 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 - addr2line is `/c/devkitPro/msys2/opt/devkitpro/devkitA64/bin/aarch64-none-elf-addr2line.exe`.
 - Edits with backslashes in C strings: the Edit tool, never a Bash heredoc.
 
-## Next (after gameplay 21)
+## Next (after gameplay 22)
 
-1. **The black-object fix on the console:** the captures must show the rocks, fallen objects, towers and (if captured) the Ring
-   textured. If something still draws black, grep its capture's unit lists (recipe 35) for `RESOLVED` / `DUMMY` / `DIM-MISMATCH`.
-   Also suspicious, unproven: `tfmt_bpp` gives k_16_16_16_16 (26) 2 bytes instead of 8 (can only miss parts); the 8 `DUMMY`
-   binds of a 256x256 k_32_32_32_32_FLOAT texture (fmt 38, unit 16) in gameplay 19's early captures (no host format for it).
-2. **`!`:** into the default (with `LSWTCS_FPCRFIXED=0` to turn it off) if gameplay 21 shows it at full scale or at 3/4; look
-   for denormal-related oddities in the captures (none expected). `+` was taken out of gameplay 21 (gameplay 20: -1.0 %, not
-   shown); try it again only beside a larger main-thread cut.
-2b. **`^`'s composite noise:** find what reads the HDR target (base 0, 1280 wide) as RGBA16F bytes (a view, an alias at base 0,
-   the depth restore drawing there) before trying R11F_G11F_B10F again; it could only help the passes on that target (~4.6 ms
-   mist pass), the G-buffer is RGBA8.
+1. **`~` (the clear-quad fix):** read frames/s and frames.log `replay_ms` per state with a time trend (`tools/threadcpu_fit.py
+   --thread render/-1 --factors '~,6'` for the render thread's CPU, `tools/ab_windows.py` for frames/s); the gain should be larger at
+   3/4, where the replay held the frame. Then hwprof the render thread again (recipe 36): what is left of its waits
+   (`_mesa_marshal_FenceSync` was 2 %), and whether the Mesa worker now becomes the limit.
+2. **`^`:** into the default if it gains and its capture matches the default's (no alpha-dependent change); else drop it.
+3. **The memcpy:** its samples should be gone from the main thread's and sched 8/9's hwprof. LOTR may have more CRT routines worth
+   doing natively (memset, strlen, memmove): look for byte/word loops among the top leaves of every guest thread.
 3. **Gabriel's answers** (scale floor; closed or froze) were passed over twice: do not ask again unless he brings them up.
    Gameplay 18 shows 7/8 +4.4 % and 3/4 +5.7 %; gameplay 19 7/8 +1.0 % (not shown): the scale pays only once the CPU shrinks.
 4. **Main thread (C2):** the console's flat table (gameplay 20) puts the render-list path first: 8280EAA0 > 8280DE40 > 82809C78

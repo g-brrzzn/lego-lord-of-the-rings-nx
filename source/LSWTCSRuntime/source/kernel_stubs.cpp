@@ -11576,12 +11576,14 @@ PPC_FUNC(__imp__XamWriteGamerTile) { PPC_FUNC_PROLOGUE(); LSW_XSTUB_LOG(); ctx.r
 PPC_FUNC(__imp__DbgBreakPoint) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
 PPC_FUNC(__imp__FscGetCacheElementCount) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
 PPC_FUNC(__imp__FscSetCacheElementCount) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
-// Build 229, A/B letter '!' (or LSWTCS_FPCRFIXED=1): FZ stays off and the generated flush toggles never write FPCR
-// (tools/passes/flush_mask.py). Default FZ|FZ16: the toggles as generated. Console gameplay 20: 3.74 % of the main thread's samples
-// at or just after an `msr fpcr`. Off, VMX float ops keep denormals where the 360 flushes them.
-extern "C" uint32_t lsw_flush_mask = (1u << 19) | (1u << 24);
+// Build 229, A/B letter '!': FZ stays off and the generated flush toggles never write FPCR (tools/passes/flush_mask.py). Console
+// gameplay 20: 3.74 % of the main thread's samples at or just after an `msr fpcr`. Gameplay 21 (229p): the main thread's CPU a replay
+// -4.0 to -4.6 % (shown), all guest threads' ns per call -1.6 % (shown), frames/s +0.7 to +2.3 % (not shown). In the default since
+// build 230: LSWTCS_FPCRFIXED=0 restores the toggles as generated (FZ|FZ16), except in states with '!'. With it, VMX float ops
+// keep denormals where the 360 flushes them (no visible change in gameplay 21's captures).
+extern "C" uint32_t lsw_flush_mask = 0;
 extern "C" void lsw_flush_ab_set(int on) {
-    static const bool env = [] { const char* e = getenv("LSWTCS_FPCRFIXED"); return e && e[0] == '1'; }();
+    static const bool env = [] { const char* e = getenv("LSWTCS_FPCRFIXED"); return !(e && e[0] == '0'); }();
     static int shown = -1;
     const int fixed = (env || on) ? 1 : 0;
     __atomic_store_n(&lsw_flush_mask, fixed ? 0u : ((1u << 19) | (1u << 24)), __ATOMIC_RELAXED);

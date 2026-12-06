@@ -77,6 +77,7 @@ extern "C" void lsw_tickprof_ab_set(int on);                    // lotr_tick_pro
 extern "C" void lsw_vsimem_ab_set(int on);                      // kernel_stubs.cpp (build 225): 0
 extern "C" void lsw_finesleep_ab_set(int on);                   // kernel_stubs.cpp (build 227): +
 extern "C" void lsw_flush_ab_set(int on);                       // kernel_stubs.cpp (build 229): !
+extern "C" void lsw_lotr_memcpy_ab_set(int guest);              // native_crt.cpp (build 230): %
 #endif
 extern "C" void lsw_lz2k_off_turn_set(int on);                  // native_lz2k.cpp: X
 extern "C" void lsw_tile_relaxed_set(int on);                  // kernel_stubs.cpp: T
@@ -2706,6 +2707,15 @@ void zprobe_end() {   // from maybe_capture, after the captured replay: the file
     else printf("[ZPROBE] %s: %u draws, %zu KB\n", path, zp::g_draws, bytes >> 10);
     fflush(stdout);
 }
+
+// Build 230: the viewport, scissor and depth range apply_state last set, for clear_quad_issue. Reading them back with glGetIntegerv /
+// glGetFloatv made Mesa's glthread finish its whole queue at every clear quad (gameplay 21 hwprof: 65 % of the render thread's waits,
+// ~23 % of its samples, in _mesa_glthread_finish under _mesa_marshal_GetIntegerv). Every other setter of these states bumps g_gl_epoch,
+// which makes the next draw run apply_state again, so these hold the GL state whenever a draw is issued (the state cache relies on the
+// same). LSWTCS_CLEARQUAD_GLGET=1: read them back from GL (old); LSWTCS_CLEARQUAD_CHECK=1: read both, print differences ([CQCHECK]).
+GLint g_applied_vp[4] = {0, 0, 1, 1}, g_applied_sc[4] = {0, 0, 1, 1};
+GLfloat g_applied_dr[2] = {0.0f, 1.0f};
+bool g_cq_glget_ab = false;   // A/B letter '~' (build 230): the old read-back, for measuring the fix in-session
 void apply_state(const LswGpuDrawRec& r, const DrawTarget& dt) {
     // Blend and colour mask per render target (RB_BLENDCONTROL0..3, RB_COLOR_MASK nibbles).
     for (uint32_t i = 0; i < 4; ++i) {
@@ -2801,19 +2811,24 @@ void apply_state(const LswGpuDrawRec& r, const DrawTarget& dt) {
     glViewport(GLint(vx), GLint(vy), GLsizei(vw), GLsizei(vh));
     glDepthRangef(r.viewport[4], r.viewport[5]);
     glEnable(GL_SCISSOR_TEST);
+    g_applied_vp[0] = GLint(vx); g_applied_vp[1] = GLint(vy); g_applied_vp[2] = GLint(vw); g_applied_vp[3] = GLint(vh);
+    g_applied_dr[0] = std::clamp(r.viewport[4], 0.0f, 1.0f); g_applied_dr[1] = std::clamp(r.viewport[5], 0.0f, 1.0f);
     const GLsizei full_w = GLsizei(sc_map(int32_t(dt.rt_w), dt.sn)), full_h = GLsizei(sc_map(int32_t(dt.rt_h), dt.sn));
     if (r.scissor[2] && r.scissor[3]) {
         const int sx0 = int(r.scissor[0] * dt.msx), sy0 = int(r.scissor[1] * dt.msy);
         const int sx1 = sx0 + int(r.scissor[2] * dt.msx), sy1 = sy0 + int(r.scissor[3] * dt.msy);
         const int X0 = sc_map(sx0, dt.sn), Y0 = sc_map(sy0, dt.sn);
         glScissor(X0, Y0, sc_map(sx1, dt.sn) - X0, sc_map(sy1, dt.sn) - Y0);
+        g_applied_sc[0] = X0; g_applied_sc[1] = Y0; g_applied_sc[2] = sc_map(sx1, dt.sn) - X0; g_applied_sc[3] = sc_map(sy1, dt.sn) - Y0;
     } else {
         glScissor(0, 0, full_w, full_h);
+        g_applied_sc[0] = 0; g_applied_sc[1] = 0; g_applied_sc[2] = full_w; g_applied_sc[3] = full_h;
     }
     if (gl_dbg() == 1 || gl_dbg() == 2) {
         glDisable(GL_DEPTH_TEST); glDisable(GL_STENCIL_TEST); glDisable(GL_CULL_FACE);
         for (uint32_t i = 0; i < 4; ++i) { glDisablei(GL_BLEND, i); glColorMaski(i, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE); }
         glScissor(0, 0, full_w, full_h);
+        g_applied_sc[0] = 0; g_applied_sc[1] = 0; g_applied_sc[2] = full_w; g_applied_sc[3] = full_h;
     }
 }
 
@@ -2841,7 +2856,23 @@ bool clear_quad_issue(const LswGpuDrawRec& r, const float* ndc) {   // ndc: the 
     if (swr && (!face_ok(8) || ((dc & 0x80) && !face_ok(20)))) return refuse();
     if (!zwr && !swr) { ++g_clearquad_empty; return true; }   // writes nothing
     GLint vp[4], sc[4]; GLfloat dr[2];
-    glGetIntegerv(GL_VIEWPORT, vp); glGetIntegerv(GL_SCISSOR_BOX, sc); glGetFloatv(GL_DEPTH_RANGE, dr);
+    static const bool glget = env_on("LSWTCS_CLEARQUAD_GLGET", false), check = env_on("LSWTCS_CLEARQUAD_CHECK", false);
+    const bool use_glget = glget || g_cq_glget_ab;
+    if (use_glget || check) { glGetIntegerv(GL_VIEWPORT, vp); glGetIntegerv(GL_SCISSOR_BOX, sc); glGetFloatv(GL_DEPTH_RANGE, dr); }
+    if (check) {
+        static uint64_t n = 0, bad = 0;
+        ++n;
+        const bool same = !memcmp(vp, g_applied_vp, sizeof vp) && !memcmp(sc, g_applied_sc, sizeof sc) && std::fabs(dr[0] - g_applied_dr[0]) < 1e-6f &&
+                          std::fabs(dr[1] - g_applied_dr[1]) < 1e-6f;
+        if (!same && ++bad <= 20) {
+            printf("[CQCHECK] clear quad %llu: GL viewport %d,%d %dx%d scissor %d,%d %dx%d range %.6f..%.6f; shadow %d,%d %dx%d / %d,%d %dx%d / %.6f..%.6f%c",
+                   (unsigned long long)n, vp[0], vp[1], vp[2], vp[3], sc[0], sc[1], sc[2], sc[3], dr[0], dr[1], g_applied_vp[0], g_applied_vp[1],
+                   g_applied_vp[2], g_applied_vp[3], g_applied_sc[0], g_applied_sc[1], g_applied_sc[2], g_applied_sc[3], g_applied_dr[0], g_applied_dr[1], 10);
+            fflush(stdout);
+        }
+        if ((n & (n - 1)) == 0 && n >= 64) { printf("[CQCHECK] %llu clear quads checked, %llu differ%c", (unsigned long long)n, (unsigned long long)bad, 10); fflush(stdout); }
+    }
+    if (!use_glget) { memcpy(vp, g_applied_vp, sizeof vp); memcpy(sc, g_applied_sc, sizeof sc); dr[0] = g_applied_dr[0]; dr[1] = g_applied_dr[1]; }
     if (!ndc) return refuse();
     // The VS's NDC: position * ndc_scale + ndc_offset (w = 1). The game's clear vertices are in pixels (-0.5..639.5).
     const float sx = ndc[0], sy = ndc[1], sz = ndc[2], ox = ndc[4], oy = ndc[5], oz = ndc[6];
@@ -4403,8 +4434,12 @@ void ab_cycle_tick() {
     lsw_tickprof_ab_set(has('V'));   // V (build 224): the main thread's frame timers on ([TICKPROF]; as LSWTCS_TICKPROF=1, for some states only)
     lsw_vsimem_ab_set(has('0'));     // 0 (build 225): draws run the VS microcode copied at its IM_LOAD, as the GPU does (the stretched triangles; LSWTCS_VSIMEM=1)
     lsw_finesleep_ab_set(has('+'));  // + (build 227): the free main thread's 1 ms guest sleeps last 100 us (LSWTCS_FINESLEEP=1; all letters and digits are taken)
-    lsw_flush_ab_set(has('!'));      // ! (build 229): FZ stays off, the generated flush toggles never write FPCR (LSWTCS_FPCRFIXED=1; tools/passes/flush_mask.py)
+    lsw_flush_ab_set(has('!'));      // ! (build 229): FZ stays off, the generated flush toggles never write FPCR (default since build 230; LSWTCS_FPCRFIXED=0 = off; tools/passes/flush_mask.py)
     g_rt7e3_r11_ab = has('^');       // ^ (build 229): 7e3 colour targets as R11F_G11F_B10F, 4 bytes a pixel (LSWTCS_RT7E3R11=1; gl_rt.inc)
+    g_cq_glget_ab = has('~');        // ~ (build 230): clear quads read viewport, scissor and depth range back from GL (old; each read made glthread finish its queue)
+#ifdef LSW_GAME_LOTR
+    lsw_lotr_memcpy_ab_set(has('%'));   // % (build 230): LOTR's memcpy (sub_82C858A0) runs the guest code instead of a native copy (old)
+#endif
 #endif
     g_epi_ext = has('g');   // g: with e, also depth-writing shaders and an exponent bias of 1 (g_epi_ext)
     g_prepass_ab = has('p');   // p: depth pre-pass (prepass_ps); out after run 59 (-5.6 %), kept for the bench

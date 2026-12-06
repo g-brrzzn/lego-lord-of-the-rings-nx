@@ -300,3 +300,49 @@ PPC_FUNC(sub_824F8F48) {   // strcpy returning the length
     if (ctx.r3.u32 != len || lsw_guest::compare(d, want.data(), len + 1) != 0) mismatch("strcpy", dst, src, len, ctx.r3.u32, len);
     check_tick();
 }
+
+#ifdef LSW_GAME_LOTR
+// ---- LOTR's own CRT (build 230) -------------------------------------------------------------------------------------------------
+// The functions above are TCS's addresses; in LOTR none of them is a function (the linker drops them). LOTR's memcpy is sub_82C858A0
+// (1,550 call sites): r3 dst, r4 src, r5 len; it stores r3 at r1-8, copies FORWARD (bytes up to 8-byte alignment, then 8-byte or
+// 128-byte blocks with dcbt/dcbtst, then the tail) and returns r3 = dst (ld r3,-8(r1)). Console gameplay 21: 1.6 % of the main
+// thread's samples, 10 % of sched 9's, 4 % of sched 8's. For dst <= src, or no overlap, a memmove gives the same bytes; an overlap with
+// dst > src runs the guest code (its result depends on its step size). Pages written are marked for the PM4 walk (lsw_guest::move).
+// LSWTCS_NATIVECRT=0, or the A/B letter '%', runs the guest code; LSWTCS_CRTCHECK=1 compares the two.
+extern "C" PPC_FUNC(__imp__sub_82C858A0);
+namespace { std::atomic<int> g_lotr_memcpy_guest_ab{0}; }
+extern "C" void lsw_lotr_memcpy_ab_set(int guest) { g_lotr_memcpy_guest_ab.store(guest != 0, std::memory_order_relaxed); }
+PPC_FUNC(sub_82C858A0) {   // memcpy
+    PPC_FUNC_PROLOGUE();
+    const uint32_t dst = ctx.r3.u32, src = ctx.r4.u32, len = ctx.r5.u32;
+    if ((dst >> 24) == 0x3F || (src >> 24) == 0x3F) {   // run 122 (lotr_game_hooks.inc before build 230): a float read as a pointer
+        static std::atomic<int> n{0}; const int k = n++;
+        if (k < 6) dbg_ram("[LOTRMEMCPY] #%d dest=%08X src=%08X size=%08X lr=%08X r1=%08X\n", k, dst, src, len, uint32_t(ctx.lr), ctx.r1.u32);
+    }
+    const int m = g_lotr_memcpy_guest_ab.load(std::memory_order_relaxed) ? 0 : mode();
+    uint8_t* d = (m && len) ? span(base, dst, len) : nullptr;
+    const uint8_t* s = d ? span(base, src, len) : nullptr;
+    if (m == 0 || !s || (d > s && d < s + len)) {
+        if (m != 0 && len) fallback("memcpy", dst, src, len);
+        __imp__sub_82C858A0(ctx, base);
+        return;
+    }
+    if (m == 1) {
+        PPC_STORE_U64(ctx.r1.u32 - 8, ctx.r3.u64);
+        lsw_guest::move(d, s, len);
+        ctx.r3.u64 = dst;
+        return;
+    }
+    static thread_local std::vector<uint8_t> want;
+    lsw_guest::read(s, len, [&] { want.assign(s, s + len); });
+    __imp__sub_82C858A0(ctx, base);
+    static std::atomic<uint64_t> n_checked{0}, n_bad{0};
+    const bool bad = ctx.r3.u32 != dst || lsw_guest::compare(d, want.data(), len) != 0;
+    if (bad) { mismatch("memcpy", dst, src, len, ctx.r3.u32, dst); ++n_bad; }
+    const uint64_t n = ++n_checked;
+    if ((n & (n - 1)) == 0 && n >= 1024)   // printf: dbg_ram's buffer is off by default
+        { printf("[CRTCHECK] LOTR memcpy: %llu calls compared, %llu differ, %llu ran the guest code (overlap or region)%c", (unsigned long long)n,
+                 (unsigned long long)n_bad.load(), (unsigned long long)g_fallback.load(), 10); fflush(stdout); }
+    check_tick();
+}
+#endif

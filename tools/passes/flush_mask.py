@@ -7,8 +7,9 @@ unconditional one where the recompiler knows the state changed inside a block). 
 the main thread's hwprof samples sit at or just after an `msr fpcr`.
 
 What it changes in nv/ (run after quantum_tramp.py): ppc_context.h only.
-- `extern "C" uint32_t lsw_flush_mask;` (kernel_stubs.cpp): FZ|FZ16 by default (the toggles as generated); 0 leaves FZ off
-  (LSWTCS_FPCRFIXED=1, or the A/B letter '!'). VMX float ops then keep denormals where the 360 flushes them.
+- `extern "C" uint32_t lsw_flush_mask;` (kernel_stubs.cpp): 0 leaves FZ off (the default since build 230, after console
+  gameplay 21: main-thread CPU -4.0 to -4.6 %); FZ|FZ16 = the toggles as generated (LSWTCS_FPCRFIXED=0, except in states with
+  the A/B letter '!'). With 0, VMX float ops keep denormals where the 360 flushes them.
 - enableFlushMode(): `if ((csr & m) != m)` with m = lsw_flush_mask; with m = 0 it never writes FPCR.
 - enableFlushModeUnconditional(): writes only when m != 0.
 - disableFlushModeUnconditional(): the conditional form (writes only when csr has FZ). csr mirrors FPCR in the thread, so with

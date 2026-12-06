@@ -379,6 +379,19 @@ what it showed, and why it works.
   shaders 38AFB130 and 4881FE1E): the fetch was sized at 4 bytes a pixel, so a resolve 5.5 MB further on counted as its row 699.
   The emulator's scene copy then showed the black rock and fallen object textured and lit.
 
+## 36. A host thread's wall above its CPU: name what its waits sit under, and test letters on CPU when frames/s is noisy
+
+- **Waits:** `tools/hwprof_where.py <hwprof.txt> <elf> render svcWaitProcessWideKeyAtomic --chains --depth 7` groups a thread's
+  blocked samples by their callers. `_mesa_glthread_finish` under a `_mesa_marshal_Get*` (or FenceSync, ReadPixels, MapBuffer) is
+  a glthread sync: the thread stops until Mesa's worker drains the queue, so the two threads stop overlapping. The stack holds 8
+  frames, so the GL call's own caller may be cut off: grep the source for that GL call on the frame's path.
+- **What it found (gameplay 21):** 65 % of the render thread's waits were glthread finishes under glGetIntegerv, from
+  `clear_quad_issue` reading viewport, scissor and depth range at every clear quad, while the replay took 38-41 ms of wall at
+  every scale (frames.log `replay_ms`). Build 230 keeps those states in a shadow.
+- **CPU per letter:** with 3-5 windows a state frames/s intervals are wide, but `[THREADCPU]` windows of one thread are tight.
+  `tools/threadcpu_fit.py <stdout.log> --factors '!,6' --from-line <the script's end>` fits a 2x2 with a time trend (and guest calls
+  as covariate): gameplay 21's `!` was -4.0 to -4.6 % of the main thread's CPU (shown) while its frames/s interval crossed 0.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -401,3 +414,4 @@ what it showed, and why it works.
 | `tools/vfbounds_states.py` | `[VFBOUNDS]` over-read frames and `[VSIMEM]` (draws given the IM_LOAD's copy) per A/B state (build 225, letter 0) |
 | `tools/hwprof_under.py` | Inclusive hwprof samples per guest function of one thread, `--under FN`: only the functions below FN, any depth; `--list` for the timer list (recipe 33) |
 | `tools/tick_flat.py` | `[TICKFLAT]` (build 227) folded to a median per state: own ms, inclusive ms and calls a tick per function at any depth; skip candidates for `LSWTCS_TICKPROF_SKIP` |
+| `tools/threadcpu_fit.py` | Per-letter effects on one thread's `[THREADCPU]` CPU ms (and all guest threads' ns per call), a 2x2 or more with a time trend and a 90 % interval (recipe 36) |

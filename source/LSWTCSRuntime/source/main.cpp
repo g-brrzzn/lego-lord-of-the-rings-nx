@@ -1760,7 +1760,7 @@ int main() {
     // don't zero out exception-mask bits (which would unmask all SSE FP exceptions).
     ctx.fpscr.csr = ctx.fpscr.getcsr();
     lsw_sched_ctx_note_main(&ctx);   // per-thread quantum counter (kernel_stubs.cpp)
-    lsw_flush_ab_set(0);   // build 229: applies LSWTCS_FPCRFIXED=1 (the A/B letter ! sets it later per state)
+    lsw_flush_ab_set(0);   // build 229: FZ fixed off unless LSWTCS_FPCRFIXED=0 (default since build 230; the A/B letter ! forces it per state)
     printf("[INIT] Stack: 0x%08X\n", ctx.r1.u32);
 
     // Initialize D3D12 rendering window before entering the game loop.
