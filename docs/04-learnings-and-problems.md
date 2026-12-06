@@ -64,6 +64,8 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 | CPU clock 1224 / 1785 MHz (`<` / `>`, clkrst) | hw_monitor.cpp | built (234), not run: an overclock in handheld, Gabriel's call |
 | Free XAudio thread on core 3 (`@`) and the glthread pipeline per state (`$`) | kernel_stubs.cpp, gl_backend.cpp | built (234), gameplay 25 |
 | G-buffer tile copies handed over as one per target (`*`, region_finish) | gl_rt.inc, gl_backend.cpp | GPU -1.39 ms (shown, gameplay 25); default since 236 |
+| CPU 1224 MHz in the default (`<`) | hw_monitor.cpp, gl_backend.cpp | default since 237 (Gabriel's choice; gameplay 25 +6.1 %) |
+| Crowd LOD, farclip, special draw distance x0.5 (`-` `/` `:`) | lotr_detail.inc | built (237), gameplay 26 |
 | Free XAudio thread on core 3 (`@`) | kernel_stubs.cpp | render replay 40.5 -> 33.0 ms (shown, gameplay 25); default since 236 |
 | CPU at 1785 / 1224 MHz (`>` / `<`) | hw_monitor.cpp | +11.3 % / +6.1 % frames/s at full scale (shown, gameplay 25); GPU-bound after; not default (overclock) |
 

@@ -1,13 +1,20 @@
-# Handoff: where the work stands and where it goes next (6 December 2026, build 236p, gameplay 26 staged)
+# Handoff: where the work stands and where it goes next (6 December 2026, build 237p, gameplay 26 staged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
-- **Gameplay 26 staged (236p, handheld, 4-core forwarder):** the new default `1i375@*6` (3/4 by Gabriel's choice, `@`, `*`), `@*6>`,
-  `@*6<`, `@*` (full scale), `@*>`, `@*6>$`; captures of `@*6` and `@*`. Read frames/s per state (`tools/ab_windows.py`), `[CHAIN]`
-  (`tools/chain_states.py`: who holds the frame at each clock and scale), `tools/glgpu_parts.py`, `[GLPROF]`.
+- **Gameplay 26 staged (237p, handheld, 4-core forwarder; Gabriel runs it next):** the new default `1i375@*6<` (CPU 1224 MHz,
+  Gabriel's choice), `@*6` (1020 MHz), and the draw-distance letters of build 237 on the default: `@*6<-` (crowd LOD x0.5),
+  `@*6</` (farclip x0.5), `@*6<:` (special_draw_distance x0.5), `@*6<-/:`; captures of `@*6<` and `@*6<-/:`. To read: frames/s per
+  state (`tools/ab_windows.py`), `[CHAIN]` (`tools/chain_states.py`), main CPU (`tools/state_metrics.py`), `tools/glgpu_parts.py`
+  (GPU), the `[DETAIL]` lines (did the values change, did the game rewrite them), `[CLOCK]`/`[CPUCLK]` (1224 held? temperature),
+  and the two captures (what x0.5 removes from the picture; Gabriel judges). Anything that measures better goes in the default.
+- **Next after gameplay 26 (docs/08 section D):** if a letter helps, try other scales (x0.7, x0.3) and follow the unexplored keys
+  (`global_farclip` handler 0x8293B410, `Resolution LOD` sub_827EF6F8, `LOD Cross Fade Distance Factor` sub_82721030,
+  `GadgetClipDistance` sub_82753718, `Use Override LOD Distances` sub_825BA468); D4: a session in the open world (the hub after the
+  Prologue), where distances should matter more. Gabriel asked (6 December) that the progress be documented for a new session.
 - **Gameplay 25 analysed:** `>@` +11.3 %, `<@` +6.1 % (shown): at 1785 the main thread fell to 27.4 ms of CPU and the GPU (42 ms)
   held the frame. `*` GPU -1.39 ms (shown), `@` render replay -7 ms (shown): both default in 236. Open: `*` moved a worker wait into
   the resolves (progress log). **Detail/draw distance:** the crowd LOD distances and draw distances are plain text in GAME*.DAT;

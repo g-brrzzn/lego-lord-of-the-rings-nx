@@ -230,5 +230,10 @@ The one picture cut that can also shorten the main thread: fewer detailed charac
    CPU, the GPU and frames/s; Gabriel judges captures. Then the farclip and the debug-menu scalars if D2 finds them.
 4. **D4. The open world:** a session in the hub (free play) to price what the open world adds over the Prologue (unmeasured).
 
+**Status (build 237):** D2 done for three values: crowd LOD distances (sub_827EBD68 stores 5 floats at component + 184), farclip
+(u16 at `[0x83123774] + 8`) and special_draw_distance (u8 at `+ 92`), letters `-`, `/`, `:` (x0.5 each; `lotr_detail.inc`),
+in gameplay 26. Unexplored handlers listed in the progress log ("Build 237"). The CPU at 1224 MHz (`<`) is in the default by
+Gabriel's choice (handheld up to 1224; never 1785 behind the player's back).
+
 **Other ideas from the research (unpriced):** shadow maps at lower resolution or fewer cascades (the passes ~3.7 ms, partly vertex
 work); the additive effect PS 4AC0A42C (2.6-3.9 ms, fill) at lower resolution or off; post chain (bloom/blur) at lower resolution.

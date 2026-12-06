@@ -463,6 +463,18 @@ what it showed, and why it works.
 - **Also seen:** a stage of `[GLPROF]` can grow while another shrinks by the same amount (`*`: resolve 0.5 -> 9.1 ms, fence 9.0 ->
   2.1): a wait for the worker moved, nothing was added. Compare the replay total before blaming a stage.
 
+## 44. Find where a game setting from the data files lands in memory (build 237)
+
+- **Find the key's string** in the decompressed image (`private/image.bin`, file offset = guest address - 0x82000000; whole
+  strings only: the byte before is 0).
+- **Two ways the code reaches it:** (1) `lis rX,hi` + `addi rY,rX,lo` in the generated code's comments (hi = (addr + 0x8000) >> 16
+  as a signed 16-bit value, lo = addr - (hi << 16)); a scan over `private/gen/output_nv/ppc_recomp.*.cpp` that pairs an `addi` with
+  a `lis` of the same register in the 60 lines before finds the comparing function; (2) a big-endian pointer to the string in the
+  image: TT's text keys sit in tables of (string, handler) pairs, so the next word is the function that parses the value.
+- **Then `tools/ppcdis.py <handler>`:** the store after the parse call gives the field (e.g. `sth r3,8([0x83123774])` for farclip).
+  A value read only at load (the crowd LOD floats) needs the parse hooked to remember where it went; a live struct can be rewritten
+  each frame, after checking that the value is still the one last written.
+
 ## Tools added for these
 
 | Tool | What it does |

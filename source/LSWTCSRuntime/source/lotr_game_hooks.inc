@@ -161,6 +161,7 @@ PPC_FUNC(sub_8277D1D8) {
                  (unsigned long long)lotr_xma_creates(), (unsigned long long)lotr_xma_releases(), 10); }
         fflush(stdout);
     }
+    lotr_detail_tick(base);   // build 237: crowd LOD and draw distances per A/B state (lotr_detail.inc)
     LOTR_TIMED(0, __imp__sub_8277D1D8(ctx, base))   // build 223: the root of LSWTCS_TICKPROF (id 0 in tools/tick_prof_fns.txt)
 }
 

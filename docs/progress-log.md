@@ -3155,3 +3155,49 @@ Gabriel: "pode testar com outros clocks, mas não deixe de atacar os problemas a
   read-me `keep/LEIA-ME-gameplay26-236p.md`. Questions: which chain holds the frame at 3/4; the clock's gain once the GPU has room;
   `$` with all three chains near 30 ms; the sharpness cost of 3/4 (two captures).
 - `private/runs/console-gameplay25-build235p` LZX-compressed (344 MB stored in 146 MB).
+
+## Build 237: the CPU at 1224 MHz in the default; crowd LOD and draw distances as A/B letters (D2); gameplay 26 restaged (6 December 2026, run 414)
+
+Gabriel: "de padrão pro portátil nós poderíamos fazer até 1224, não seria legal usar sem o player saber clocks de docked em
+portátil" and "pra essa próxima build ... já vale começar a testar essas distâncias de desenho". Gameplay 26 as staged with 236p was
+not run; it is restaged with 237p.
+- **Default `MPSHBIkwregdqnbmyz1i375@*6<`:** `<` (CPU 1224 MHz through clkrst, re-applied if the system changes it, 1020 back above
+  70 C; gameplay 25: +6.1 % frames/s at full scale, shown) by Gabriel's choice. 1785 (`>`) stays a measurement letter only. It applies
+  docked too (docked's CPU is also 1020 by default; docked is CPU-bound, so it should help more there; unmeasured).
+  `LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6` turns it off.
+- **Where the detail settings live (generated code, `tools/ppcdis.py`; string addresses from `private/image.bin`):**
+  - Crowd LOD distances: the GAME*.DAT keys `KrawlieLODDistHigh/Med/Low/VLow/ExLow` (strings 0x8216141C..0x821613CC) are compared
+    in sub_827EBD68 (a text-key handler, r4 the parser, `[r4+2320]` the key read); the float goes to `obj + 184 + 4*level` (`stfsx
+    f31` at index 46+level), obj = sub_822FB250(`[r4+2564]`) (a component lookup through a virtual call). Read at level load only.
+  - The level's draw distances: a key table (pairs of string pointer and handler; `farclip` / `farclip_360` at 0x82F02E70 /
+    0x82F02E80 -> sub_82912AA0, `special_draw_distance` at 0x82F03048 -> sub_829847C0, `global_farclip` at 0x82EFE4C0 ->
+    0x8293B410, not followed yet). sub_82912AA0 stores the parsed int clamped to 10..40000 as a u16 at `[0x83123774] + 8`;
+    sub_829847C0 stores 0..255 as a u8 at `[0x83123774] + 92`. Neighbours in the same table (unexplored): `nearclip`,
+    `use_reflection_casts`, `cam_angle`, `blowup_los_*`, `backr/g/b_bottom`.
+  - Also found but not followed: `Resolution LOD` (sub_827EF6F8), `Use Override LOD Distances` (sub_825BA468, a debug-menu entry
+    by its neighbours), `LOD Cross Fade Distance Factor` (sub_82721030), `GadgetClipDistance` (sub_82753718),
+    `default_special_draw_distance` (sub_82A579D0).
+- **Build 237, letters (new `lotr_detail.inc`, included in kernel_stubs.cpp; all letters and digits were taken):** `-` the crowd LOD
+  distances x0.5, `/` farclip x0.5, `:` special_draw_distance x0.5. Overrides of sub_827EBD68 and sub_822FB250 (a thread-local
+  flag records the component the handler looks up) list every stored crowd LOD float with its original; once a frame, from the hook
+  of sub_8277D1D8 on the game thread, `lotr_detail_tick` rescales the listed floats and the level struct's two fields when the
+  state changes. Every write first checks that the value is still the one last written (else the entry is dropped, or for the
+  level struct re-read as the new original), so freed memory is never written. `[DETAIL]` lines report the parsed values and every
+  change. `LSWTCS_DETAIL=crowd%,far%,special%` forces scales for every state.
+- **What they should do (unverified):** crowd LOD x0.5 moves each crowd orc's switch to a lighter model to half the distance (fewer
+  vertices; if the lighter LODs skip CPU skinning, `NuCpuSkinLod`, less main-thread CPU too); farclip x0.5 culls geometry beyond
+  half the far distance (GPU, and CPU if culling is done on the CPU against it; the picture may lose distant scenery); the special
+  draw distance's meaning is unknown (15-18 per level). Whether the game reads them live after load is unknown: the console's
+  `[DETAIL]` lines and the per-state metrics will show.
+- **Emulator run 414 (build 237, perf, `1i375@*6<` against `1i375@*6<-/:`, 60 s a state; the clock does nothing there):** 0 crash
+  lines. `[DETAIL]`: the pointer at 0x83123774 changes with what is loaded (seen 9656D5E0 in the menus with farclip 218, then
+  96509980 / 96703B40 / 9616C2C0 with farclip 1000 or 40000, special_draw_distance 0 in most, 171 once); each state change wrote the
+  halved value and the next restored it (`farclip 40000 -> 20000`, `1000 -> 500`, `218 -> 109`). Crowd LOD: one set (9673DB60)
+  parsed High 3.5 and Med 9 only (the other levels keep values set elsewhere); 2 floats rescaled at each change, 0 dropped. Swap
+  p50 26.9 / 27.9 ms (emulator: not a measurement). Whether the game reads these live, and what a farclip of 40000 (the clamp's
+  top) means for the Prologue, only the console's metrics and captures will show; 40000 -> 20000 may change nothing.
+  ELF `keep/lotr-build237-emu.elf`; archived `private/runs/run414-build237`.
+- **Gameplay 26 restaged (237p, PGO profile of 233p, handheld, 4-core forwarder):** six states `1i375@*6<` (default), `1i375@*6`
+  (1020 MHz), `1i375@*6<-`, `1i375@*6</`, `1i375@*6<:`, `1i375@*6<-/:`; captures of `1i375@*6<` and `1i375@*6<-/:`. NRO 405a6d85...
+  (58,464,453 B), env.txt 7a36be32... (21,775 B); ELF `keep/lotr-build237p-r237p.elf`; `private/console/stage-pgo237.json`;
+  read-me `keep/LEIA-ME-gameplay26-237p.md`. The 236p staging (keep/LEIA-ME-gameplay26-236p.md) was replaced before it ran.

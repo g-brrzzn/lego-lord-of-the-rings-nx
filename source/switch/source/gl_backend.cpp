@@ -4213,6 +4213,7 @@ uint32_t g_ab_changes = 0;
 // above. A toggled state holds until the next press ([ABTOGGLE]; frames.log writes it as "# ab STATE" like any state). For a
 // fault that shows in one place: the tester stands there and steps through the suspects.
 extern "C" void lsw_cpu_clock_set(unsigned mhz);
+extern "C" void lsw_detail_ab_set(int crowd_pct, int far_pct, int special_pct);   // lotr_detail.inc (build 237, LOTR)
 extern "C" void lsw_gpu_boost_set(bool on);   // hw_monitor.cpp (log92, state v)
 extern "C" void lsw_gpu_mem_set(bool m1600);  // hw_monitor.cpp (build 217, state 7)
 uint64_t g_ab_since_ns = 0;   // gp_now() when the current A/B state began (build 217, LSWTCS_SHOTSTATES)
@@ -4270,7 +4271,10 @@ void ab_cycle_tick() {
     // GPU and the main thread hold the frame). 6 (the 3D scene at 12/16 of each side; gameplay 18: GPU ~42 -> 30.6 ms) by Gabriel's
     // choice (6 December 2026: "aprovo a resolução 3/4"). All three in the default since build 236;
     // LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375 turns them off.
-    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1i375@*6");
+    // < (the CPU at 1224 MHz through clkrst; gameplay 25: +6.1 % frames/s at full scale, shown) in the default since build 237 by
+    // Gabriel's choice (6 December 2026: up to 1224 in handheld, never the docked/boost 1785 behind the player's back; 1020 comes back
+    // above 70 C). LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6 turns it off.
+    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1i375@*6<");
 #else
     static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MA,M,A");
 #endif
@@ -4481,6 +4485,9 @@ void ab_cycle_tick() {
     g_quad_tris = has('q');   // q (log63): quad lists as indexed triangles, without the quad geometry shader (quad_expand_frame)
     lsw_gpu_mem_set(has('7'));     // 7 (build 217): with the default v, the handheld configuration 0x92220007 (memory 1600 MHz; hw_monitor.cpp)
     lsw_cpu_clock_set(has('>') ? 1785u : has('<') ? 1224u : 0u);   // < > (build 234): CPU 1224 / 1785 MHz (hw_monitor.cpp), off by default
+#ifdef LSW_GAME_LOTR
+    lsw_detail_ab_set(has('-') ? 50 : 100, has('/') ? 50 : 100, has(':') ? 50 : 100);   // - / : (build 237): crowd LOD distances, farclip, special_draw_distance x0.5 (lotr_detail.inc)
+#endif
     lsw_gpu_boost_set(has('v'));   // v (log92): handheld GPU at 460.8 MHz, the official configuration 0x92220008 (hw_monitor.cpp)
     lsw_shm_age_set(has('E'));
     lsw_quantum_div_set(has('Q') ? 4 : 0);

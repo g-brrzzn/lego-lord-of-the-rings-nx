@@ -12401,5 +12401,6 @@ extern "C" void lotr_imp_count(const char* name, PPCContext& ctx) {
 // LOTR: kernel/XAM imports TCS did not need
 #include "lotr_kernel_imports.inc"
 #ifdef LSW_GAME_LOTR
+#include "lotr_detail.inc"      // LOTR build 237: crowd LOD and draw distances per A/B state (letters - / :)
 #include "lotr_game_hooks.inc"   // LOTR diagnostic hooks on guest functions (print only)
 #endif
