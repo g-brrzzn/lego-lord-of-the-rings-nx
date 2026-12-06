@@ -3106,3 +3106,52 @@ Gabriel: "pode testar com outros clocks, mas não deixe de atacar os problemas a
   `1i375*`; captures of `1i375@$`, `1i375` and `1i375*`. NRO 5d5dc906... (58,460,357 B), env.txt fb577eba... (21,001 B); ELF
   `keep/lotr-build235p-r235p.elf`; `private/console/stage-pgo235.json`; read-me `keep/LEIA-ME-gameplay25-235p.md`.
 - Runs archived under `private/runs/run408-build235` ... `run412-build235`.
+
+## Console gameplay 25 analysed (235p, handheld, 4-core forwarder); build 236: 3/4, @ and * in the default; detail keys found (6 December 2026)
+
+- One session, 581 s (not the full 15 min), no crash (`private/runs/console-gameplay25-build235p`, ELF hardlink). Script done at
+  241.7 s; 3-4 windows a state after it (`tools/ab_windows.py --from 245 --skip-gaps 1.0`, base `1i375`). Charger connected
+  (battery 100 %), SoC at most 41.1 C (also at 1785 MHz); memory 1600 MHz.
+- **Frames/s:** `>@` 22.74 (+11.3 %, 90 %: +6.6 to +16.1, shown), `<@` 21.67 (+6.1 %, +0.4 to +11.8, shown), `$` +3.8 %, `@` +2.8 %,
+  `*` +1.2 % (none shown); default 20.43.
+- **Why the clock gave only +11 % (Gabriel asked):** at 1785 MHz the main thread's CPU fell 39.6 -> 27.4 ms a replay (-31 % for
+  +75 % clock: memory latency does not scale; its guest code is 61 % loads) and the game's span to 30.5 ms (`tools/chain_states.py`:
+  the wait for the previous frame 13.2 ms, present 21.6 ms), so the GPU (42 ms, `gpu_load` 96.5 %) held the frame. The clock did
+  its part; the GPU was the next wall. At 1224 MHz: game span 40.0, present 15.6.
+- **`*` (new `tools/glgpu_parts.py`, window medians):** GPU -1.39 ms (90 %: +-0.54), resolves 9.15 -> 7.92 (-1.22 +-0.23), plain
+  draws -0.30 (+-0.54): shown. Captures 6163 (`*`) and 6300 (default): same lighting and colours, nothing wrong seen (the armies
+  moved between them). `[REGIONHAND]` 3000+ hand-overs, 0 copies the old way, 0 refused. Open: in `*` the render thread's
+  `[GLPROF]` resolve stage 0.5 -> 9.1 ms while its fence wait fell 9.0 -> 2.1 (replay 41.1 against 40.5): a wait for Mesa's worker
+  moved from the frame's end into the resolves; hwprof does not place it (region_finish in 2.9 % of the render thread's samples).
+  Suspect (unverified): the worker waits for the GPU to finish reading the storage the target gets back (last frame's composite)
+  before the clear; a third storage per target would test it.
+- **`@`:** the render thread's replay 40.5 -> 33.0 ms (medians; interval means 43.6 against 33.5, -10.1 +-5.3: shown), its fence
+  wait 9.0 -> 4.3, mesa_worker 16.9 -> 15.7 ms of CPU; main thread unchanged (39.9 against 39.6). **`$`:** replay 36.4, fence 3.0.
+- **Audio:** 527 buffer empties, 7.55 s of silence, 7.3 s of it in the first 24 windows (menus, loads, the script skipping
+  cutscenes); ~0.2 s after the script. XAudio's callback waited past 16 ms 16 times (longest 42 ms; gameplay 24: 106 ms).
+- **Build 236 (default `MPSHBIkwregdqnbmyz1i375@*6`):** `*` (shown GPU gain, captures normal) and `@` (shown render-thread gain; acts
+  only in a 4-core forwarder launch) by the measured-default rule; `6` (the scene at 12/16 of each side; gameplay 18: GPU ~42 -> 30.6
+  ms; gameplay 22: +3.8 to +4.0 % frames/s alone, as the main thread held the frame) by Gabriel's choice ("aprovo a resolução 3/4").
+  `LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375` = the old default. Expected: with the GPU at ~31 ms, the clock's gain shows: `>` at 3/4
+  might reach ~30 frames/s (estimate; gameplay 26 measures it).
+- **Detail and draw distance (research; Gabriel: the game becomes open world after the Prologue):**
+  - Web: no documentation of TT's engine settings; TT's own Switch LEGO ports cut resolution (~576p handheld for Skywalker Saga,
+    a site's estimate), draw distance and shadows; UnleashedRecomp optimised shadow maps and skips unneeded texture copies.
+  - The XEX holds the engine's keys: `farclip_360`, `farclip_hack`, `global_farclip`, `special_draw_distance`,
+    `default_special_draw_distance`, `KrawlieLODDist{High,Med,Low,VLow,ExLow}`, `LOD Cross Fade Distance Factor`, `Use Override LOD
+    Distances`, `%s LOD Distance %d`, `Resolution LOD`, `Quality Scalar (PS3)`, `Quality Scalar (Wii)`, `God Rays High Quality`,
+    `Grass Cull Texture`, `ForceMaxDetail`, `GadgetClipDistance`, `NuCpuSkinLod` (a class: characters skinned on the CPU, by LOD).
+  - The game data (GAME*.DAT) holds them as plain text: the crowd orcs ("Krawlies", hundreds in the Prologue battle) `AnimSet
+    "Krawly_MoriaOrc_Run" ... KrawlieLODDistHigh 4 / Med 16 / Low 32 / VLow 64 / ExLow 250`; `default_special_draw_distance 18` and
+    `special_draw_distance 15` (per level); `global_nearclip 0.1 / global_farclip 1000` (cutscene list). Next: docs/08 section D.
+- Analysis files: `private/_hw25star.txt` (render thread in `*`).
+- **Emulator run 413 (build 236, perf, `1i375@*6` against `1i375@*`, 60 s a state):** 0 crash lines, in the level at 197 s;
+  `[RESSCALE]` switches 12/16 <-> 16/16 cleanly (each switch 150-170 ms of CPU copying 18 targets, 23 resolve targets, 4
+  composites); `[REGIONHAND]` hands over at 3/4 too (`a composite (1280x720 fmt 28) takes storage 13 from 2 held copies`). Swap p50
+  28.0 / 26.8 ms (emulator: not a measurement). ELF `keep/lotr-build236-emu.elf`; archived `private/runs/run413-build236`.
+- **Gameplay 26 staged (236p, PGO profile of 233p, handheld, 4-core forwarder):** six states: `1i375@*6` (default), `1i375@*6>` /
+  `1i375@*6<` (CPU 1785 / 1224 MHz on it), `1i375@*` (full scale), `1i375@*>`, `1i375@*6>$`; captures of `1i375@*6` and `1i375@*`.
+  NRO 8b0c771f... (58,460,357 B), env.txt 00c150ec... (21,753 B); ELF `keep/lotr-build236p-r236p.elf`; `private/console/stage-pgo236.json`;
+  read-me `keep/LEIA-ME-gameplay26-236p.md`. Questions: which chain holds the frame at 3/4; the clock's gain once the GPU has room;
+  `$` with all three chains near 30 ms; the sharpness cost of 3/4 (two captures).
+- `private/runs/console-gameplay25-build235p` LZX-compressed (344 MB stored in 146 MB).

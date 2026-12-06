@@ -4264,7 +4264,13 @@ void ab_cycle_tick() {
     // frames/s against 1i37 from 300 s (90 %: +1.1 to +4.3; +0.9 %, -2.9 to +4.6, from the script's end, where the first windows
     // were not load-matched); the GPU's idle gap between frames 3.2 -> 0.5 ms (p50), the render thread's upload 3.85 -> 0.19 ms;
     // 1i375's capture right. In the default since build 222; LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i37 turns it off.
-    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1i375");
+    // Console gameplay 25 (235p, handheld, still view, 3-4 windows a state): * (the G-buffer's tile copies handed over) GPU -1.39 ms
+    // (90 %: +-0.54), its resolves -1.22 (+-0.23), frames/s +1.2 % (not shown), captures normal; @ (the free XAudio thread on core 3,
+    // 4-core forwarder only) the render thread's replay 40.5 -> 33.0 ms (median; -10.1 +-5.3 mean), frames/s +2.8 % (not shown: the
+    // GPU and the main thread hold the frame). 6 (the 3D scene at 12/16 of each side; gameplay 18: GPU ~42 -> 30.6 ms) by Gabriel's
+    // choice (6 December 2026: "aprovo a resolução 3/4"). All three in the default since build 236;
+    // LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375 turns them off.
+    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1i375@*6");
 #else
     static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MA,M,A");
 #endif

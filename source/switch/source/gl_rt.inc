@@ -664,7 +664,8 @@ void stitch_set(bool on) {
     g_stitch_on = on;
 }
 
-// ---- region hand-over (build 235, A/B letter *; LSWTCS_GLREGIONHAND=1 on for every state) ----------------------------------
+// ---- region hand-over (build 235, A/B letter *, in the default since build 236; LSWTCS_GLREGIONHAND=1 on for every state) -------
+// Console gameplay 25: GPU -1.39 ms a frame (90 %: +-0.54), the copies' part -1.22 (+-0.23); captures normal.
 // The level's G-buffer (3 RGBA8 targets, 1280x720) is drawn once (untiled) and then copied out per EDRAM tile: rows 0-512 into
 // one guest address and rows 512-720 into the address 512 rows further on (gameplay 24: [HANDOVER] no: ... rect 0,0..1280,512 and
 // 0,512..1280,720, two parts of one stitch region). With stitching both copies go straight into the region's composite, at the

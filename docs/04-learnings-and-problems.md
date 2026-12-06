@@ -63,7 +63,9 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 | PGO trained in the emulator | build/switch-pgo3 | not separable on the console (TCS: main ~11 %); the retrain on current code (233p) left the main thread's CPU a replay unchanged across sessions (gameplay 24) |
 | CPU clock 1224 / 1785 MHz (`<` / `>`, clkrst) | hw_monitor.cpp | built (234), not run: an overclock in handheld, Gabriel's call |
 | Free XAudio thread on core 3 (`@`) and the glthread pipeline per state (`$`) | kernel_stubs.cpp, gl_backend.cpp | built (234), gameplay 25 |
-| G-buffer tile copies handed over as one per target (`*`, region_finish) | gl_rt.inc, gl_backend.cpp | built (235), emulator: fires every frame; gameplay 25 |
+| G-buffer tile copies handed over as one per target (`*`, region_finish) | gl_rt.inc, gl_backend.cpp | GPU -1.39 ms (shown, gameplay 25); default since 236 |
+| Free XAudio thread on core 3 (`@`) | kernel_stubs.cpp | render replay 40.5 -> 33.0 ms (shown, gameplay 25); default since 236 |
+| CPU at 1785 / 1224 MHz (`>` / `<`) | hw_monitor.cpp | +11.3 % / +6.1 % frames/s at full scale (shown, gameplay 25); GPU-bound after; not default (overclock) |
 
 ## Techniques that worked
 - Diff the console log against the emulator log at the same point (job pushes, draw counts) before reading code: it points at the divergence.

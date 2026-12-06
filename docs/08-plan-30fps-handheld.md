@@ -88,6 +88,9 @@ gets priced again with the GPU bench at the chosen scale.
   composites) handed over as one per target; expected -1 to -1.5 ms of GPU, not measured. PS 4AC0A42C (program 1127) is cheap a
   pixel (one sample, ~40 ALU) over 384 vertices of overlapping blended triangles: fill, so only resolution cuts it.
 
+**A6. Status after gameplay 25 (build 236):** 3/4 (`6`) is the default by Gabriel's choice, `*` too (GPU -1.39 ms, shown). Gameplay 26
+measures the GPU and frames/s at 3/4 with the CPU at 1020 / 1224 / 1785 MHz.
+
 ## B. The turn: -12 ms (sched 7 + sched 1, one at a time)
 
 **B1. The PM4 walk and draw record (~19.5 ms of the ~40: sched 1 ~85 % of its 13.1, sched 7 ~1/3 of its 25.6).** Each cut is an
@@ -201,3 +204,31 @@ Expected path (estimates): A1 at 75-80 % gives GPU ~31-33 ms, and the CPU then l
 
 Feasibility: GPU side high (resolution is a sure lever, adaptive is standard). CPU side medium: the turn has named targets, but
 the main thread's flat profile is the main risk to "stable 30". Docked (better GPU) will reach 30 first if the CPU part works.
+
+## D. Detail and draw distance (6 December 2026; Gabriel: "a parte do nível de detalhe à distância pode ser interessante, pois depois
+dessa fase pequena do início ... o jogo fica mundo aberto")
+
+The one picture cut that can also shorten the main thread: fewer detailed characters and objects mean less animation, CPU skinning
+(`NuCpuSkinLod`) and draw records, as well as fewer vertices for the GPU.
+
+**What the game has (found 6 December, progress log "Console gameplay 25 analysed"):**
+- Plain-text settings inside GAME*.DAT, read at level load: the crowd characters' LOD distances (`KrawlieLODDistHigh 4`, `Med 16`,
+  `Low 32`, `VLow 64`, `ExLow 250` beside the crowd's `AnimSet "Krawly_..."` lines; 5+ files), `special_draw_distance` per level
+  (15) and `default_special_draw_distance 18`, `global_farclip 1000` (cutscenes).
+- Engine keys in the XEX with no data hit yet: `farclip_360`, `farclip_hack`, `LOD Cross Fade Distance Factor`, `Use Override LOD
+  Distances`, `%s LOD Distance %d`, `Resolution LOD`, `Quality Scalar (PS3)`, `Quality Scalar (Wii)`, `God Rays High Quality`,
+  `Grass Cull Texture`, `ForceMaxDetail`, `GadgetClipDistance` (several read like a debug menu's tunables). The game also shipped on
+  Wii, so lower-detail paths exist in the engine; whether the 360 code honours the PS3/Wii scalars is unknown.
+
+**Steps:**
+1. **D1. Read the files:** list every DAT entry with these keys (`tools/xdvdfs.py` + the DAT reader) and their values per level and
+   area, the open world's hub included.
+2. **D2. Find the variables:** the code that parses `KrawlieLODDist*` and `special_draw_distance` (the strings' guest addresses in
+   the generated code, or a watch on the parsed values), so a runtime switch can scale them in guest memory per A/B state (an in-
+   session A/B; a file patch would apply only at the next level load).
+3. **D3. A/B on the console:** e.g. crowd LOD distances x0.5 and special draw distance x0.7 as letters; measure the main thread's
+   CPU, the GPU and frames/s; Gabriel judges captures. Then the farclip and the debug-menu scalars if D2 finds them.
+4. **D4. The open world:** a session in the hub (free play) to price what the open world adds over the Prologue (unmeasured).
+
+**Other ideas from the research (unpriced):** shadow maps at lower resolution or fewer cascades (the passes ~3.7 ms, partly vertex
+work); the additive effect PS 4AC0A42C (2.6-3.9 ms, fill) at lower resolution or off; post chain (bloom/blur) at lower resolution.

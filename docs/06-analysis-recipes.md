@@ -454,6 +454,15 @@ what it showed, and why it works.
   depth resolve, between the colour copies, flushed them in every frame (emulator run 410). Flush only on a real conflict (same
   target or destination), and print who flushed (`[REGIONHAND] held copies made early: <why>`) from the first build.
 
+## 43. A clock or a cut that "gives little": find the next wall before judging it
+
+- **What happened (gameplay 25):** the CPU at 1785 MHz gave +11 % frames/s, which looked small. `tools/chain_states.py` showed the
+  game's span 46.6 -> 30.5 ms and present 0.9 -> 21.6 ms: the main thread got faster, and the GPU (42 ms) held the frame instead.
+- **Rule:** read the chain spans per state (game span, wait for the previous frame, present, replay) next to frames/s; a cut that
+  moves the wall shows its value only once the next chain is cut too.
+- **Also seen:** a stage of `[GLPROF]` can grow while another shrinks by the same amount (`*`: resolve 0.5 -> 9.1 ms, fence 9.0 ->
+  2.1): a wait for the worker moved, nothing was added. Compare the replay total before blaming a stage.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -481,3 +490,4 @@ what it showed, and why it works.
 | `tools/cswait_states.py` | `[CSWAIT]` per A/B state: one waiter's contended critical-section ms a replay, per window and median; `--build231` rescales that build's lines (recipe 39) |
 | `tools/hwprof_classes.py` | One thread's hwprof samples by class (blocked, runtime, guest code), guest code by place and leaf-instruction kind, and loads/stores by base register (recipe 41) |
 | `tools/glpass_sum.py` | GPU ms per pass (draws and resolves) averaged over a run's logged replays, by pass index or target signature (recipe 42) |
+| `tools/glgpu_parts.py` | `[GLGPU]` frame parts (GPU total, plain draws, clear rectangles, resolves) per A/B state from window medians, with a rough 90 % interval against `--base` |
