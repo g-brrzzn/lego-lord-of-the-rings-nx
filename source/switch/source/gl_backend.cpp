@@ -77,6 +77,8 @@ extern "C" void lsw_tickprof_ab_set(int on);                    // lotr_tick_pro
 extern "C" void lsw_vsimem_ab_set(int on);                      // kernel_stubs.cpp (build 225): 0
 extern "C" void lsw_finesleep_ab_set(int on);                   // kernel_stubs.cpp (build 227): +
 extern "C" void lsw_flush_ab_set(int on);                       // kernel_stubs.cpp (build 229): !
+extern "C" void lsw_reczero_ab_set(int on);                     // kernel_stubs.cpp (build 231): &
+extern "C" void lsw_packruns_ab_set(int old);                   // gl_bridge.cc (build 231): =
 extern "C" void lsw_lotr_memcpy_ab_set(int guest);              // native_crt.cpp (build 230): %
 #endif
 extern "C" void lsw_lz2k_off_turn_set(int on);                  // native_lz2k.cpp: X
@@ -88,6 +90,7 @@ extern "C" void lsw_reads_off_set(int on);                     // kernel_stubs.c
 extern "C" void lsw_spin_real_set(int on);                     // kernel_stubs.cpp: L (guest spinlocks really taken)
 extern "C" void lsw_walk_sites_report(const char* state);   // kernel_stubs.cpp
 extern "C" void lsw_thread_cpu_report(const char* state, unsigned long long replays);   // hw_profiler.cpp: [THREADCPU]
+extern "C" void lsw_cswait_report(const char* state, unsigned long long replays);     // kernel_stubs.cpp (build 231): [CSWAIT]
 extern "C" int lsw_thread_cpu_interval(char* out, int cap, int print);   // hw_profiler.cpp: per-thread CPU since the last call ([HITCH])
 extern std::atomic<uint64_t> g_file_bytes_read;   // kernel_stubs.cpp: bytes the game has read from its files ([HITCH])
 extern "C" void lsw_async_walk_set(int on);   // kernel_stubs.cpp
@@ -4294,6 +4297,7 @@ void ab_cycle_tick() {
         lsw_ab_stat_report(g_ab_state.c_str(), (unsigned long long)g_replays);
         lsw_walk_sites_report(g_ab_state.c_str());
         lsw_thread_cpu_report(g_ab_state.c_str(), (unsigned long long)g_replays);
+        lsw_cswait_report(g_ab_state.c_str(), (unsigned long long)g_replays);
         static unsigned long long l_sets = 0, l_same = 0, l_bar = 0, l_ser = 0, l_rep = 0;
         static uint64_t l_ee = 0, l_eu = 0;
         printf("[EARLYZ] state %s: draws eligible %llu, drawn with the early-test variant %llu\n", g_ab_state.c_str(), (unsigned long long)(g_early_eligible - l_ee), (unsigned long long)(g_early_used - l_eu));
@@ -4434,6 +4438,8 @@ void ab_cycle_tick() {
     lsw_tickprof_ab_set(has('V'));   // V (build 224): the main thread's frame timers on ([TICKPROF]; as LSWTCS_TICKPROF=1, for some states only)
     lsw_vsimem_ab_set(has('0'));     // 0 (build 225): draws run the VS microcode copied at its IM_LOAD, as the GPU does (the stretched triangles; LSWTCS_VSIMEM=1)
     lsw_finesleep_ab_set(has('+'));  // + (build 227): the free main thread's 1 ms guest sleeps last 100 us (LSWTCS_FINESLEEP=1; all letters and digits are taken)
+    lsw_packruns_ab_set(has('='));   // = (build 231): shader float constants packed one register at a time (old; default copies runs; LSWTCS_PACKRUNS=0)
+    lsw_reczero_ab_set(has('&'));    // & (build 231): the draw record zeroed whole (old; default zeroes all but the texture and sampler tables; LSWTCS_RECZERO=1)
     lsw_flush_ab_set(has('!'));      // ! (build 229): FZ stays off, the generated flush toggles never write FPCR (default since build 230; LSWTCS_FPCRFIXED=0 = off; tools/passes/flush_mask.py)
     g_rt7e3_r11_ab = has('^');       // ^ (build 229): 7e3 colour targets as R11F_G11F_B10F, 4 bytes a pixel (LSWTCS_RT7E3R11=1; gl_rt.inc)
     g_cq_glget_ab = has('~');        // ~ (build 230): clear quads read viewport, scissor and depth range back from GL (old; each read made glthread finish its queue)

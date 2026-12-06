@@ -537,6 +537,10 @@ const LswGlShader* get_glsl(Bridge& b, SpirvShader& shader, uint64_t modificatio
   return raw;
 }
 
+// Build 231: runs of consecutive used registers are copied with one memcpy each (a full 256-register map: 4 copies of 1 KB instead
+// of 256 of 16 B; gameplay 22: pack_floats was 7.8 % of sched 1's turn samples). Same bytes. LSWTCS_PACKRUNS=0 or the A/B letter =:
+// one register at a time (old).
+std::atomic<int> g_packruns_old_ab{0};
 void pack_floats(const RegisterFile& regs, const Shader::ConstantRegisterMap& map, uint32_t base_reg,
                  std::vector<float>& out) {
   uint32_t n = 0;
@@ -544,6 +548,32 @@ void pack_floats(const RegisterFile& regs, const Shader::ConstantRegisterMap& ma
   if (!n) { out.assign(4, 0.0f); return; }   // a valid (non-empty) binding is still required
   out.resize(size_t(n) * 4);
   float* dst = out.data();
+  static const int env_old = [] { const char* e = getenv("LSWTCS_PACKRUNS"); return (e && e[0] == '0') ? 1 : 0; }();
+  if (!env_old && !g_packruns_old_ab.load(std::memory_order_relaxed)) {
+    for (uint32_t i = 0; i < 4; ++i) {
+      uint64_t bits = map.float_bitmap[i];
+      while (bits) {
+        const uint32_t idx = uint32_t(__builtin_ctzll(bits));
+        const uint64_t rest = ~(bits >> idx);   // the run ends at the first clear bit at or above idx
+        const uint32_t run = rest ? uint32_t(__builtin_ctzll(rest)) : 64u - idx;
+        std::memcpy(dst, &regs[base_reg + (i << 8) + (idx << 2)], size_t(run) * 4 * sizeof(float));
+        dst += size_t(run) * 4;
+        bits = (idx + run >= 64) ? 0 : (bits & ~((uint64_t(1) << (idx + run)) - 1));
+      }
+    }
+    static const bool check = [] { const char* e = getenv("LSWTCS_PACKCHECK"); return e && e[0] == '1'; }();
+    if (check) {   // LSWTCS_PACKCHECK=1: the old loop too, compared ([PACKCHECK] every 1,000,000 packs)
+      static std::vector<float> ref; ref.resize(out.size()); float* q = ref.data();
+      for (uint32_t i = 0; i < 4; ++i) {
+        uint64_t bits = map.float_bitmap[i]; uint32_t idx;
+        while (xe::bit_scan_forward(bits, &idx)) { bits = xe::clear_lowest_bit(bits); std::memcpy(q, &regs[base_reg + (i << 8) + (idx << 2)], 16); q += 4; }
+      }
+      static uint64_t n = 0, bad = 0;
+      bad += (q != ref.data() + ref.size()) || std::memcmp(ref.data(), out.data(), out.size() * sizeof(float)) != 0;
+      if (++n % 1000000 == 0) { printf("[PACKCHECK] %llu packs compared, %llu differ\n", (unsigned long long)n, (unsigned long long)bad); fflush(stdout); }
+    }
+    return;
+  }
   for (uint32_t i = 0; i < 4; ++i) {
     uint64_t bits = map.float_bitmap[i];
     uint32_t idx;
@@ -1067,6 +1097,13 @@ int prepare_full(Bridge& b, const uint32_t* regs_in, const uint32_t* vs_ucode_be
 }
 }  // namespace
 
+extern "C" void lsw_pbskip_set(int on);   // kernel_stubs.cpp
+// Build 231: the letter = turns both constant-path cuts off: run packing here and put_block's skipped compares (lsw_gpu_frame.h).
+extern "C" void lsw_packruns_ab_set(int old) {
+  g_packruns_old_ab.store(old ? 1 : 0, std::memory_order_relaxed);
+  static const bool env_off = [] { const char* e = getenv("LSWTCS_PBSKIP"); return e && e[0] == '0'; }();
+  lsw_pbskip_set(!old && !env_off);
+}
 extern "C" void lsw_prep_memo_set(int on) { g_prep_memo_on.store(on != 0 && !g_prep_memo_broken, std::memory_order_relaxed); }
 
 extern "C" int lsw_gpu_prepare(const uint32_t* regs_in, const uint32_t* vs_ucode_be, uint32_t vs_dwords,

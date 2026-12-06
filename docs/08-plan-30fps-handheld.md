@@ -146,6 +146,9 @@ leaf function is flat (top 2.3 %), so the cut has to come from a subsystem or fr
   held by sched 7 while it runs D3D code and the PM4 walk and record (it no longer waits in VdSwap). So the budget is now one
   number: **the main thread's span 49 -> 33 ms**, by its own CPU (C2, B3) and by the lock's hold (B1 on sched 7). 3/4 cut all guest
   threads' ns per call 4.1 % (shown): GPU traffic slows the CPU, so GPU-side cuts pay twice.
+- **Build 231 (B1, first pieces):** the record's zero fill over the head and tail only (`&` = old) and the constant path (`=` =
+  old: run packing, compares skipped where they never match). `[CSWAIT]` measures the main thread's D3D-lock wait per state, so
+  gameplay 23 shows whether a shorter turn shortens the main thread's span. The lock's holder is sub_824EB080 > 824EAD68 (sched 7).
 
 **C2. Then either:**
 - a subsystem's hot helpers done natively (copies, math, a crowd or animation loop if the army is simulated there); or

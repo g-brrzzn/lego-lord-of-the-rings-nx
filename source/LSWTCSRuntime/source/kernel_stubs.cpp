@@ -2646,6 +2646,35 @@ static void cs_init_guest(uint32_t cs, uint8_t* base) {
     PPC_STORE_U32(cs + 20, 0x00000000);  // SpinCount
 }
 
+// Build 231: [CSWAIT] (printed per A/B window beside [THREADCPU]): a free thread's blocking waits on a guest critical section, summed
+// by (section, holder's scheduler id, the guest lr of the holder's outermost Enter). Gameplay 22: the main thread waited ~6.6 ms a
+// frame for the D3D lock while its holder (sched 7) ran; this names the function holding it. Contended path only.
+struct CsWaitRow { uint32_t cs, holder_lr, waiter_lr; int holder_sid, waiter_sid; uint64_t ticks, n; };
+static std::mutex g_cswait_lock;
+static CsWaitRow g_cswait[32];
+static uint64_t g_cswait_lost;
+static void cswait_note(uint32_t cs, int hs, uint32_t hl, int ws, uint32_t wl, uint64_t ticks) {
+    std::lock_guard<std::mutex> g(g_cswait_lock);
+    for (CsWaitRow& r : g_cswait) {
+        if (r.n && r.cs == cs && r.holder_sid == hs && r.holder_lr == hl && r.waiter_sid == ws) { r.ticks += ticks; ++r.n; return; }
+        if (!r.n) { r = {cs, hl, wl, hs, ws, ticks, 1}; return; }
+    }
+    g_cswait_lost += ticks;
+}
+extern "C" void lsw_cswait_report(const char* state, unsigned long long replays) {
+    CsWaitRow rows[32]; uint64_t lost;
+    { std::lock_guard<std::mutex> g(g_cswait_lock); std::memcpy(rows, g_cswait, sizeof rows); lost = g_cswait_lost;
+      std::memset(g_cswait, 0, sizeof g_cswait); g_cswait_lost = 0; }
+    if (!replays) return;
+    std::sort(rows, rows + 32, [](const CsWaitRow& a, const CsWaitRow& b) { return a.ticks > b.ticks; });
+    char buf[1024]; int k = snprintf(buf, sizeof buf, "[CSWAIT] state %s: ms of contended critical-section waits per replay by section, holder and waiter:", state);
+    for (int i = 0; i < 8 && rows[i].n && k < (int)sizeof buf - 110; ++i)
+        k += snprintf(buf + k, sizeof buf - k, " CS %08X holder sid %d lr %08X waiter sid %d lr %08X %.2f ms x%.1f;", rows[i].cs, rows[i].holder_sid,
+                      rows[i].holder_lr, rows[i].waiter_sid, rows[i].waiter_lr, rows[i].ticks / 1e6 / replays, double(rows[i].n) / replays);
+    if (k < (int)sizeof buf - 40) snprintf(buf + k, sizeof buf - k, " other %.2f ms", lost / 1e6 / replays);
+    printf("%s\n", buf); fflush(stdout);
+}
+
 PPC_FUNC(__imp__RtlInitializeCriticalSection) {
     PPC_FUNC_PROLOGUE_FREE();   // the registry locks
     if (lsw_gptr82(ctx.r3.u32)) {
@@ -2659,6 +2688,10 @@ PPC_FUNC(__imp__RtlEnterCriticalSection) {
     if (m) {
         const uint32_t lr = (uint32_t)ctx.lr;
         if (m->try_lock()) { cs_took(m, lr); return; }   // uncontended: keep the turn, fast path
+        struct CwGuard {   // build 231: [CSWAIT], noted when the section is finally taken on any path below
+            uint32_t cs, hl, wl; int hs, ws; std::chrono::steady_clock::time_point t0;
+            ~CwGuard() { cswait_note(cs, hs, hl, ws, wl, uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count())); }
+        } cw_guard{ctx.r3.u32, m->own_lr, lr, m->own_sid, g_sched_id, std::chrono::steady_clock::now()};   // racy holder read (diagnostic)
         if (g_guest_free) { m->lock(); cs_took(m, lr); return; }   // state m: no turn to pass; the holder runs on its own core
         if (gil_on()) {
             // Cooperative: yield the turn to the holder (so it runs + releases), retry try_lock.
@@ -6961,6 +6994,17 @@ static void gpu_shm_carry_uploads(const LswGpuFrame& from, LswGpuFrame& to) {
 // auto-index, 2 not 3 vertices, 3 viewport under 4096, 4 fetch constant 0 not a usable vertex fetch, 5 the 3 z differ.
 static std::atomic<uint64_t> g_clearquad_miss[6];
 extern "C" void lsw_clearquad_misses(unsigned long long out[6]) { for (int i = 0; i < 6; ++i) out[i] = g_clearquad_miss[i].exchange(0, std::memory_order_relaxed); }
+// Build 231: the draw record's zero fill (see the record site). 1 = the whole record (old: LSWTCS_RECZERO=1, or the A/B letter &).
+static_assert(offsetof(LswGpuDrawRec, ps_writes_depth) == offsetof(LswGpuDrawRec, vs_smp) + sizeof(LswGpuDrawRec::vs_smp),
+              "the partial zero fill assumes the tables end right before ps_writes_depth");
+static_assert(offsetof(LswGpuDrawRec, ps_tex_fetch) > offsetof(LswGpuDrawRec, vs_smp_count), "the counts must lie in the zeroed head");
+static std::atomic<int> g_reczero_ab{0};
+extern "C" void lsw_pbskip_set(int on) { g_lsw_pb_skip_on = on != 0; }   // gl_bridge.cc's = setter (lsw_gpu_frame.h's compare skip)
+extern "C" void lsw_reczero_ab_set(int on) { g_reczero_ab.store(on ? 1 : 0, std::memory_order_relaxed); }
+static inline bool lsw_reczero_full() {
+    static const int env = [] { const char* e = getenv("LSWTCS_RECZERO"); return (e && e[0] == '1') ? 1 : 0; }();
+    return env || g_reczero_ab.load(std::memory_order_relaxed);
+}
 static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t dma_size,
                                  const uint8_t* inline_idx, uint32_t inline_words, uint32_t edram_mode);
 // DIAG wrapper: while the imlog_now window is open, log EVERY draw packet that reaches the recorder
@@ -7600,7 +7644,15 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
 #endif
         }
     }
-    LswGpuDrawRec& r = f.draws.emplace_back();   // built in place (zeroed once): a local copied in was 2 x 1760 B per draw
+    // Built in place: a local copied in was 2 x 1760 B per draw. Build 231: zero all but the texture and sampler tables (1,408 of
+    // the 1,760 B), which every reader reads only below ps/vs_tex_count and ps/vs_smp_count (in the zeroed part; set below).
+    // LSWTCS_RECZERO=1 or the A/B letter & = the whole record zeroed (old).
+    LswGpuDrawRec& r = f.draws.emplace_back(LswNoInit{});
+    if (lsw_reczero_full()) std::memset(&r, 0, sizeof r);
+    else {
+        std::memset(&r, 0, offsetof(LswGpuDrawRec, ps_tex_fetch));
+        std::memset(&r.ps_writes_depth, 0, sizeof r - offsetof(LswGpuDrawRec, ps_writes_depth));
+    }
     r.kind = 0; r.edram_mode = edram_mode;
     if (g_imlog_left > 0) { printf("[IMLOG]   draw mode=%u prim=%u n=%u vs=0x%08X key=%016llX ps=0x%08X/%u ps_ok=%d pskey=%016llX cmask=0x%X\n", edram_mode, initiator & 0x3F, initiator >> 16,
                                    g_vs_addr, (unsigned long long)d.vs_key, g_ps_addr, g_ps_size, ps_ok ? 1 : 0, (unsigned long long)d.ps_key, g_xe_regs[0x2104]); fflush(stdout); }
@@ -8050,6 +8102,15 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
                    rp_consts / 1e3 / 20000, rp_tail / 1e3 / 20000, sizeof(LswGpuDrawRec));
             printf("[RECPROF]   reused from the previous draw (%%): sys %.0f vsf %.0f psf %.0f bool %.0f fetch %.0f; VS floats %.0f B avg, %.0f%% with 256 (8 KB block)\n",
                    rp_hit[0] / 200.0, rp_hit[1] / 200.0, rp_hit[2] / 200.0, rp_hit[3] / 200.0, rp_hit[4] / 200.0, rp_vsf_bytes / 20000.0, rp_vsf_big / 200.0);
+            for (int k = 0; k < 6; ++k) {   // build 231: put_block outcomes per kind
+                uint64_t* s = g_lsw_pb_stat[k];
+                printf("[RECPROF]   block kind %d: token %llu, compare equal %llu, compare differ %llu, no candidate %llu, KB compared %llu, skipped %llu\n", k,
+                       (unsigned long long)s[0], (unsigned long long)s[1], (unsigned long long)s[2], (unsigned long long)s[3], (unsigned long long)(s[4] >> 10), (unsigned long long)s[5]);
+                for (int j = 0; j < 6; ++j) s[j] = 0;
+            }
+            printf("[RECPROF]   this draw's tokens: %u %u %u %u %u %u (regs gens state %u floats %u fetch %u boolloop %u)\n", d.cb_token[0], d.cb_token[1],
+                   d.cb_token[2], d.cb_token[3], d.cb_token[4], d.cb_token[5], g_lsw_reg_gens.state, g_lsw_reg_gens.floats, g_lsw_reg_gens.fetch,
+                   g_lsw_reg_gens.boolloop);
             fflush(stdout); rp_consts = rp_tail = 0; for (auto& x : rp_hit) x = 0; rp_vsf_bytes = rp_vsf_big = 0;
         }
     }

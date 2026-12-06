@@ -403,6 +403,16 @@ what it showed, and why it works.
   game span 49.2 of 49.5 ms; main = 42.7 ms CPU + ~6.6 ms on the D3D lock, whose holder (sched 7) was busy with the walk, not in
   VdSwap's hold.
 
+## 38. Before tuning a dedup or a cache, count its outcomes per kind
+
+- **Run:** add counters for each way out (token match, equal compare, differing compare, no candidate, bytes compared) per kind, and
+  print them with the existing diagnostics (`LSWTCS_PREPPROF=1`'s `[RECPROF]`); one emulator `play` gives the counts (counts, unlike
+  times, are the console's too).
+- **What it found (run 400):** the constant blocks' tokens matched for the system, PS and bool blocks, but a new token meant a
+  differing block for VS floats in 96 % of compares, fetch constants in 100 % and derived data in 99.8 %: those compares were pure
+  cost, so build 231 skips them. Also: quick_test's `perf --states` needs whole state strings (`1i375` alone drops the base letters,
+  run 399).
+
 ## Tools added for these
 
 | Tool | What it does |

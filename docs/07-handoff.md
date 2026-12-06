@@ -1,10 +1,15 @@
-# Handoff: where the work stands and where it goes next (5 December 2026, build 230, gameplay 22 analysed)
+# Handoff: where the work stands and where it goes next (6 December 2026, build 231, gameplay 23 staged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **Build 231 (gameplay 23 staged, 231p, handheld):** two exact cuts on the turn threads that hold the D3D lock: the record's zero
+  fill only over the head and tail (`&` = old), and the constant path (`=` = old: float constants packed by runs, 13 M packs checked
+  equal; `put_block` skips compares that never match for VS floats, fetch and derived blocks). `[CSWAIT]` names the lock's holder
+  (emulator: sched 7 in sub_824EB080 > 824EAD68, the main thread waiting in sub_824E5FB0). States `1i375`, `1i375&`, `1i375=`,
+  `1i375&=`. **The PGO retrain (~2 h of machine time) is for 6 December by Gabriel's choice.**
 - **Gameplay 22 analysed (230p, handheld, the full 15 min):** default 19.66 frames/s; `~` -0.2 % and `^` +0.6 % (neither shown),
   3/4 +3.8 to +4.0 % (shown). The clear-quad fix cut the render thread's replay 41.7 -> 27.1 ms and changed nothing in frames/s:
   **the main thread holds the frame** (`[CHAIN]`: the render thread idle at 100 % of posts, the game's span = swap-to-swap 49.5 ms;
@@ -134,23 +139,23 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 - addr2line is `/c/devkitPro/msys2/opt/devkitpro/devkitA64/bin/aarch64-none-elf-addr2line.exe`.
 - Edits with backslashes in C strings: the Edit tool, never a Bash heredoc.
 
-## Next (after gameplay 22)
+## Next (after gameplay 23)
 
-The frame is the main thread's 49 ms: 42.7 ms of CPU + ~6.6 ms on the D3D lock. 30 frames/s needs it at ~33 ms with the GPU at 3/4
-or adaptive (30.6 ms at 3/4 already fits). Levers, each an A/B letter where it can be:
-1. **The D3D lock's hold (sched 7, the turn):** the PM4 walk and record run inside D3D's ring and fence waits with the lock held
-   (`pm4_walk_site` <- sub_82D0E378). Shorter record = shorter hold = less of main's 6.6 ms wait. Targets on sched 7 and sched 1:
-   the record's zero fill (`f.draws.emplace_back()`, kernel_stubs.cpp ~7603, 1,760 B a draw; the sampler arrays `ps_smp`/`vs_smp`
-   are most of it: zero only what the replay reads past the counts, or check that it reads none), `put_block`'s tail memset
-   (lsw_gpu_frame.h:166), pm4_extract_ib, gpu_shm_track, pack_floats. First check with `hwprof_where` which guest D3D function
-   holds CS 83010AB4 while the walk runs (recipe 27), and whether the walk could run after the lock is released.
-2. **PGO retrain (B3):** the profile is from build 199 (run 295); the runtime's record path changed much since. Instrumented build,
-   `tests/scripts/lotr_train_emu.txt` in the emulator, `tools/pgo_merge.py`, use build: ~2 h of machine time (announce it). Not an
-   in-session A/B: compare ns per guest call across sessions (230p default 345.4).
-3. **Main thread's own CPU (C2):** the render-list path (8280EAA0 > ... > 82522978, ~9.4 ms inclusive a frame in gameplay 20).
-4. **GPU bandwidth helps the CPU:** 3/4 cut ns per guest call 4.1 %, so GPU-side cuts (resolve copies, PS 4AC0A42C) are worth
-   more than their GPU ms. Adaptive scale (A2) stays after the CPU cuts.
-5. **Gabriel's answers** (scale floor; closed or froze) were passed over twice: do not ask again unless he brings them up.
+1. **Gameplay 23:** `tools/threadcpu_fit.py --factors '&,=' --from-line <script end>` for sched 1 (`guest_82D1CB50/1`), sched 7
+   (`guest_8244C688/7`) and main; `[CSWAIT]` per state (CS 83010AB4's ms a replay: does the main thread's wait fall?);
+   `tools/ab_windows.py` and `tools/chain_states.py` for frames/s and the game's span. Into the default stays what does not lose;
+   both are exact.
+2. **PGO retrain (B3), Gabriel's plan for 6 December:** reconfigure `build/switch-pgo3` with `LSW_PGO=generate` (NACP `0.0.1-pgo4`),
+   train in the emulator with `tests/scripts/lotr_train_emu.txt` (run 295's recipe: the route, moves, a fight, idle), then
+   `tools/pgo_merge.py <streams> --profile-dir private/pq`, `LSW_PGO=use`. ~40 min each build plus ~10 min training. Compare across
+   sessions by ns per guest call (230p default 345.4).
+3. **The D3D lock's holder:** sub_824EB080 holds CS 83010AB4 around 824EAD68; read what 824EAD68 does on sched 7 (the D3D frame
+   build or the kick that runs the walk) and whether the walk inside D3D's ring/fence waits (`pm4_walk_site` <- sub_82D0E378) can run
+   after the section is left.
+4. **Main thread's own CPU (C2):** the render-list path (8280EAA0 > ... > 82522978, ~9.4 ms inclusive a frame in gameplay 20).
+5. **GPU bandwidth helps the CPU:** 3/4 cut ns per guest call 4.1 % (gameplay 22), so GPU-side cuts (resolve copies, PS 4AC0A42C)
+   are worth more than their GPU ms.
+6. **Gabriel's answers** (scale floor; closed or froze) were passed over twice: do not ask again unless he brings them up.
 
 ## Ranked next ideas
 

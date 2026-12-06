@@ -2889,3 +2889,46 @@ Gabriel: "trouxe os logs da gameplay 22". Folder `private/logs/2026-12-05_23-17-
   white disc where the second player's portrait is (the `^` one shows the portrait); one frame of the HUD's portrait animation is
   the likely reading (unverified).
 - **Defaults:** the clear-quad fix stays (exact, replay -14 ms); `^` stays off (frames/s not shown); no new default.
+
+## Build 231: two exact cuts on the turn threads, [CSWAIT] (6 December 2026, runs 399-402)
+
+Gabriel: the 2-hour PGO retrain waits for tomorrow; do what is shorter. Gameplay 22: the main thread holds the frame, ~6.6 ms of it
+waiting for the D3D lock held by sched 7 while it runs D3D code and the PM4 walk and draw record. Shorter record work on the turn
+threads (sched 7 and sched 1) should shorten that hold.
+- **The record's zero fill (`&` = old, `LSWTCS_RECZERO=1`):** `f.draws.emplace_back()` value-initialised the 1,760 B record (gameplay
+  22: memset at stl_construct.h:110 ~3 % of sched 7's samples, ~4.6 % of sched 1's). `LswGpuDrawRec` gets a defaulted constructor
+  (still trivial: `r{}` zeroes as before) and a tag constructor (`LswNoInit`); the record site zeroes all but the four texture tables
+  and the two sampler tables (1,408 B), which every reader (gl_backend's key hash and diagnostics, gl_bridge's binding check,
+  gpu_xedraw, the capture writer's binding list) reads only below `ps/vs_tex_count` and `ps/vs_smp_count`; those counts lie in the
+  zeroed head (static_asserts). The capture file's bytes past the counts are no longer zero (not read).
+- **The constant path (`=` = old for both):**
+  - `pack_floats` (gl_bridge.cc) copies runs of consecutive used registers with one memcpy (a full map: 4 copies of 1 KB instead
+    of 256 of 16 B; gameplay 22: 7.8 % of sched 1's samples). `LSWTCS_PACKRUNS=0` = old, `LSWTCS_PACKCHECK=1` computes both and
+    prints `[PACKCHECK]`.
+  - `put_block` (lsw_gpu_frame.h) skips the compare when the block's token is new for the VS floats, fetch constants and derived
+    fetch data, which then almost never equal the previous block (run 400, per 20,000 draws: VS floats 551 equal of 13,117 compares,
+    fetch 0 of 9,935, derived 18 of 7,703); the system and PS blocks (mostly equal) are still compared. `LSWTCS_PBSKIP=0` = old
+    (read at A/B switches).
+  - New counters in `LSWTCS_PREPPROF=1`'s `[RECPROF]`: per kind token matches, equal and differing compares, KB compared, skips,
+    and the current draw's tokens.
+- **`[CSWAIT]` (per A/B window beside `[THREADCPU]`):** every contended guest critical-section wait (free, cooperative and blocking
+  paths), summed by section, the holder's scheduler id and outermost-Enter lr, and the waiter's, in ms a replay. Emulator: the D3D lock
+  CS 83010AB4 is held by sched 7 entering at lr 824EB12C (in **sub_824EB080**, which enters the section, calls 8245B348 and
+  **824EAD68**, then leaves) while the main thread waits at 824E5FCC (sub_824E5FB0). The emulator's wait is ~0.1 ms a replay; the
+  console's (6.6 ms by hwprof) is gameplay 23's question.
+- **Emulator:**
+  - 399 (`perf`, `1i375` vs `1i375&`): **the state strings lacked the base letters** (quick_test's `--states` takes them whole), so
+    the memo and other defaults were off: tokens never matched, swap 123 ms. Only "nothing broke" (0 crash lines).
+  - 400 (`play --secs 60`, `LSWTCS_PREPPROF=1 LSWTCS_PACKCHECK=1`): **13,000,000 packs compared, 0 differ**; the outcome counts above;
+    0 crash lines.
+  - 401 (`perf`, full states: default vs `&=`): swap 28.2 / 28.0 ms; `tools/threadcpu_fit.py --factors '&'` (the `&=` windows):
+    sched 1 +9.3 % (90 %: -3.3 to +23.7), sched 7 +15.8 % (-3.0 to +38.2), main +7.0 % with the old path: the expected direction,
+    not shown (16 windows, emulator).
+  - 402 (`picture`): the scene copy `post_11373000` textured and lit; 0 crash lines.
+  - Archived in `private/runs/run399-build231`; the ELF kept is the final build's (runs 401-402); runs 399-400 ran two earlier
+    builds of the same day without the compare skip (399 also without the pack runs).
+- **PGO build 231p** (`build/switch-pgo3`, profile from build 199): the record function's control flow changed, so it loses its
+  profile in this build (both A/B states share the binary; cross-build CPU comparisons carry that).
+- **Gameplay 23 staged (231p, handheld, 15 min):** `1i375`, `1i375&`, `1i375=`, `1i375&=` every 15 s (a 2x2); capture of the default.
+  NRO 6e18e4eb... (58,734,789 B), env.txt d8f946be... (19,045 B), script unchanged; ELF `keep/lotr-build231p-r231p.elf`; gameplay
+  22's read-me in `keep/LEIA-ME-gameplay22-230p.md`.
