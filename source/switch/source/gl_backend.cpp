@@ -4394,6 +4394,7 @@ extern "C" void lsw_grass_ab_set(int far_pct);       // lotr_detail.inc (build 2
 extern "C" void lsw_foliage_bias_set(int quarters);  // gl_bridge.cc (build 241): '[' alpha-tested textures +1 mip, ']' +2
 extern "C" void lsw_light_ab_set(int mask);          // lotr_detail.inc (build 242): '(' soft shadows off, ')' samples /2, '|' shadow ranges x0.5, '#' god rays off
 extern "C" void lsw_gpu_boost_set(bool on);   // hw_monitor.cpp (log92, state v)
+extern "C" void lsw_gpu_clock_set(unsigned mhz);   // hw_monitor.cpp (build 247, state ')
 extern "C" void lsw_gpu_mem_set(bool m1600);  // hw_monitor.cpp (build 217, state 7)
 uint64_t g_ab_since_ns = 0;   // gp_now() when the current A/B state began (build 217, LSWTCS_SHOTSTATES)
 extern "C" bool lsw_script_over();   // win32_switch.cpp: the input script is done, failed or was taken over (build 217)
@@ -4673,6 +4674,7 @@ void ab_cycle_tick() {
     // build 240: _ crowd LOD distances x0.25; . farclip capped at 800 units, ? at 400 (lotr_detail.inc)   // - / : (build 237): crowd LOD distances, farclip, special_draw_distance x0.5 (lotr_detail.inc)
 #endif
     lsw_gpu_boost_set(has('v'));   // v (log92): handheld GPU at 460.8 MHz, the official configuration 0x92220008 (hw_monitor.cpp)
+    lsw_gpu_clock_set(has('\'') ? 768u : 0u);   // ' (build 247): handheld GPU at 768 MHz, the docked clock (hw_monitor.cpp), off by default
     lsw_shm_age_set(has('E'));
     lsw_quantum_div_set(has('Q') ? 4 : 0);
     g_polyofs_on = has('O');

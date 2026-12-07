@@ -29,6 +29,11 @@ fixed by letter `;`), two FenceSync and two ClientWaitSync (arena and GPU-queue 
 Mesa's whole queue. `;$` leaves none (2.6 -> ~0.15 ms waited a replay in the emulator). Console test 246p-sync measures what that
 takes off the render replay (frames/s should not move while the turn and main tie with it); the queue-full waits remain.
 
+**246p-sync (console):** `;$` -3 to -4 ms of render replay, frames/s unchanged. At ~9,800 recorded draws the turn is 75 ms (game
+code ~29, our walk / record / prepare ~46), render 56 CPU + Mesa 36, main 39: 30 frames/s there needs every chain -40 to -56 %.
+Gabriel (7 December): a higher clock is acceptable only if it reaches 30. Test 247p-clocks measures CPU 1785 and GPU 768 (the
+docked clocks) in a level, where the Prologue was at 24.98 frames/s with the main thread's span 38.7 ms and the GPU 30.1 ms.
+
 ## Where each chain stands now (gameplay 24, 233p, handheld, full scale, still view after the script: 21.2 frames/s, 45 ms)
 
 | Chain | Now, ms a frame | Target | Route | Source |

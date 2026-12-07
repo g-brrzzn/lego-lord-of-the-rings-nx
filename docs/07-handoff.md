@@ -1,4 +1,4 @@
-# Handoff: where the work stands and where it goes next (7 December 2026, 246p-sync staged: glthread finishes, camera Y)
+# Handoff: where the work stands and where it goes next (7 December 2026, 246p-sync analysed; 247p-clocks staged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
@@ -12,12 +12,16 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   same programs, reading `lsw_heap_free_mb` (done, runs 424-426: deleted programs' memory IS reused by rpmalloc, a fresh compile
   after the deletes costs ~0.5 MB net instead of ~3.3 MB; the residue of ~0.5 MB per fresh program remains); (2) per-kind big-block
   counters over a session; (3) A/B eviction (`LSWTCS_GLEVICTMB=0`): it rebuilt ~700 programs (compile waits) for no visible memory gain.
-- **Staged: test 246p-sync (progress log "Runs 431-434"; read-me `private/console/LEIA-ME.md`, copy
-  `keep/LEIA-ME-sync-246p.md`; request `keep/TEST_REQUEST_r246p.md`).** Build 246p (PGO): the right stick's Y no longer inverted
-  (Gabriel's request; `LSWTCS_INVERTY=1` inverts it), key memo off by default, letter `;` (handed-over views keep their
-  framebuffers: no glGenFramebuffers every replay). Open world, handheld, still then free play; states default, `;`, `;$` every
-  20 s with `[GLSYNC]` on. Read the render thread's replay wall and finishes per call per state (`tools/glsync_states.py`); frames/s
-  should not move (three chains tie). After it the play env.txt goes back (hash 56c04d39...); the 246p NRO stays.
+- **Staged: test 247p-clocks (progress log "Build 247"; read-me `private/console/LEIA-ME.md`, copy `keep/LEIA-ME-clocks-247p.md`;
+  request `keep/TEST_REQUEST_r247p.md`).** Gabriel accepts a higher clock only if it reaches 30 frames/s. States every 20 s: default,
+  `>` (CPU 1785), `'` (GPU 768 MHz in handheld, new in build 247, hw_monitor.cpp), `>'`; the open world still at the 245p spot, then a
+  story level still, then free play; `[GPUWALK]` on (the turn's walk / record / prepare). Read frames/s per state per place, the
+  chains (`tools/window_chains.py`), `[CLOCK]` (did the GPU hold 768? temperature), and whether any state reaches 30.
+  After it the play env.txt goes back (hash 56c04d39...); the 247p NRO stays (same defaults as 246p).
+- **246p-sync analysed (progress log "Console test 246p-sync analysed"):** frames/s equal in all states (11.7 at ~9,800 recorded
+  draws, 17.3 at ~6,070), as predicted. `;$` cuts the render replay 3-4 ms and the glthread waits 5.3 -> 0.4 ms a replay; `;` alone
+  moves the wait to FenceSync. Both stay letters. The turn at ~9,800 draws: 75 ms (game code ~29, our walk/record/prepare ~46; no
+  function over ~9 ms: pm4_extract_ib). `tools/hwprof_lines.py` (new) gives hot lines and library callers per thread.
 - **Runs 431-434 (emulator): the render thread's glthread finishes.** The replay's first finish waits for Mesa's whole queue: a
   glGenFramebuffers every replay (a hand-over view's framebuffer dropped and remade), then FenceSync (arena and GPU-queue cap). `;`
   removes the first and the wait moves to FenceSync (2.3 ms in the emulator); `;$` leaves no finish a replay (2.6 -> ~0.15 ms).

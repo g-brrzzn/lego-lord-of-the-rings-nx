@@ -70,6 +70,7 @@ double clock_mhz(ClockSource& c) {
 
 void boost_check(double gpu, double emc, bool handheld);
 void cpu_clock_check(double cpu, float soc);   // build 234 (below)
+void gpu_clock_check(double gpu);              // build 247 (below)
 
 void sample() {
     const double cpu = clock_mhz(g_clocks[0]), gpu = clock_mhz(g_clocks[1]), emc = clock_mhz(g_clocks[2]);
@@ -89,6 +90,7 @@ void sample() {
     if (g_have_psm) { psmGetBatteryChargePercentage(&battery); psmGetChargerType(&charger); }
     boost_check(gpu, emc, appletGetOperationMode() == AppletOperationMode_Handheld);
     cpu_clock_check(cpu, soc);
+    gpu_clock_check(gpu);
     ApmPerformanceMode mode = ApmPerformanceMode_Invalid;
     u32 config = 0;
     if (g_have_apm) {
@@ -181,16 +183,42 @@ bool cpu_clock_apply(unsigned mhz, const char* why) {
     fflush(stdout);
     return R_SUCCEEDED(rc);
 }
+// Build 247, A/B state ' (Gabriel, 7 December 2026: "aprovo agora um overclock maior, mas só se chegarmos a 30 fps"): the GPU at
+// 768 MHz in handheld, the docked clock (LSWTCS_GPUMHZ picks 537, 614, 691 or 768), set through clkrst like the CPU's, after the
+// apm configuration (which sets 460.8). Handheld only: docked already runs 768. The monitor thread re-applies it if the system
+// changes it, and the CPU's thermal guard (LSWTCS_CPUCLK_MAXC) drops it with the CPU's for the rest of the launch. Leaving the
+// letter puts back the clock read before the first change.
+std::atomic<u32> g_gpu_want_hz{0};          // Hz the A/B state asks for; 0 = the configuration's own
+std::atomic<u32> g_gpu_orig_hz{0};          // the clock before our first change
+std::atomic<bool> g_gpu_thermal_off{false};
+bool gpu_clock_apply(u32 hz, const char* why) {
+    if (!g_have_clocks) return false;
+    const Result rc = g_use_clkrst ? (g_clocks[1].open ? clkrstSetClockRate(&g_clocks[1].session, hz) : 1)
+                                   : pcvSetClockRate(PcvModule_GPU, hz);
+    printf("[GPUCLK] %s: %.1f MHz rc=0x%X, now %.1f MHz\n", why, hz / 1e6, rc, clock_mhz(g_clocks[1]));
+    fflush(stdout);
+    return R_SUCCEEDED(rc);
+}
 void cpu_clock_check(double cpu, float soc) {
     static const float max_c = [] { const char* e = getenv("LSWTCS_CPUCLK_MAXC"); return e ? float(atof(e)) : 70.0f; }();
     const unsigned want = g_cpu_want.load();
-    if (want && !g_cpu_thermal_off.load() && soc > max_c) {
+    const u32 gwant = g_gpu_want_hz.load();
+    if ((want || gwant) && !g_cpu_thermal_off.load() && soc > max_c) {
         g_cpu_thermal_off.store(true);
-        printf("[CPUCLK] SoC at %.1f C (limit %.1f): back to 1020 MHz for the rest of this launch\n", soc, max_c);
-        cpu_clock_apply(1020, "thermal");
+        g_gpu_thermal_off.store(true);
+        printf("[CPUCLK] SoC at %.1f C (limit %.1f): back to 1020 MHz (and the GPU to its configuration's clock) for the rest of this launch\n",
+               soc, max_c);
+        if (want) cpu_clock_apply(1020, "thermal");
+        if (gwant && g_gpu_orig_hz.load()) gpu_clock_apply(g_gpu_orig_hz.load(), "thermal");
+        g_gpu_want_hz.store(0);
         return;
     }
     if (want && !g_cpu_thermal_off.load() && (cpu < want - 5.0 || cpu > want + 5.0)) cpu_clock_apply(want, "re-applied (the system changed it)");
+}
+void gpu_clock_check(double gpu) {
+    const u32 want = g_gpu_want_hz.load();
+    if (!want || g_gpu_thermal_off.load() || appletGetOperationMode() != AppletOperationMode_Handheld) return;
+    if (gpu < want / 1e6 - 5.0 || gpu > want / 1e6 + 5.0) gpu_clock_apply(want, "re-applied (the system changed it)");
 }
 }  // namespace
 extern "C" void lsw_cpu_clock_set(unsigned mhz) {
@@ -206,6 +234,29 @@ extern "C" void lsw_cpu_clock_set(unsigned mhz) {
         if (cpu_clock_apply(mhz, "A/B state")) g_cpu_set_by_us.store(true);
     } else if (g_cpu_set_by_us.load()) {
         cpu_clock_apply(1020, "A/B state without the letter");
+    }
+}
+
+extern "C" void lsw_gpu_clock_set(unsigned mhz) {   // state ' (build 247): 768, or 0 = the configuration's clock
+    u32 hz = 0;
+    if (mhz) {
+        hz = 768000000u;
+        if (const char* e = getenv("LSWTCS_GPUMHZ")) {
+            const unsigned v = unsigned(atoi(e));
+            if (v == 537u) hz = 537600000u; else if (v == 614u) hz = 614400000u; else if (v == 691u) hz = 691200000u;
+        }
+    }
+    if (g_gpu_thermal_off.load()) hz = 0;
+    if (g_gpu_want_hz.exchange(hz) == hz) return;
+    if (appletGetOperationMode() != AppletOperationMode_Handheld) return;   // docked: 768 already
+    if (hz) {
+        if (!g_gpu_orig_hz.load()) {
+            const double now = clock_mhz(g_clocks[1]);
+            g_gpu_orig_hz.store(now > 0 ? u32(now * 1e6 + 0.5) : 460800000u);
+        }
+        gpu_clock_apply(hz, "A/B state");
+    } else if (g_gpu_orig_hz.load()) {
+        gpu_clock_apply(g_gpu_orig_hz.load(), "A/B state without the letter");
     }
 }
 

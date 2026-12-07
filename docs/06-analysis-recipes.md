@@ -553,4 +553,5 @@ what it showed, and why it works.
 | `tools/still_windows.py` | A/B windows in time order from frames.log (state, frames/s, draws, replay, camera turn/move): the still blocks to compare states in (recipe 47) |
 | `tools/window_chains.py` | Per A/B window in time order: `[GLPROF]` stages, `[THREADCPU]` of render/main/sched 1/sched 7/Mesa, `[GLSPAN]` GPU and idle gap (recipe 47) |
 | `tools/glsync_states.py` | `[GLSYNC]` (LSWTCS_GLSYNCLOG=1) per A/B state: glthread finishes per GL call, count and ms a replay, first line after each switch dropped (recipe 48) |
+| `tools/hwprof_lines.py` | Runtime hot lines of one or more threads (`--sched 1,7`), named by the real function's line (inlines folded), and library leaves (memmove, memcmp, memset, memchr) by calling line; `--fn` narrows to one function |
 | `tools/str_xref.py` | A string of the image: its address, big-endian pointers to it (with the next word, a handler in key tables) and the generated functions that build it with lis + addi (recipe 44) |

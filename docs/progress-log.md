@@ -3799,3 +3799,46 @@ windows) / GPU 460.8 / memory 1600, key memo off (`LSWTCS_GLKEYMEMO=0`), no cras
 - **Run 435 (build 246p, the staged PGO NRO, emulator `level`, state `;$` throughout):** in the level at 281 s, 0 crash lines;
   the pipeline on from replay 0. Logs `private/runs/run435-build246p`. Runs 431-434 archived as `private/runs/run431-build245`,
   `run432-build246a` (the `[GLFBO]` build, before `;`), `run433-build246`, `run434-build246` (ELFs kept, LZX).
+
+## Console test 246p-sync analysed: `;` moves the render thread's wait, `;$` removes it (-3 to -4 ms of replay), frames/s unchanged as predicted; the turn's split (7 December 2026)
+
+Gabriel: "trouxe os logs do 246p-sync, pode continuar ... se for fazer algo, quero testes com mais coisas ... aprovo agora um
+overclock maior, mas só se chegarmos a 30 fps". Session 452 s, handheld, 4-core forwarder (mask 0xF), CPU 1224 / GPU 460.8 /
+memory 1600, 0 crash lines; 23 windows of 20 s. Logs: `private/runs/console-sync-build246p` (ELF hardlinked, LZX).
+- **Frames/s, two still blocks (`tools/still_windows.py`):** ~6,070 recorded draws (120-200 s): default 17.27, `;` 17.20, `;$`
+  17.31 / 17.22. ~9,800 recorded draws (260-420 s): default 11.59 / 11.73 / 11.68 (11.67), `;` 11.68 / 11.74 (11.71), `;$` 11.67 /
+  11.69 / 11.74 (11.70). No difference, as predicted (the turn holds the frame; 245p-turn).
+- **The render thread (`tools/window_chains.py`, medians of 60-replay lines):** ~3,530 GL draws: replay default 48.2-48.4 ms, `;`
+  48.7, `;$` 44.2 / 44.6. ~5,810 GL draws: default 70.9 / 70.9 / 71.4, `;` 70.6 / 70.9 / 70.6, `;$` 69.6 / 67.4 / 67.2 (-3.0 ms,
+  -4 %). The `[GLPROF]` stages show the move: "resolv" 4.4-4.9 ms (default) -> 0.5-0.8 (`;`, `;$`), "fence" 0.8 (default) -> 3.7-4.2
+  (`;`) -> 0.65-0.78 (`;$`). Mesa's worker +9 ms of CPU with `;$` (36.4 -> 45.3 a replay), as 245p.
+- **`[GLSYNC]` on the console (`tools/glsync_states.py`):** waited a replay: default 5.30 ms (GenFramebuffers 0.87 a replay 3.58 ms,
+  FenceSync 2 x 1.34), `;` 5.51 (FenceSync 4.01; program queries 1.2 at loads), `;$` 0.36 (texture uploads 0.24). Same ranking as the
+  emulator (runs 431-434).
+- **The turn at ~9,800 recorded draws (default):** CPU a replay sched 7 45.4 + sched 1 29.7 = 75 ms of an 85.7 ms frame; render 55.9,
+  main 39.0, Mesa 36.4. hwprof, sched 1 + 7 (`tools/hwprof_lines.py`, new): blocked 23.6 %, guest code 29.7 %, our runtime ~46 % of
+  samples, i.e. ~29 ms of game code and ~46 ms of our walk, record and draw preparation a replay. Largest runtime parts (ms a
+  replay, estimated from shares): pm4_extract_ib ~9 (the register block copy ~3), gpu_record_draw_impl ~5.4, memmove ~4 (pack_floats'
+  run copies, record copies), gpu_shm_track ~3.8, prepare_full 2.6, fill_fetch_derived 2.3, get_shader 1.8, pack_floats 1.7, memcmp
+  1.5, memset 1.2, get_glsl 1.0. Tile repeats are already copies (TILESKIP). No single function is large; a 30 frames/s turn here
+  (33 ms) would need -56 %.
+- **Where 30 frames/s stands (handheld):** the Prologue (gameplay 26, 237p): 24.98 frames/s, the main thread's span 38.7 ms holds
+  it, GPU 30.1 ms at 3/4; `>` there was estimated to reach ~30 but never measured. The open world: 17.3 / 11.7 frames/s (light /
+  heavy spot) at 1224, 21.8 at 1785 (light spot); every CPU chain needs -35 to -56 %. Gabriel now accepts a higher clock if it
+  reaches 30: next test measures CPU 1785 and GPU 768 MHz (the docked clocks) in a level and in the open world.
+- **Defaults unchanged:** `;` and `;$` stay letters (no frames/s gain; `$` costs a frame of input latency and +9 ms of Mesa CPU).
+
+## Build 247: the GPU at 768 MHz in handheld as letter `'`; test 247p-clocks staged (7 December 2026, run 436)
+
+- **Letter `'` (build 247, `hw_monitor.cpp` `lsw_gpu_clock_set`):** the GPU at 768 MHz in handheld (the docked clock;
+  `LSWTCS_GPUMHZ` picks 537 / 614 / 691 / 768), set through clkrst after the apm configuration, as the CPU's `>`. Handheld only; the
+  monitor re-applies it if the system changes it; the CPU's thermal guard (`LSWTCS_CPUCLK_MAXC`, 70 C) drops both for the rest of the
+  launch; leaving the letter puts back the clock read before the first change. Off by default (an overclock: Gabriel accepts it only
+  if 30 frames/s is reached).
+- **Run 436 (build 247, emulator, `perf` default against `>'` every 10 s, 60 s, `LSWTCS_GPUPROFLOG=1`):** 0 crash lines, in the level
+  at 192 s. The emulator's monitor is off (no `[CLOCK]`), so the clock calls are not exercised there; the console's `[CLOCK]` lines
+  will show them. Swap numbers not comparable (a PGO build ran beside it). Archived `private/runs/run436-build247` (ELF, LZX).
+- **Build 247p (PGO, NACP 0.0.1-r247p; NRO 50e89689, ELF `keep/lotr-build247p-clocks-r247p.elf` 010c5e04) and test 247p-clocks
+  staged** (`profiles/lotr-console-clocks.env`, `private/console/stage-clocks247.json`, read-me `keep/LEIA-ME-clocks-247p.md`;
+  env.txt f06a3776): handheld, the open world still ~4 min at the 245p spot, then a story level still ~4 min and ~4 min of free
+  play; states default, `>`, `'`, `>'` every 20 s; `[GPUWALK]` on. The question: does any state reach 30 frames/s, and where.
