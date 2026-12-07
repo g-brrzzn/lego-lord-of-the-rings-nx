@@ -3519,3 +3519,11 @@ foliage test is still on the card, not run yet).
   20 s: default, `[`, `]`, `}`, `(`, `)`, `|`, `#`; `LSWTCS_ABTOGGLE` = `]`, `(`, `#`. Handheld, open world by day, 30 min. NRO
   ffc1a999... (58,484,933 B), env.txt 44cc537f... (24,128 B); ELF `keep/lotr-build242p-combined-r242p.elf`;
   `private/console/stage-combined242.json`; read-me `keep/LEIA-ME-combined-242p.md`.
+- **E5 (the sky pass) not priced yet:** the open-world session's `[GLPASS]` replays (240p, 36 logged replays from 4234) sum to
+  307 ms a replay, with 238 ms in pass 4 (17 draws, the 640-pitch 2x target): a stamp holding a stall (recipe 24), not a cost. A
+  clean price needs a dedicated run with a capture in the open world (which pass is the sky, `[GLGPU]` program lines) and GLPASS
+  replays away from loads.
+- **Post-process volume instances (SSAO, depth pre-pass, motion blur, DOF) not reached:** they are editor-property objects
+  (descriptors made by sub_82639920, `li r6` = field offset), loaded by a generic property loader; the class's loader or
+  constructor has to be found first (next session).
+
