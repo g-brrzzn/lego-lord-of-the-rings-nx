@@ -3316,3 +3316,25 @@ Gabriel: "agora faz aquele passo 2 ... de exploração".
   buffers, the arena) corrupting a cutscene's geometry; or a cutscene-only vertex path (the stretched-triangle fix VSIMEM is on).
   If build 238's eviction keeps the heap away from the end and cutscenes look right, it was memory. The **black cutscenes** Gabriel
   saw may be the same failure or another: not located (no time stamps).
+
+## Build 239: split screen and player 2 marked in the logs; eviction covers unused preloaded programs (7 December 2026, runs 417-418)
+
+Gabriel: "tente fazer os logs marcarem quando a tela divide no coop se der, ou pelo menos ... quando entrar o player 2" and "no dock
+o clock sobe pra 1.9 GHz mais ou menos né?" (no: the Switch's CPU is 1020 MHz docked and handheld; 1785 is the system's boost for
+loading; ours runs 1224 in both, `[CLOCK]` cpu=1224.0 op=docked; the GPU is 768 MHz docked, 460.8 handheld).
+- **Split-screen signal found in existing logs:** frames.log's "merged tile groups" column: play session 1 frames with 2 groups had
+  5405 draws p50 against 2170 with 1 (the scene drawn twice) and 54 against 30 ms (18.5 against 33 frames/s); 3,391 frames, 185 s
+  in 46 spans (12 over 5 s). Consistent with split screen; unverified (no other marker).
+- **[SPLIT] (gl_backend.cpp, after plan_untile):** each change of 1 <-> 2 views held 30 replays prints `[SPLIT] replay N: the scene
+  is drawn twice (split screen) now (...); X s with 1 view before`; frames.log gets `# views N replay R t T`.
+- **[PADS] player N pressed Start (#k: joins, leaves or pauses)** for players 2-4 (kernel_stubs.cpp XamInputGetState), beside the
+  existing "the game reads player 2's controller".
+- **Eviction gap fixed:** programs built from the saved list that no draw looked up live only in g_prog_entries, so build 238
+  never evicted them; evict_programs now takes them first. Emulator run 418 (forced eviction): 1762 deleted, script done, 0 crash
+  lines. Run 417 (239 before this fix, plain play): 0 crash lines, no `[SPLIT]` (one player, no false change).
+- **Stutters by kind (play session 1, `[HITCH]` x frames.log groups):** compile waits 77 hitches / 153 s with one view and 8 / 7.5 s
+  split; other kinds 409 / 109 s one view, 7 / 0.9 s split. Split screen adds little stutter; first-time shader compiles dominate.
+  So the play profile's preload floor goes back to 512 MB (eviction now frees unused preloaded programs): more saved programs at
+  boot, fewer waits on revisits (expected, unmeasured).
+- **Play build restaged:** 239p NRO d56833cb... (58,476,741 B), env.txt 56c04d39... (23,196 B); ELF `keep/lotr-build239p-play-r239p.elf`;
+  `private/console/stage-play239.json`; read-me `keep/LEIA-ME-play-239p.md`.

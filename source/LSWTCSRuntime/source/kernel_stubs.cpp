@@ -11927,6 +11927,14 @@ PPC_FUNC(__imp__XamInputGetState) {
         static uint32_t packets[4] = {1, 1, 1, 1};
         static bool seen[4] = {};
         if (!seen[user]) { seen[user] = true; printf("[PADS] the game reads player %u's controller\n", user + 1); fflush(stdout); }
+        {   // Build 239: player 2-4's Start presses (joining, leaving or pausing the game), for the co-op logs.
+            static uint32_t starts[4] = {};
+            if ((pad.buttons & 0x0010) && !(last[user].buttons & 0x0010) && starts[user] < 200) {
+                ++starts[user];
+                printf("[PADS] player %u pressed Start (#%u: joins, leaves or pauses) at input poll %u\n", user + 1, starts[user], n);
+                fflush(stdout);
+            }
+        }
         if (lsw_guest::compare(&pad, &last[user], sizeof(pad)) != 0) { ++packets[user]; last[user] = pad; }
         if (q) {
             PPC_STORE_U32(q + 0, packets[user]);

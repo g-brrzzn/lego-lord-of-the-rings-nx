@@ -1,10 +1,13 @@
-# Handoff: where the work stands and where it goes next (7 December 2026, build 238p, play build with program eviction staged)
+# Handoff: where the work stands and where it goes next (7 December 2026, build 239p play build staged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **On the card: 239p play build (progress log "Build 239"):** 238's eviction + unused preloaded programs evicted too, preload floor
+  back to 512 MB, `[SPLIT]` (1 <-> 2 views) and `[PADS] player 2 pressed Start` lines, frames.log `# views N`. Split screen in
+  session 1: 18.5 against 33 frames/s (draws doubled). Read per view count next time.
 - **On the card: 238p play build (progress log "Build 238"):** idle GL programs evicted below 400 MB free (`LSWTCS_GLEVICTMB`,
   `LSWTCS_GLEVICTIDLE`); emulator-forced eviction ran clean (runs 415-416); console unverified. When its logs come: did a long
   session survive, `[GLEVICT]` counts, program-hold stutters after evictions, the heap trend; then the black cutscenes.

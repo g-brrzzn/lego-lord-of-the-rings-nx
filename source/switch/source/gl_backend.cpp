@@ -2998,6 +2998,15 @@ void evict_programs() {
     std::vector<std::pair<uint64_t, uint64_t>> old;   // (latest lookup, content key)
     for (const auto& kv : by_ckey)
         if (kv.second.first + idle < g_replays) old.emplace_back(kv.second.first, kv.first);
+    {   // Build 239: programs built from the saved list at boot that no draw has looked up yet are in g_prog_entries only; they go
+        // first (latest lookup 0).
+        std::lock_guard<std::mutex> lk(g_prog_mtx);
+        for (const auto& kv : g_prog_entries)
+            if (kv.second.state == kProgReady && kv.second.prog && !by_ckey.count(kv.first)) {
+                by_ckey[kv.first] = {0, kv.second.prog};
+                old.emplace_back(0, kv.first);
+            }
+    }
     if (old.empty()) {
         static uint32_t told = 0;
         if (told++ < 20) { printf("[GLEVICT] replay %llu: heap %u MB free (floor %u), nothing idle for %llu replays among %zu programs\n",
@@ -4262,6 +4271,7 @@ CamProbe cam_probe(const LswGpuFrame& f) {
 }
 // This replay's plan, for the frames.log columns and frame history: tile groups merged, walk-time copies drawn unmerged.
 uint32_t g_frame_groups = 0, g_frame_copies = 0;
+uint32_t g_split_views = 1;   // build 239: 1 or 2 views ([SPLIT], held 30 replays); frames.log writes "# views N" on each change
 
 // LSWTCS_ABCYCLE=seconds: cycles through LSWTCS_ABSTATES during play, so one session compares settings over the same
 // scenes without a restart per setting. Each state is any of M (tile merging on), A (audio threads first in the guest
@@ -4682,6 +4692,11 @@ void frame_log(const LswGpuFrame& f, uint64_t replay_ns) {
     if (op_mode != mode_logged) {
         mode_logged = op_mode;
         fprintf(fl, "# mode %s replay %llu t %.3f\n", op_mode ? "docked" : "handheld", (unsigned long long)g_replays, (now - t0) / 1e9);
+    }
+    static uint32_t views_logged = 1;
+    if (g_split_views != views_logged) {
+        views_logged = g_split_views;
+        fprintf(fl, "# views %u replay %llu t %.3f\n", g_split_views, (unsigned long long)g_replays, (now - t0) / 1e9);
     }
     static uint32_t ab_logged = 0;
     if (g_ab_changes != ab_logged) {
@@ -5319,6 +5334,23 @@ PresentSrc replay() {
         g_capture_frame=true;
     }
     g_frame_groups = ut.groups;
+    {   // Build 239 (7 December 2026): split screen. Play session 1 (docked co-op): frames with 2 merged tile groups had 5405 draws
+        // p50 against 2170 with 1 group (the scene drawn twice, two views; unverified as split screen but consistent) and 54 against
+        // 30 ms. [SPLIT] marks each change held for 30 replays (with the seconds of the previous view count); frames.log gets "# views N".
+        static uint32_t shown = 1, cand = 1, held = 0;
+        static uint64_t since_ns = 0;
+        const uint32_t views = ut.groups >= 2 ? 2 : 1;
+        if (views != cand) { cand = views; held = 0; }
+        if (cand != shown && ++held >= 30) {
+            const uint64_t now = gp_now();
+            printf("[SPLIT] replay %llu: the scene is drawn %s now (%u tile groups, %zu draws); %.1f s with %u view%s before\n",
+                   (unsigned long long)g_replays, cand == 2 ? "twice (split screen)" : "once (one view)", ut.groups, f.draws.size(),
+                   since_ns ? (now - since_ns) / 1e9 : 0.0, shown, shown == 2 ? "s" : "");
+            fflush(stdout);
+            shown = cand; since_ns = now;
+            g_split_views = shown;
+        }
+    }
     lsw_prof_note_draws(uint32_t(f.draws.size()));
     g_chain_draws = uint32_t(f.draws.size());
     rp_close(RP_PLAN, t_plan, t_plan_in);
