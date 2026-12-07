@@ -3551,4 +3551,12 @@ foliage test is still on the card, not run yet).
   each)`. Deleting returns nothing to newlib. Caveat: rpmalloc (every small allocation, `rpmalloc_switch.c`) keeps freed memory in
   its per-thread and global caches and never hands it back, so newlib's "in use" cannot fall either way. Build 243b adds a third
   round (fresh compiles after the deletes): if rpmalloc reuses the freed memory it grows less than the second round (run 426).
-
+- **Run 426 (build 243b, `LSWTCS_GLLEAKTEST=20`, emulator, 0 crash lines; `private/runs/run426-build243b`):** `links only +0.7 MB,
+  after deleting them +0.0 MB (kept 35 KB each); compile + link +65.6 MB, after deleting them +0.0 MB (kept 3359 KB each); again
+  after the deletes +10.1 MB`. The third round (20 fresh compiles after the deletes) grew 6.5 times less than the second: **rpmalloc
+  reuses the memory of deleted programs.** So the "nothing returned" of runs 415-416 and 425 is mostly rpmalloc's accounting (its
+  caches keep freed spans; newlib's "in use" never falls), and eviction does keep the heap down by reuse. Still ~0.5 MB per fresh
+  program is not reused (10.1 MB / 20), which fits the ~0.9 MB per compiled program of runs 415-416 in size; holder unknown
+  (Mesa's in-memory shader cache keyed by source, or rpmalloc's per-thread caches holding spans freed on another thread).
+  Consequence: the heap risk is the slow per-compile residue plus the peak of live programs and resources, not a full leak of each
+  program; the next measurement is the residue over a long session (compiled count against heap, eviction on and off).

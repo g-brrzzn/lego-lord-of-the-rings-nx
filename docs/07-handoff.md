@@ -9,8 +9,9 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   heap. Program eviction deletes programs but heap free does not rise (2395 deleted; free 796 -> 186 MB in 615 s handheld, then a
   plateau; no crash this time). The "495 KB per link" estimate was wrong. Find what grows: `[HEAPGL]` big blocks 1630 -> 2367 MB
   (Mesa BOs? textures ~186 MB, render targets ~180 MB) and small allocations. Steps: (1) emulator loop compiling and deleting the
-  same programs, reading `lsw_heap_free_mb` (does glDeleteProgram free anything, and when?); (2) per-kind big-block counters over a
-  session; (3) A/B eviction (`LSWTCS_GLEVICTMB=0`): it rebuilt ~700 programs (compile waits) for no visible memory gain.
+  same programs, reading `lsw_heap_free_mb` (done, runs 424-426: deleted programs' memory IS reused by rpmalloc, a fresh compile
+  after the deletes costs ~0.5 MB net instead of ~3.3 MB; the residue of ~0.5 MB per fresh program remains); (2) per-kind big-block
+  counters over a session; (3) A/B eviction (`LSWTCS_GLEVICTMB=0`): it rebuilt ~700 programs (compile waits) for no visible memory gain.
 - **On the card now: 242p combined test** (`profiles/lotr-console-combined.env`, read-me `keep/LEIA-ME-combined-242p.md`; progress
   log "Build 242"): default, `[` `]` (smoother foliage), `}` (grass far clip x0.25), `(` (soft shadows off), `)` (soft samples
   halved), `|` (in-game shadow ranges x0.5), `#` (god rays off), every 20 s, handheld, open world. When its logs come: frames/s and
