@@ -50,6 +50,43 @@ void detail_env() {
 int detail_pct(const std::atomic<int>& ab, int env) { return env > 0 ? env : ab.load(std::memory_order_relaxed); }
 }  // namespace
 
+// Build 241: grass patches. NuGrassPatch's serializer sub_8250A238 (r3 the patch, r4 the stream; field names from the image:
+// m_instanceCount at +172, m_farClipDistance at +292, a float) runs when a level's patches load. The A/B scales each patch's far clip
+// distance in place, with the same last-written check as the crowd floats. '{' x0.5, '}' x0.25; LSWTCS_GRASSFAR=percent forces it.
+namespace {
+std::atomic<int> g_grass_ab{100};
+int g_grass_applied = 100;
+bool g_grass_dirty = false;
+std::vector<CrowdLod> g_grass;   // same record as the crowd floats; guarded by g_crowd_mu
+unsigned g_grass_logged = 0;
+}  // namespace
+extern "C" void lsw_grass_ab_set(int far_pct) {
+    static const int env = [] { const char* e = getenv("LSWTCS_GRASSFAR"); return e ? atoi(e) : -1; }();
+    g_grass_ab.store(env > 0 ? env : far_pct, std::memory_order_relaxed);
+}
+extern "C" PPC_FUNC(__imp__sub_8250A238);
+PPC_FUNC(sub_8250A238) {
+    const uint32_t patch = ctx.r3.u32;
+    __imp__sub_8250A238(ctx, base);
+    if (!guest_ptr_ok(patch)) return;
+    const uint32_t addr = patch + 292u;
+    const uint32_t bits = PPC_LOAD_U32(addr);
+    const float far = u2f(bits);
+    if (!(far > 0.0f && far < 1.0e6f)) return;
+    std::lock_guard<std::mutex> lk(g_crowd_mu);
+    bool found = false;
+    for (CrowdLod& c : g_grass)
+        if (c.addr == addr) { found = true; if (bits != c.last_bits) { c.orig = far; c.last_bits = bits; } }
+    if (!found) g_grass.push_back({addr, far, bits});
+    g_grass_dirty = true;
+    if (g_grass_logged < 40) {
+        ++g_grass_logged;
+        printf("[DETAIL] grass patch %08X: far clip %g, %u instances (entry %zu)\n", patch, (double)far,
+               PPC_LOAD_U32(patch + 172u), g_grass.size());
+        fflush(stdout);
+    }
+}
+
 extern "C" void lsw_detail_ab_set(int crowd_pct, int far_pct, int special_pct) {
     g_detail_ab_crowd.store(crowd_pct, std::memory_order_relaxed);
     g_detail_ab_far.store(far_pct, std::memory_order_relaxed);
@@ -115,6 +152,21 @@ static void lotr_detail_tick(uint8_t* base) {
                 printf("[DETAIL] crowd LOD distances at %d %% (was %d): %zu written, %zu dropped (changed under us), %zu kept\n", crowd,
                        g_crowd_applied, written, dropped, g_crowd.size());
             g_crowd_applied = crowd; g_crowd_dirty = false;
+        }
+        const int grass = g_grass_ab.load(std::memory_order_relaxed);
+        if (grass != g_grass_applied || g_grass_dirty) {
+            size_t written = 0, dropped = 0;
+            for (size_t i = 0; i < g_grass.size();) {
+                CrowdLod& c = g_grass[i];
+                if (PPC_LOAD_U32(c.addr) != c.last_bits) { g_grass[i] = g_grass.back(); g_grass.pop_back(); ++dropped; continue; }
+                const uint32_t nb = f2u(c.orig * (float)grass / 100.0f);
+                if (nb != c.last_bits) { PPC_STORE_U32(c.addr, nb); c.last_bits = nb; ++written; }
+                ++i;
+            }
+            if (grass != g_grass_applied)
+                printf("[DETAIL] grass far clip at %d %% (was %d): %zu written, %zu dropped (changed under us), %zu kept\n", grass,
+                       g_grass_applied, written, dropped, g_grass.size());
+            g_grass_applied = grass; g_grass_dirty = false;
         }
     }
     const uint32_t lvl = PPC_LOAD_U32(0x83123774u);

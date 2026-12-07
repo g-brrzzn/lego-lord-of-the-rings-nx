@@ -69,6 +69,7 @@ struct Bridge {
   uint32_t fetch[192];
   alignas(16) float fetch_derived[32 * 4] = {};   // lsw_glsl_fold.h
   uint32_t derived_words[32][4] = {};             // what each slot of it was computed from
+  float derived_extra = 0.0f;                     // build 241: the foliage bias the slots were computed with
   uint32_t sys_token = 0, vs_float_token = 0, ps_float_token = 0, derived_token = 0, next_token = 0;
 };
 
@@ -677,8 +678,24 @@ void fill_vertex_ranges(const RegisterFile& regs, const SpirvShader& vs, LswGpuD
   }
 }
 // Slots holding vertex fetches stay zero, so a new vertex buffer does not make a new block.
+// Build 241 (Gabriel, 7 December 2026: foliage and capes look jagged, "tirar detalhe e deixar a folhagem lisa"): alpha-tested draws
+// with depth testing (leaves, grass, cut-out cloth; not the HUD, which draws without depth) read their textures this many quarter
+// mips coarser. A coarser mip's alpha is averaged, so the cut-out edge is smoother and shimmers less; the colour is blurrier, and
+// fewer texels are read. A/B letters '[' (+1 mip) and ']' (+2 mips); LSWTCS_FOLIAGEBIAS=quarters forces it in every state.
+std::atomic<int> g_foliage_bias_q{0};
 void fill_fetch_derived(Bridge& b, const uint32_t* regs_in) {
   bool changed = false;
+  {
+    const RegisterFile& regs = *reinterpret_cast<const RegisterFile*>(regs_in);
+    const auto cc = regs.Get<reg::RB_COLORCONTROL>();
+    const int q = g_foliage_bias_q.load(std::memory_order_relaxed);
+    const float extra = (q && cc.alpha_test_enable && cc.alpha_func != xenos::CompareFunction::kAlways &&
+                         regs.Get<reg::RB_DEPTHCONTROL>().z_enable) ? float(q) * 0.25f : 0.0f;
+    if (extra != b.derived_extra) {
+      b.derived_extra = extra;
+      std::memset(b.derived_words, 0xFF, sizeof b.derived_words);   // recompute every texture slot with the new bias
+    }
+  }
   for (uint32_t slot = 0; slot < 32; ++slot) {
     const uint32_t* words = &regs_in[XE_GPU_REG_SHADER_CONSTANT_FETCH_00_0 + slot * 6];
     const uint32_t type = words[0] & 3u;
@@ -692,6 +709,7 @@ void fill_fetch_derived(Bridge& b, const uint32_t* regs_in) {
       continue;
     }
     lsw_fetch_derived(words, out);
+    out[2] += b.derived_extra;
     changed = true;
   }
   if (changed || !b.derived_token) b.derived_token = ++b.next_token;
@@ -1103,6 +1121,10 @@ extern "C" void lsw_packruns_ab_set(int old) {
   g_packruns_old_ab.store(old ? 1 : 0, std::memory_order_relaxed);
   static const bool env_off = [] { const char* e = getenv("LSWTCS_PBSKIP"); return e && e[0] == '0'; }();
   lsw_pbskip_set(!old && !env_off);
+}
+extern "C" void lsw_foliage_bias_set(int quarters) {
+  static const int env = [] { const char* e = getenv("LSWTCS_FOLIAGEBIAS"); return e ? atoi(e) : -1; }();
+  g_foliage_bias_q.store(env >= 0 ? env : quarters, std::memory_order_relaxed);
 }
 extern "C" void lsw_prep_memo_set(int on) { g_prep_memo_on.store(on != 0 && !g_prep_memo_broken, std::memory_order_relaxed); }
 

@@ -3395,3 +3395,42 @@ test) and that foliage and capes look jagged. Logs: `private/runs/console-detail
   `private/console/stage-play240.json`; read-me `keep/LEIA-ME-play-240p.md` (memory note corrected). Eviction left on (default
   400 MB floor): it frees nothing measurable but the heap plateaued at 186 MB here; whether it helps or only adds recompiles needs an
   A/B (`LSWTCS_GLEVICTMB=0`).
+
+## Build 241: smoother foliage (alpha-tested textures a mip coarser) and grass far clip as A/B letters; web search; the game's own quality knobs listed (7 December 2026)
+
+Gabriel: foliage and capes look jagged, "talvez tirar detalhe e deixar a folhagem lisa seria uma ideia boa"; "tente pesquisar na
+internet se tem algo sobre objetos ... às vezes tem algum port de Switch que nos dê dicas pra otimizar esse jogo". The white disc
+beside the prompt is right (Gabriel), not a bug.
+- **Web search (little that applies):** LEGO LOTR was never released on Switch. The Xenia patch repo (xenia-canary/game-patches)
+  has no file for 5752081D; its two LEGO files (TCS: swear filter; Clone Wars: 60 frames/s byte) hold nothing about detail.
+  Coverage of TT's Switch ports (Skywalker Saga, City Undercover, Worlds, 2K Drive) names the usual cuts: lower resolution
+  (Skywalker Saga 576p handheld), short draw distance, lower textures and LOD, fewer shadows. No TT engine notes or LOTR config
+  files found; TCRF's LOTR page was unreachable from here.
+- **The game's own knobs (strings of `private/image.bin`, new `tools/str_xref.py`: string address, pointers to it, lis/addi in the
+  generated code):**
+  - **Crowd zone (NuMechKrawlieZone, registered by sub_827F0890):** `Quality Scalar (Wii)` at +84, `Quality Scalar (PS3)` at +88,
+    `Max No. Krawlies` at +92: the PS3 and Wii builds scale crowd size by a per-zone factor; the 360 code likely never reads them.
+    A crowd-size lever for battle levels (Helm's Deep, Pelennor), not Hobbiton. Instances not reached yet.
+  - **Grass (NuGrassPatch, serializer sub_8250A238, r3 the patch):** m_instanceCount at +172, m_farClipDistance at +292 (float),
+    m_gridElementCount / Size, wind fields; the editor's GrassPatch has `Far clip distance` at +340 (sub_826FAE00).
+  - **Unfollowed:** `Soft Shadows` (sub_824FCEE8, sub_826F8558) with m_SoftShadowsSampleCount, m_SoftShadowsEnabled, the five
+    shadow map ranges in game and in cutscenes (GPU, handheld); `God Rays High Quality` (sub_82721030); `Resolution LOD`
+    (sub_827EF6F8); `disable_split_screen_motion_blur`; `Use x2 Res` / `Use x4 Res` (crowd zone).
+- **Build 241, letters:**
+  - `[` / `]`: draws with the alpha test on (function not "always") and depth testing (leaves, grass, cut-out cloth; not the
+    HUD) read every texture +1 / +2 mips coarser: `fill_fetch_derived` (gl_bridge.cc) adds the bias to the fetch's LOD bias uniform
+    (lsw_fetch_derived .z, which every folded texture() call passes as its bias). A coarser mip averages the alpha, so cut-out edges
+    are rounder and shimmer less; colours blur; fewer texels read (GPU, expected small). `LSWTCS_FOLIAGEBIAS=quarters` forces it.
+  - `{` / `}`: every NuGrassPatch's far clip x0.5 / x0.25 (override of sub_8250A238 records each patch; `lotr_detail_tick` rescales
+    with the last-written check; `[DETAIL] grass` lines). `LSWTCS_GRASSFAR=percent` forces it.
+  - lotr_fn_counts.inc regenerated (`tools/gen_fn_counts.py 82480000 82640000 82CA8000 82CAE000 --timed tools/tick_prof_fns.txt`):
+    it wrapped sub_8250A238 too (a second definition would not link); indices shift by one.
+- **Emulator (runs 421-422, build 241):** run 421 (perf, `1i375@*6<]` / `@*6<}`): script done, level at 191 s, 0 crash lines, states
+  switch; `[DETAIL] grass far clip` lines report 0 patches (the Prologue has no grass), so whether sub_8250A238 is the load path is
+  for the open world to show. Run 422 (picture, `LSWTCS_FOLIAGEBIAS=8`): the composite capture is striped garbage, and so is the
+  last picture run before it (5 December, no bias): the emulator's captures are unusable now (pre-existing), the console judges
+  the look.
+- **Foliage test staged (241p + `profiles/lotr-console-foliage.env`):** the play profile with `1i375@*6<`, `[`, `]`, `{`, `}` every
+  20 s and `LSWTCS_ABTOGGLE` = `]`, `[` (hold L + R, click the left stick) for Gabriel's side-by-side look. NRO fccd300c...
+  (58,480,837 B), env.txt 1cd556a8... (23,910 B); ELF `keep/lotr-build241p-foliage-r241p.elf`; `private/console/stage-foliage241.json`;
+  read-me `keep/LEIA-ME-foliage-241p.md`.

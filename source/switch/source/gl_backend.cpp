@@ -4285,6 +4285,8 @@ uint32_t g_ab_changes = 0;
 // fault that shows in one place: the tester stands there and steps through the suspects.
 extern "C" void lsw_cpu_clock_set(unsigned mhz);
 extern "C" void lsw_detail_ab_set(int crowd_pct, int far_pct, int special_pct);   // lotr_detail.inc (build 237, LOTR)
+extern "C" void lsw_grass_ab_set(int far_pct);       // lotr_detail.inc (build 241): '{' grass patch far clip x0.5, '}' x0.25
+extern "C" void lsw_foliage_bias_set(int quarters);  // gl_bridge.cc (build 241): '[' alpha-tested textures +1 mip, ']' +2
 extern "C" void lsw_gpu_boost_set(bool on);   // hw_monitor.cpp (log92, state v)
 extern "C" void lsw_gpu_mem_set(bool m1600);  // hw_monitor.cpp (build 217, state 7)
 uint64_t g_ab_since_ns = 0;   // gp_now() when the current A/B state began (build 217, LSWTCS_SHOTSTATES)
@@ -4558,6 +4560,8 @@ void ab_cycle_tick() {
     lsw_cpu_clock_set(has('>') ? 1785u : has('<') ? 1224u : 0u);   // < > (build 234): CPU 1224 / 1785 MHz (hw_monitor.cpp), off by default
 #ifdef LSW_GAME_LOTR
     lsw_detail_ab_set(has('_') ? 25 : has('-') ? 50 : 100, has('?') ? -400 : has('.') ? -800 : has('/') ? 50 : 100, has(':') ? 50 : 100);
+    lsw_grass_ab_set(has('}') ? 25 : has('{') ? 50 : 100);
+    lsw_foliage_bias_set(has(']') ? 8 : has('[') ? 4 : 0);
     // build 240: _ crowd LOD distances x0.25; . farclip capped at 800 units, ? at 400 (lotr_detail.inc)   // - / : (build 237): crowd LOD distances, farclip, special_draw_distance x0.5 (lotr_detail.inc)
 #endif
     lsw_gpu_boost_set(has('v'));   // v (log92): handheld GPU at 460.8 MHz, the official configuration 0x92220008 (hw_monitor.cpp)

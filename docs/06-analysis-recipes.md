@@ -513,3 +513,4 @@ what it showed, and why it works.
 | `tools/hwprof_classes.py` | One thread's hwprof samples by class (blocked, runtime, guest code), guest code by place and leaf-instruction kind, and loads/stores by base register (recipe 41) |
 | `tools/glpass_sum.py` | GPU ms per pass (draws and resolves) averaged over a run's logged replays, by pass index or target signature (recipe 42) |
 | `tools/glgpu_parts.py` | `[GLGPU]` frame parts (GPU total, plain draws, clear rectangles, resolves) per A/B state from window medians, with a rough 90 % interval against `--base` |
+| `tools/str_xref.py` | A string of the image: its address, big-endian pointers to it (with the next word, a handler in key tables) and the generated functions that build it with lis + addi (recipe 44) |

@@ -1,4 +1,4 @@
-# Handoff: where the work stands and where it goes next (7 December 2026, build 240p play build staged)
+# Handoff: where the work stands and where it goes next (7 December 2026, build 241p foliage test staged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
@@ -11,7 +11,14 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   (Mesa BOs? textures ~186 MB, render targets ~180 MB) and small allocations. Steps: (1) emulator loop compiling and deleting the
   same programs, reading `lsw_heap_free_mb` (does glDeleteProgram free anything, and when?); (2) per-kind big-block counters over a
   session; (3) A/B eviction (`LSWTCS_GLEVICTMB=0`): it rebuilt ~700 programs (compile waits) for no visible memory gain.
-- **On the card now: 240p play build** (the detail test's NRO + `profiles/lotr-console-play.env`, read-me `keep/LEIA-ME-play-240p.md`).
+- **On the card now: 241p foliage and grass test** (`profiles/lotr-console-foliage.env`, read-me `keep/LEIA-ME-foliage-241p.md`):
+  states default, `[` (alpha-tested textures +1 mip), `]` (+2), `{` (grass far clip x0.5), `}` (x0.25) every 20 s; the A/B toggle
+  (L + R + left stick) holds `]` then `[` for Gabriel's look. Read: frames/s and `[GLGPU]` per state in draws-matched windows,
+  `[DETAIL] grass` lines (are there patches in Hobbiton, what far clip), Gabriel's verdict on the look. After it, the play env.txt
+  goes back (`profiles/lotr-console-play.env`; if `[`/`]` is liked, put it in the play default).
+- **Game knobs found, not used yet (progress log "Build 241"):** crowd zone `Quality Scalar (PS3/Wii)` (+88/+84) and
+  `Max No. Krawlies` (+92) for battle levels; soft shadows (sample count, enable) and shadow map ranges; god rays quality;
+  `tools/str_xref.py` finds a string's users.
 - **Detail letters done, no effect:** farclip caps `.` `?` and crowd LOD `_` cut no draws even in the open world (draws-matched
   equal). The farclip is the projection's far plane, not a CPU cull: the cap clipped the sky (Gabriel's "black circle", shot_5758 in
   state `.`). Off everywhere. Fewer objects would need the game's culling or spawn counts (crowd size: spawner +92, not reached).

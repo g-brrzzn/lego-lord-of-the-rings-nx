@@ -66,6 +66,8 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 | G-buffer tile copies handed over as one per target (`*`, region_finish) | gl_rt.inc, gl_backend.cpp | GPU -1.39 ms (shown, gameplay 25); default since 236 |
 | CPU 1224 MHz in the default (`<`) | hw_monitor.cpp, gl_backend.cpp | default since 237 (Gabriel's choice); gameplay 26: +14 % frames/s against 1020 at 3/4 (shown) |
 | Crowd LOD, farclip, special draw distance x0.5 (`-` `/` `:`) | lotr_detail.inc | gameplay 26: no effect in the Prologue; open-world test (240p, caps 800/400, crowd x0.25): no effect on draws; the farclip is the far plane (the cap blacks out the sky); off |
+| Alpha-tested textures +1/+2 mips (`[` `]`, smoother foliage) | gl_bridge.cc fill_fetch_derived | built (241), foliage test |
+| Grass patch far clip x0.5/x0.25 (`{` `}`) | lotr_detail.inc (sub_8250A238) | built (241), foliage test |
 | Free XAudio thread on core 3 (`@`) | kernel_stubs.cpp | render replay 40.5 -> 33.0 ms (shown, gameplay 25); default since 236 |
 | CPU at 1785 / 1224 MHz (`>` / `<`) | hw_monitor.cpp | +11.3 % / +6.1 % frames/s at full scale (shown, gameplay 25); GPU-bound after; not default (overclock) |
 
