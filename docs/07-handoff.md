@@ -8,6 +8,10 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 - **On the card: 238p play build (progress log "Build 238"):** idle GL programs evicted below 400 MB free (`LSWTCS_GLEVICTMB`,
   `LSWTCS_GLEVICTIDLE`); emulator-forced eviction ran clean (runs 415-416); console unverified. When its logs come: did a long
   session survive, `[GLEVICT]` counts, program-hold stutters after evictions, the heap trend; then the black cutscenes.
+- **Session 1 explored (progress log "Play session 1 explored further"):** docked the main thread holds the frame (33.3 ms
+  p50, replay 22); frame time ~+10 ms per 1000 draws (1000-2000 draws 50 frames/s, 3000-4000 26, 5000-7000 17.5). Capture 36846 (a
+  cutscene, 29 s before the out-of-memory abort) is total garbage (stretched flat triangles): memory suspected, unverified; check
+  cutscenes in 238p's logs.
 - **PRIORITY (play sessions 1-2, progress log "Play sessions 1-2 analysed"): long sessions crash when the host heap runs out**
   (~23 min docked in the open world; 4.5 min when every saved program was compiled at boot). Linked GL programs keep ~495 KB each
   (~870 MB for 1750). Build program eviction under memory pressure (and/or cut the 495 KB a link keeps); then the stutters: shader

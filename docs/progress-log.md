@@ -3295,3 +3295,24 @@ Gabriel: "Sim, conserta" (the host-heap crash of play sessions 1-2).
   `keep/lotr-build238p-play-r238p.elf`; `private/console/stage-play238.json`; read-me `keep/LEIA-ME-play-238p.md`. To read from
   its logs: `[GLEVICT]` (when, how many, heap after), `[HEAP]` over time, `[GLWAIT]`/`[HITCH]` program holds after evictions,
   whether a long open-world session survives.
+
+## Play session 1 explored further (docked, co-op, 237p; 7 December 2026)
+
+Gabriel: "agora faz aquele passo 2 ... de exploração".
+- **Who holds the frame docked:** the main thread (`tools/chain_states.py`, 477 windows of 1300+ draws): game span p50 33.3 ms,
+  render replay 22.0, present 0.7. Docked's GPU (768 MHz) leaves the render side at ~22 ms; the frame is the game thread's, as in
+  handheld at 1224 MHz (38.7 there, with the Prologue's heavier scene).
+- **Frame time follows the draw count** (frames.log, after 120 s, frames under 500 ms): 1000-2000 draws 20.0 ms p50 (50 frames/s;
+  10,879 frames), 2000-3000 32.0 (31), 3000-4000 39.0 (26; 7,302 frames), 4000-5000 45.0 (22), 5000-7000 57.0 (17.5; 2,261 frames),
+  7000+ 78 ms. About +10 ms per 1000 draws, so the game thread's cost is per object drawn. Split screen (two views) should sit in
+  the upper bins, but the log has no split marker: not separated (unverified). Lighter open-world areas already exceed 30 frames/s.
+- **Capture 30006 (1075 s, 1221 draws):** the "New Characters Available to Buy" screen: two portraits, a few coloured circles, the
+  rest empty circles and padlocks. Empty circles may be characters not yet met (normal) or missing portraits: Gabriel to say.
+  `[GLSHOT]` err 0x502.
+- **Capture 36846 (1367 s, 6880 draws, letterboxed = a cutscene):** the whole picture is garbage: huge stretched triangles in flat
+  pink, yellow, grey and black, nothing of the scene recognisable. 29 s before the abort; the heap was then at ~2995 MB of 3090 in use
+  (94-125 MB free); the capture's RESDUMP met bad_alloc (caught), `[GLSHOT]` err 0x501. No GL_OUT_OF_MEMORY or driver failure
+  lines, `[VFBOUNDS]` 0 over-reads in the frames before. **Suspect (unverified):** allocations failing near the heap's end (Mesa
+  buffers, the arena) corrupting a cutscene's geometry; or a cutscene-only vertex path (the stretched-triangle fix VSIMEM is on).
+  If build 238's eviction keeps the heap away from the end and cutscenes look right, it was memory. The **black cutscenes** Gabriel
+  saw may be the same failure or another: not located (no time stamps).
