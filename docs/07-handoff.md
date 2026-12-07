@@ -22,8 +22,8 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   4. Crowd at the Wii's scale: find the NuMechKrawlieZone instances (the class registered by sub_827F0890; its constructor or
      property loader), read `Quality Scalar (Wii)` (+84) and scale `Max No. Krawlies` (+92); test in a battle level.
   5. Price the sky pass (`tools/glpass_sum.py`) for a "sky later" change.
-  6. Then the research's top idea: native replacements with a guard for the hottest main-thread functions (progress log "Other
-     Xbox 360 -> Switch recomps researched").
+  6. Then the research's ideas in order: `docs/08-plan-30fps-handheld.md` section E (E1 guarded native replacements of the
+     hottest main-thread functions first; E3 texture cache vs the heap).
 - **On the card now: 241p foliage and grass test** (`profiles/lotr-console-foliage.env`, read-me `keep/LEIA-ME-foliage-241p.md`):
   states default, `[` (alpha-tested textures +1 mip), `]` (+2), `{` (grass far clip x0.5), `}` (x0.25) every 20 s; the A/B toggle
   (L + R + left stick) holds `]` then `[` for Gabriel's look. Read: frames/s and `[GLGPU]` per state in draws-matched windows,

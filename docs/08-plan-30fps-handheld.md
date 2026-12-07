@@ -245,3 +245,23 @@ thread's (span 38.7 ms, CPU 32.7, GPU 30): the plan's next target is its span (-
 
 **Other ideas from the research (unpriced):** shadow maps at lower resolution or fewer cascades (the passes ~3.7 ms, partly vertex
 work); the additive effect PS 4AC0A42C (2.6-3.9 ms, fill) at lower resolution or off; post chain (bloom/blur) at lower resolution.
+
+## E. Ideas from other Xbox 360 -> Switch recomps (7 December 2026; Gabriel: "anota essas promessas ... continuamos a atacar elas amanhã")
+
+Source: `nx-mod/xbox360-nx` (NFS:MW on the Switch, `docs/performance-history.md`, `docs/native-renderer.md`); details in the progress
+log ("Other Xbox 360 -> Switch recomps researched"). Ranked; each gets an A/B switch and a console measure like everything else.
+
+| # | Idea | Chain | Their result | First step here | Status |
+|---|---|---|---|---|---|
+| E1 | Native C++ replacements of the hottest main-thread guest functions, behind a guard (both run for the first 50k-200k calls, then 1 in 4,096; original result used; first difference turns the native one off; keep FMA shapes; compare only registers read later) | main thread (holds handheld at 1224: span 38.7 ms, CPU 32.7) | +4 % average, frames >= 60 ms -70 % | pick 2-3 functions by own time (tick trees 223-227: 82811780 linked-list walk ~4 ms under 82495BA8; 82769148), write the guard once | todo |
+| E2 | Shadow cuts: no vegetation (alpha-tested draws) in shadow maps, cheaper 3x3 PCF, shadow pass without loading old contents; plus the game's own knobs (soft shadow samples/enable, shadow map ranges) | GPU | part of 60 -> 33 ms | fields via `tools/str_xref.py` (recipe 44), letters in tomorrow's combined test | todo (tomorrow) |
+| E3 | Texture cache limit: theirs grew ~20 MB / 40 s without one (streamed textures at new addresses); 512 MB cap, release unused for 120 frames | memory (the heap crash) | crash gone | log GL texture count and bytes over a session against heap free; compare with evict_textures | todo |
+| E4 | The game's busy-waits in its D3D layer replaced by real waits | main thread CPU | part of step 5 | hwprof: main-thread samples in 0x82D00000-0x82D30000 loops | todo |
+| E5 | Sky dome drawn later in the frame (early depth rejects it) | GPU | ~3 ms | price LOTR's sky pass with `tools/glpass_sum.py` | todo (tomorrow) |
+| E6 | deko3d renderer with a shader library built on the PC from the disc | stutter, memory, docked CPU | same average GPU, no pipeline stalls, higher floor, NRO -37 % | re-read `docs/02-renderer-decision.md` against their `docs/HowToDeko3d.md`, sa2-nx's guide, Thorhax's reference | large; decide after E1-E5 |
+| E7 | The D3D state of each draw passed as one marker instead of ~14 PM4 packets | main thread + replay parse | part of step 7 | needs the game's D3D state dump hooked | later |
+
+Already done or tried (no need to repeat): one pass instead of tiling, resolves without copies, ZCULL (no gain: alpha-tested depth
+writers), inlining/LTO and function ordering (no gain in TCS), PGO, reduced internal scale, GPU at 460.8 MHz, constants by
+differences.
+
