@@ -3896,3 +3896,58 @@ states and adds the shadow letters.
   `"`, `\`, `>'\`; the A/B toggle holds `\` then `"` (free play only, for Gabriel's look); `[GPUWALK]` on. Questions: frames/s per
   state per place (does any reach 30?), the cascades' price per chain, whether the first group is the nearest (his character's
   shadow stays in `\`), and whether distant shadows going is acceptable to him.
+
+## Console test 248p-shadows analysed: no shadow cascades +12 % frames/s in the open world (shown), the near cascade alone +8 %; CPU 1785 +28 %; Gabriel wants no shadows (7 December 2026)
+
+Gabriel: "trouxe os logs. pode continuar. alias, prefiro até esteticamente tirar as sombras do jogo, nem precisa carregar só as
+proximas, pode tirar mesmo." Session 623 s, handheld, 4-core forwarder, charger on (SoC 33-40 C, no thermal drop; `[CLOCK]` shows
+1785 / 768 MHz held in their states), 0 crash lines; 32 windows of 20 s (the cycle's order is shuffled per round); no `[ABTOGGLE]`
+presses. Logs: `private/runs/console-shadows-build248p` (ELF hardlinked, LZX). No story level was recognised: the session shows the
+open world's still view (two camera spots, 140-480 s) and, after a walk, a heavier spot (540-620 s, ~8,300 recorded draws; whether
+that was a level is not known from the log).
+- **Frames/s (`tools/still_windows.py`), still block at camera (329.7, -15.3, -32.4), 240-480 s, two windows a state, windows of one
+  state within 0.6 % of each other:** default 16.63 / 16.61 (16.62; 6,200 recorded draws), `"` 18.68 / 18.58 (18.63, **+12.1 %**;
+  4,823 recorded), `\` (build 248: the first cascade kept) 17.92 / 17.93 (+7.9 %), `>` 21.26 / 21.19 (+27.7 %), `>'` 19.79 / 21.22
+  (+23 %, one low window), `>'\` 22.88 / 22.88 (+37.7 %). First spot (323.9, -8.1, -53.2), one window each: default 17.22, `\`
+  18.45 (+7.1 %), `>'` 21.93 (+27.4 %), `>'\` 22.81 (+32.5 %). Heavier spot (~8,300 draws): default 12.67, `>` 16.86 (+33 %), `>'`
+  16.87, `\` 13.83 (+9.2 %); `"` only while the camera turned. No state reaches 30; the best is `>'\` at 22.9.
+- **The GPU at 768 MHz gave nothing here** (`>'` = `>`): the open world is CPU-bound in every chain.
+- **Chains (`tools/window_chains.py`, same block, medians a replay):** default replay 48.8 ms (render CPU 35.8, main 32.5, sched 1
+  18.2, sched 7 33.5, Mesa 26.1, GPU 33.0-33.4 ms); `"` replay 39.1 (-9.7 ms, -20 %), render 29.9, main 32.0, sched 1 18.1 (the walk
+  still parses the cascade packets), sched 7 28.3 (-5.2), Mesa 19.3 (-6.8), GPU 26.9 (-6.3). The turn (sched 1 + 7) 51.7 -> 46.4 ms
+  of a 60.2 -> 53.7 ms frame: it still holds the frame, so the render side's larger cut shows only as far as the turn falls.
+- **`[SHADOWSKIP]`:** 3 cascade groups a frame everywhere; the first is the smallest (324-341 draws against 510-561 and 440-488 at the
+  still spot; 275 / 447-474 / 538-553 at the heavier one), so build 248's guess (first = nearest) holds for the draw counts.
+- **Decision:** Gabriel prefers the game without shadows, and `"` measured +12.1 % (shown: the windows agree within 0.6 %): `"` is in
+  the default state from build 249 (gl_backend.cpp's built-in default and `profiles/lotr-console-play.env`), off with
+  `LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6<` or `LSWTCS_SHADOWSKIP=0`. The near-cascade variant is not
+  used (`\` keeps its meaning, reachable only in a state without `"`).
+
+## Build 249: no shadows by default (`"`); the game-side cascade cut tried and dropped; letter `|` skips the open world's early 512x512 render; test 249p-reflect staged (7 December 2026, runs 439-440)
+
+- **Default:** `"` (every shadow cascade skipped at record, build 248) is in gl_backend.cpp's built-in default state
+  (`MPSHBIkwregdqnbmyz1i375@*6<"`) and in `profiles/lotr-console-play.env`, by Gabriel's choice and 248p's +12.1 %. The shadows come
+  back with `LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6<` or `LSWTCS_SHADOWSKIP=0`. `\` keeps build 248's meaning (all but the
+  first cascade), only reachable in a state without `"`.
+- **The game-side cut failed (run 439, emulator, states D, D", D"\ with the then-new `\`):** the count NuLightDescNextGen +896
+  (m_DynamicCascadesCount) was set to 0 in every desc the serializer sub_82461DE8 loaded and sub_82461B60 copied (44-49 descs, all
+  word0 8204A8E0, count 3, thresholds 30), re-applied once a frame; `[SHADOWSKIP]` still counted 3 cascade groups (157-179 / 485-611 /
+  499-519 draws) in `"\`. Every logged desc has m_EnableDynamicCascadeSizes (u8 +883) = 0, so the dynamic count is not what the
+  renderer reads; 242p had already shown that the ranges +752 (5 0 0 0 0) change nothing either. A constructor hook (sub_824619C8)
+  and a zero-at-copy were written and then reverted with the rest before they ran: with the dynamic flag off, they would not have
+  reached the count either. Writers of a similar block (+884..+908) are in sub_82538810, a render-side struct with another layout
+  (stores from r7 +0..+12); its caller (ppc_recomp.40.cpp:30494) was not followed. Left for later: the cut on our side already gives
+  the record/replay/GPU part; the game's own part (its cascade culling and packet writes, the walk's parse) stays.
+- **Letter `|` (reused; builds 242-248: light ranges x0.5, which cut nothing; that patch is now `LSWTCS_LIGHTAB=4` only):** the open
+  world's first large pass, the scene render resolved right after to 512x512 and a mip chain (246p-sync replay 4200: pass 2, pitch
+  1280, no MSAA, colour 0 only at EDRAM base 0, depth base 1328, 538 draws of ~3,460; probably the water reflection), skipped at record
+  like `"`. Picked: colour and depth on (mode 4), colour 0 written, pitch 1280, no MSAA, colour base 0, depth base 1328, not a
+  rectangle or quad list, before the frame's first draw at depth base 1536 (pre-pass and G-buffer), in a frame whose previous frame
+  had such draws (menus, loads and frames without the pre-pass untouched; the HUD's late passes share 0 / 1328 but follow the
+  G-buffer). The clear and the resolves still run, so the 512x512 texture holds the clear colour. `[EARLYSKIP]` lines (draws picked a
+  frame, letter off too); `LSWTCS_EARLYSKIP=1/0` forces it. With the cascades gone it is ~24 % of the open world's remaining GL draws.
+- **`[GLPASS]` prints each pass's largest viewport** (`| vp WxH`, clear quads left out), to confirm on the console that the early
+  pass is a 512x512 render and to find the next pass kinds.
+- **Run 440 (emulator, Prologue level, `LSWTCS_EARLYSKIP=1`): started, result not yet read** (checks that `|` picks nothing outside
+  the open world and nothing breaks). PGO build 249p and the 249p-reflect staging are not done yet; the profile
+  `profiles/lotr-console-reflect.env` and the read-me draft `keep/LEIA-ME-reflect-249p.md` are written.

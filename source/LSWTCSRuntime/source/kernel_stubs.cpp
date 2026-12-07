@@ -7512,9 +7512,13 @@ static void lotr_vsstale_check(const LswGpuDraw& d) {
 // the sun's three cascades are depth-only passes at surface pitch 960 without MSAA: 316 + 502 + 438 = 1,256 draws (36 %); in the
 // Prologue level 1,034 of 1,796 (54 %, emulator run 431; tools/glpass_kinds.py). A skipped cascade draw is neither prepared, recorded nor replayed (the walk still parses it and the game
 // still issues it); the cascade's clear and resolve still run, so its slot of the shadow atlas holds the cleared depth and nothing in its
-// range is shadowed. Letter '"': every cascade (the whole price); letter '\': the frame's first cascade kept (taken to be the nearest:
-// 316 draws against 502 and 438), the later ones skipped, so distant shadows go. [SHADOWSKIP] lines: cascade groups and draws of a
-// frame. LSWTCS_SHADOWSKIP=1 (all) / 2 (all but the first) forces it for every state. Returns true (skip) for a draw of a skipped cascade.
+// range is shadowed. Letter '"': every cascade (the whole price); letter '\': the frame's first cascade kept (the nearest: the smallest
+// group on the console, 324-341 draws against 510-561 and 440-488), the later ones skipped. Console 248p (open world, still): '"' +12 %
+// frames/s (shown), '\' +8 %; Gabriel prefers no shadows at all, so '"' is in the default state from build 249. [SHADOWSKIP] lines:
+// cascade groups and draws of a frame. LSWTCS_SHADOWSKIP=1 (all) / 2 (all but the first) / 0 (none) forces it for every state.
+// Returns true (skip) for a skipped cascade draw. Cutting the cascades in the game itself was tried and failed twice: build 242's '|'
+// (NuLightDescNextGen ranges x0.5) and build 249's count +896 = 0 on every desc the serializer, constructor and copies made (emulator
+// run 439: still 3 cascade groups; every desc has m_EnableDynamicCascadeSizes 0, so that count is not read); progress log "Build 249".
 static std::atomic<int> g_shadow_skip_ab{0};   // 0 off, 1 every cascade, 2 every cascade but the first
 extern "C" void lsw_shadow_skip_set(int mode) {
     static const int env = [] { const char* e = getenv("LSWTCS_SHADOWSKIP"); return e ? atoi(e) : -1; }();
@@ -7539,6 +7543,42 @@ static bool lotr_shadow_skip(uint32_t edram_mode, bool ps_ok) {   // the walk on
     if (!in_group) { in_group = true; ++group; }
     if (group <= 4) ++groups_draws[group - 1];
     const bool skip = mode == 1 || (mode == 2 && group > 1);
+    skipped += skip;
+    return skip;
+}
+// Build 249 (7 December 2026): the open world's early scene render, the frame's first large pass (246p-sync [GLPASS], replay 4200:
+// pass 2, pitch 1280, no MSAA, colour 0 only at EDRAM base 0, depth base 1328, 538 of ~3,460 GL draws = 16.5 %), resolved right after
+// to 512x512 and a mip chain (256, 128, 64): probably the water reflection (the image has "Live Reflections" and "ReflectionZone").
+// With the cascades gone (build 249's default) it is ~24 % of what is left. Letter '|' (build 249; in builds 242-248 '|' halved the
+// light descs' shadow ranges, which cut nothing) skips its draws at record like '"': not prepared, recorded nor replayed; its clear
+// (a rectangle list) and the resolves still run, so the 512x512 texture holds the clear colour. The draws picked: colour and depth on
+// (mode 4), colour 0 written, pitch 1280, no MSAA, colour base 0, depth base 1328, not a rectangle or quad list, before the frame's
+// first draw at depth base 1536 (the depth pre-pass and the G-buffer), in a frame whose previous frame had such draws (so menus,
+// loads and frames without the pre-pass are never touched; the HUD's late passes share base 0 / 1328 but come after the G-buffer).
+// [EARLYSKIP] lines: the draws picked a frame (with the letter off too). LSWTCS_EARLYSKIP=1/0 forces it for every state.
+static std::atomic<int> g_early_skip_ab{0};
+extern "C" void lsw_early_skip_set(int on) {
+    static const int env = [] { const char* e = getenv("LSWTCS_EARLYSKIP"); return e ? atoi(e) : -1; }();
+    g_early_skip_ab.store(env >= 0 ? env : on, std::memory_order_relaxed);
+}
+static bool lotr_early_skip(uint32_t edram_mode, uint32_t prim) {   // the walk only (one walker at a time)
+    static uint32_t frame = 0, picked = 0, skipped = 0, frames = 0;
+    static bool deep_seen = false, prev_deep = false;
+    const int mode = g_early_skip_ab.load(std::memory_order_relaxed);
+    if (frame != g_shm_frame) {
+        if (picked && (++frames % 300) == 1) {
+            printf("[EARLYSKIP] frame %u: %u early draws, skipped %u (mode %d)\n", frame, picked, skipped, mode);
+            fflush(stdout);
+        }
+        frame = g_shm_frame; picked = 0; skipped = 0; prev_deep = deep_seen; deep_seen = false;
+    }
+    const uint32_t si = g_xe_regs[0x2000], ci = g_xe_regs[0x2001], di = g_xe_regs[0x2002];   // RB_SURFACE_INFO, RB_COLOR_INFO, RB_DEPTH_INFO
+    if ((si & 0x3FFFu) != 1280u || ((si >> 16) & 3u) != 0) return false;
+    if ((di & 0xFFFu) == 1536u) { deep_seen = true; return false; }
+    if (deep_seen || !prev_deep || edram_mode != 4 || prim == 8 || prim == 13) return false;
+    if ((ci & 0xFFFu) != 0 || (di & 0xFFFu) != 1328u || (g_xe_regs[0x2104] & 0xFu) == 0) return false;
+    ++picked;
+    const bool skip = mode != 0;
     skipped += skip;
     return skip;
 }
@@ -7582,6 +7622,7 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
     bool ps_ok = g_ps_addr >= 0x80000000u && g_ps_addr < 0xA0000000u && g_ps_size && g_ps_size < 0x4000;
 #ifdef LSW_GAME_LOTR
     if (lotr_shadow_skip(edram_mode, ps_ok)) return true;   // build 248, letters " and \ (above)
+    if (lotr_early_skip(edram_mode, prim)) return true;     // build 249, letter | (above)
 #endif
     static LswGpuDraw d;   // static: lsw_gpu_prepare leaves what did not change since the previous draw in place (one walker at a time)
     uint64_t gp0 = gp_now();

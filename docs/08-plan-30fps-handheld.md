@@ -41,6 +41,14 @@ Letters `"` (every cascade skipped at record) and `\` (all but the nearest) pric
 cutting cascades through the game's own settings (NuLightDescNextGen; the renderer's instance not found yet), which also saves the
 game's code and our walk for those draws; then the 512x512 render.
 
+**248p and build 249 (no shadows by default):** in the open world `"` gave +12.1 % (16.62 -> 18.63 frames/s, shown): render replay
+-9.7 ms, Mesa -6.8, GPU -6.3, sched 7 -5.2, sched 1 unchanged (the walk still parses the cascades); the turn (46.4 ms) still holds
+the frame. `>` +27.7 %, `>'` the same (GPU 768 gives nothing here), best `>'\` 22.9: no state reaches 30 in the open world. Gabriel
+prefers no shadows, so `"` is the default from build 249. The game-side cut (the light descs' cascade count) did not stop the
+cascades (run 439; that count is only for dynamic cascades, off in every desc). Next: `|` skips the open world's 512x512 render
+(~538 draws, ~24 % of what remains; test 249p-reflect), and a story level is measured with and without shadows (none in 248p).
+Remaining route in the open world: the walk's parse of skipped draws (sched 1, 18 ms) and the game's own code (~29 ms of the turn).
+
 ## Where each chain stands now (gameplay 24, 233p, handheld, full scale, still view after the script: 21.2 frames/s, 45 ms)
 
 | Chain | Now, ms a frame | Target | Route | Source |

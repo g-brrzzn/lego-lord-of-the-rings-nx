@@ -1695,7 +1695,8 @@ struct GpuStamp { uint8_t kind; GLuint prog; uint64_t ps_key; int32_t pixels; ui
 bool g_gpuprof_frame = false;
 // [GLPASS], in profiled frames: GPU cost per render pass, a pass being the draws to one set of targets up to a resolve or a change of targets. It lists where the GPU's time
 // goes for work on Mesa, and is the map a Deko render pass plan would follow (resolves, targets and their order). Only frames with stamps, so it costs nothing else.
-struct GpuPass { uint32_t pitch, msaa, c0, c0f, c1, c1f, nrt, d, df, draws[4], resolves, dest_w, dest_h, dest_fmt; uint64_t verts; bool open; };
+struct GpuPass { uint32_t pitch, msaa, c0, c0f, c1, c1f, nrt, d, df, draws[4], resolves, dest_w, dest_h, dest_fmt; uint64_t verts; bool open;
+                 float vpw, vph; };   // vpw/vph (build 249): the largest viewport of the pass's draws, clear quads left out
 std::vector<GpuPass> g_passes;
 void pass_note_draw(const LswGpuDrawRec& r, uint32_t nrt) {
     if (!g_gpuprof_frame) return;
@@ -1708,6 +1709,9 @@ void pass_note_draw(const LswGpuDrawRec& r, uint32_t nrt) {
     }
     if (!same) { GpuPass p{}; p.pitch = pitch; p.msaa = msaa; p.c0 = c0; p.c0f = c0f; p.c1 = c1; p.c1f = c1f; p.nrt = nrt; p.d = d; p.df = df; p.open = true; g_passes.push_back(p); }
     ++g_passes.back().draws[r.gs_type & 3];
+    if (r.viewport[2] < 4096.0f && r.viewport[3] < 4096.0f) {
+        GpuPass& q = g_passes.back(); q.vpw = std::max(q.vpw, r.viewport[2]); q.vph = std::max(q.vph, r.viewport[3]);
+    }
     g_passes.back().verts += r.ib_count ? r.ib_count : r.vertex_count;
 }
 void pass_note_resolve(const LswGpuDrawRec& r) {
@@ -1938,9 +1942,10 @@ void gpu_prof_finish() {
         if (heavy ? heavy_prints++ < 40 : light_prints++ < 8) {
             for (size_t i = 0; i < g_passes.size(); ++i) {
                 const GpuPass& p = g_passes[i];
-                printf("[GLPASS] replay %llu pass %zu: pitch %u msaa %u c0 %u/%u c1 %u/%u nrt %u d %u/%u | draws %u/%u/%u/%u verts %llu | draw %.2f ms %.2f Mpx | resolves %u %.2f ms to %ux%u fmt %u\n",
+                printf("[GLPASS] replay %llu pass %zu: pitch %u msaa %u c0 %u/%u c1 %u/%u nrt %u d %u/%u | draws %u/%u/%u/%u verts %llu | draw %.2f ms %.2f Mpx | resolves %u %.2f ms to %ux%u fmt %u | vp %.0fx%.0f\n",
                        (unsigned long long)g_replays, i, p.pitch, p.msaa, p.c0, p.c0f, p.c1, p.c1f, p.nrt, p.d, p.df, p.draws[0], p.draws[1], p.draws[2], p.draws[3], (unsigned long long)p.verts,
-                       pass_cost[i].draw_ns / 1e6, pass_cost[i].pixels / 1e6, p.resolves, pass_cost[i].res_ns / 1e6, p.dest_w, p.dest_h, p.dest_fmt);
+                       pass_cost[i].draw_ns / 1e6, pass_cost[i].pixels / 1e6, p.resolves, pass_cost[i].res_ns / 1e6, p.dest_w, p.dest_h, p.dest_fmt,
+                       (double)p.vpw, (double)p.vph);
             }
         }
         g_passes.clear();
@@ -4392,8 +4397,9 @@ extern "C" void lsw_cpu_clock_set(unsigned mhz);
 extern "C" void lsw_detail_ab_set(int crowd_pct, int far_pct, int special_pct);   // lotr_detail.inc (build 237, LOTR)
 extern "C" void lsw_grass_ab_set(int far_pct);       // lotr_detail.inc (build 241): '{' grass patch far clip x0.5, '}' x0.25
 extern "C" void lsw_foliage_bias_set(int quarters);  // gl_bridge.cc (build 241): '[' alpha-tested textures +1 mip, ']' +2
-extern "C" void lsw_light_ab_set(int mask);          // lotr_detail.inc (build 242): '(' soft shadows off, ')' samples /2, '|' shadow ranges x0.5, '#' god rays off
-extern "C" void lsw_shadow_skip_set(int mode);       // kernel_stubs.cpp (build 248): '"' shadow cascades skipped at record, '\' all but the first
+extern "C" void lsw_light_ab_set(int mask);          // lotr_detail.inc (build 242): '(' soft shadows off, ')' samples /2, '#' god rays off (ranges x0.5: LSWTCS_LIGHTAB=4 only, from 249)
+extern "C" void lsw_shadow_skip_set(int mode);       // kernel_stubs.cpp (build 248): '"' shadow cascades skipped at record (default from build 249), '\' all but the first
+extern "C" void lsw_early_skip_set(int on);          // kernel_stubs.cpp (build 249): '|' the open world's early 512x512 scene render skipped at record
 extern "C" void lsw_gpu_boost_set(bool on);   // hw_monitor.cpp (log92, state v)
 extern "C" void lsw_gpu_clock_set(unsigned mhz);   // hw_monitor.cpp (build 247, state ')
 extern "C" void lsw_gpu_mem_set(bool m1600);  // hw_monitor.cpp (build 217, state 7)
@@ -4455,7 +4461,11 @@ void ab_cycle_tick() {
     // < (the CPU at 1224 MHz through clkrst; gameplay 25: +6.1 % frames/s at full scale, shown) in the default since build 237 by
     // Gabriel's choice (6 December 2026: up to 1224 in handheld, never the docked/boost 1785 behind the player's back; 1020 comes back
     // above 70 C). LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6 turns it off.
-    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1i375@*6<");
+    // Console 248p (build 248, handheld, open world still at ~6,200 recorded draws): " (every shadow cascade skipped at record)
+    // 16.62 -> 18.63 frames/s (+12 %; render replay 48.8 -> 39.1 ms, the turn's sched 7 33.5 -> 28.3, GPU 33 -> 27); Gabriel prefers the
+    // game without shadows (7 December 2026: "prefiro até esteticamente tirar as sombras do jogo"). In the default since build 249;
+    // LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6< (or LSWTCS_SHADOWSKIP=0) brings the shadows back.
+    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1i375@*6<\"");
 #else
     static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MA,M,A");
 #endif
@@ -4671,8 +4681,9 @@ void ab_cycle_tick() {
     lsw_detail_ab_set(has('_') ? 25 : has('-') ? 50 : 100, has('?') ? -400 : has('.') ? -800 : has('/') ? 50 : 100, has(':') ? 50 : 100);
     lsw_grass_ab_set(has('}') ? 25 : has('{') ? 50 : 100);
     lsw_foliage_bias_set(has(']') ? 8 : has('[') ? 4 : 0);
-    lsw_light_ab_set((has('(') ? 1 : 0) | (has(')') ? 2 : 0) | (has('|') ? 4 : 0) | (has('#') ? 8 : 0));
-    lsw_shadow_skip_set(has('"') ? 1 : has('\\') ? 2 : 0);   // " \ (build 248): shadow cascades skipped at record, all / all but the first (kernel_stubs.cpp)
+    lsw_light_ab_set((has('(') ? 1 : 0) | (has(')') ? 2 : 0) | (has('#') ? 8 : 0));   // '|' (ranges x0.5, builds 242-248) cut nothing; '|' is the early skip from 249
+    lsw_shadow_skip_set(has('"') ? 1 : has('\\') ? 2 : 0);   // " \ (build 248; " in the default from 249): cascades skipped at record, all / all but the first (kernel_stubs.cpp)
+    lsw_early_skip_set(has('|') ? 1 : 0);   // | (build 249): the open world's early 512x512 scene render (probably water reflection) skipped at record (kernel_stubs.cpp)
     // build 240: _ crowd LOD distances x0.25; . farclip capped at 800 units, ? at 400 (lotr_detail.inc)   // - / : (build 237): crowd LOD distances, farclip, special_draw_distance x0.5 (lotr_detail.inc)
 #endif
     lsw_gpu_boost_set(has('v'));   // v (log92): handheld GPU at 460.8 MHz, the official configuration 0x92220008 (hw_monitor.cpp)

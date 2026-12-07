@@ -1,4 +1,4 @@
-# Handoff: where the work stands and where it goes next (7 December 2026, build 248: shadow letters; 248p-shadows staged)
+# Handoff: where the work stands and where it goes next (7 December 2026, build 249: no shadows by default; 249p-reflect staged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
@@ -12,20 +12,29 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   same programs, reading `lsw_heap_free_mb` (done, runs 424-426: deleted programs' memory IS reused by rpmalloc, a fresh compile
   after the deletes costs ~0.5 MB net instead of ~3.3 MB; the residue of ~0.5 MB per fresh program remains); (2) per-kind big-block
   counters over a session; (3) A/B eviction (`LSWTCS_GLEVICTMB=0`): it rebuilt ~700 programs (compile waits) for no visible memory gain.
-- **Staged: test 248p-shadows (progress log "Build 248"; read-me `private/console/LEIA-ME.md`, copy `keep/LEIA-ME-shadows-248p.md`;
-  request `keep/TEST_REQUEST_r248p.md`).** Replaces 247p-clocks (never run): same clock states plus the shadow letters. States
-  every 20 s: default, `>` (CPU 1785), `>'` (CPU 1785 + GPU 768), `"` (every shadow cascade skipped at record: the price of the
-  shadows on our side), `\` (all but the frame's first cascade group skipped: distant shadows go; a default candidate if Gabriel
-  accepts the look), `>'\`; open world still ~5 min (245p spot), a story level still ~5 min, then free play (toggle holds `\` then
-  `"`). Read: frames/s per state per place (`tools/still_windows.py`; recorded draws fall in `"` and `\`, so match windows by time),
-  the chains per state, `[SHADOWSKIP]` (is the first group the smallest = nearest?), `[CLOCK]`, `tools/glpass_kinds.py` per place,
-  and Gabriel's verdict on `\`. Expected (unverified): `"` +5-15 % in the open world; a cut through the game's own settings would
-  save more (its code and our walk too). After it the play env.txt goes back (hash 56c04d39...); the 248p NRO stays.
+- **248p-shadows analysed (progress log "Console test 248p-shadows analysed"):** open world still (~6,200 recorded draws): default
+  16.62 frames/s, `"` 18.63 (+12.1 %, shown), `\` (near cascade kept) +7.9 %, `>` 21.23 (+27.7 %), `>'` = `>` (GPU 768 gives nothing:
+  CPU-bound), `>'\` 22.88; heavier spot (~8,300 draws) 12.67 default, 16.86 with `>`. No state reaches 30. With `"` the render replay
+  falls 9.7 ms, sched 7 5.2, Mesa 6.8, GPU 6.3, but sched 1 (the walk's parse) stays 18.1: the turn (46.4 ms) still holds the frame.
+  No story level was entered (no large `[LOADEP]`). Gabriel prefers no shadows: **`"` is in the default from build 249** (off:
+  `LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6<` or `LSWTCS_SHADOWSKIP=0`).
+- **The game-side cascade cut failed (build 249, run 439; progress log "Build 249"):** NuLightDescNextGen's count +896 = 0 on every
+  loaded and copied desc left 3 cascade groups (every desc has the dynamic-cascades flag +883 = 0, so that count is not read; 242p's
+  ranges +752 changed nothing either). Reverted. The renderer's own cascade source is still unknown (sub_82538810 writes a similar
+  block in another struct; not followed).
+- **Staged: test 249p-reflect (progress log "Build 249"; read-me `private/console/LEIA-ME.md`, copy `keep/LEIA-ME-reflect-249p.md`;
+  request `keep/TEST_REQUEST_r249p.md`; profile `profiles/lotr-console-reflect.env`).** States every 20 s: default (no shadows), `|`
+  (the open world's early 512x512 scene render skipped at record, probably the water reflection, ~538 draws), `>`, `>|`, and the
+  default without `"` (shadows back: their price in a story level). Open world still ~3 min (245p spot), a story level still ~5 min
+  (the read-me stresses a level with a loading screen and asks its name), free play ~3 min (toggle holds `|` then the default).
+  Read: frames/s per state per place (`tools/still_windows.py`), the chains, `[EARLYSKIP]` (draws picked a frame; 0 outside the open
+  world expected), `[GLPASS]`'s new `vp WxH` (is the early pass 512x512?), `[LOADEP]` for the level's load, Gabriel's look at the
+  water. Expected (unverified): `|` +4-6 % in the open world, nothing in levels; no shadows in a level more than the open world's
+  +12 % (54 % of the Prologue's draws). After it the play env.txt goes back (`private/console/env-jogo.txt`, no shadows).
 - **Where the frame's draws go (build 248, `tools/glpass_kinds.py`, recipe 49):** open world (~3,460 GL draws): shadow cascades
   36 %, depth pre-pass 17 %, G-buffer 25 %, a 512x512 scene render with mips (probably water reflection) 17 %; the Prologue level:
-  shadows 54 %. Every chain scales with draws, so these are the cuts that move all three chains. Next: find the instance of
-  NuLightDescNextGen the renderer reads (field map in the progress log "Build 248"; 242p's logged instances are defaults) to cut
-  cascades in the game itself; then price the 512x512 render (one more letter needed: only `"` and `\` were free, now taken).
+  shadows 54 %. Every chain scales with draws, so these are the cuts that move all three chains. The cascades are cut on our side
+  (`"`, default from 249); the game-side cut failed twice (progress log "Build 249"); the 512x512 render is letter `|` (249p).
 - **246p-sync analysed (progress log "Console test 246p-sync analysed"):** frames/s equal in all states (11.7 at ~9,800 recorded
   draws, 17.3 at ~6,070), as predicted. `;$` cuts the render replay 3-4 ms and the glthread waits 5.3 -> 0.4 ms a replay; `;` alone
   moves the wait to FenceSync. Both stay letters. The turn at ~9,800 draws: 75 ms (game code ~29, our walk/record/prepare ~46; no

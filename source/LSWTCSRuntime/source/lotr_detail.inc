@@ -93,7 +93,8 @@ PPC_FUNC(sub_8250A238) {
 // - sub_82460A48, every light: m_Enabled u8 +12, m_GodRays u32 +44, m_LensFlare u8 +48, m_GodRayIntensity float +268;
 // - sub_82461DE8, the shadow settings: m_ShadowMapRangeInGame[0..4] floats +752..+768, m_DynamicCascadesCount u32 +896,
 //   m_SoftShadowsEnabled u8 +904, m_SoftShadowsSampleCount u32 +920, m_NumRayTracedShadowRays u32 +296.
-// Letters: '(' soft shadows off, ')' soft shadow samples halved, '|' in-game shadow ranges x0.5, '#' god rays off on every light.
+// Letters: '(' soft shadows off, ')' soft shadow samples halved, '|' in-game shadow ranges x0.5 (builds 242-248; it cut nothing,
+// and from build 249 '|' is the early-render skip in kernel_stubs.cpp, the ranges only through LSWTCS_LIGHTAB=4), '#' god rays off.
 // Same last-written check as the crowd floats: a value the game changed is taken as the new original, freed memory is never
 // written. LSWTCS_LIGHTAB=mask forces the letters for every state (1 '(', 2 ')', 4 '|', 8 '#').
 namespace {
