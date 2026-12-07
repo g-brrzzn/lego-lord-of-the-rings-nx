@@ -3220,3 +3220,22 @@ the script), `tools/ab_windows.py --from 330`; 3-5 windows a state.
   ms (none shown). They stay off; their place is the open world (D4), where the level files may set real distances.
 - **Not looked at yet:** the two captures (`end_present_*.png` of `@*6<` and `@*6<-/:`; little can differ given the values above),
   audio empties, hwprof.txt of the main thread at 1224.
+
+## A build to play (237p, profile `lotr-console-play.env`; 6 December 2026)
+
+Gabriel: "tenta fazer uma build pra jogar agora, com a melhor performance que temos, ainda pegando logs ... e quero multiplayer coop
+local também".
+- **No new code:** the 237p NRO (405a6d85...) already has the best measured default (`1i375@*6<`: 3/4 scale, CPU 1224 MHz, `@`,
+  `*`; gameplay 26: 24.98 frames/s handheld) and local co-op: `LSWTCS_PLAYERS=2` is the runtime's default (from TCS log70,
+  win32_switch.cpp pads_init: handheld, controller 1, controller 2 in that order; player 2 joins with Start; L + R + Plus opens the
+  controller screen; `XamInputGetState` answers user 1 from the second pad). **Co-op is untested in LOTR** (the game's dynamic split
+  screen draws the scene twice: expect fewer frames/s and possibly split-screen rendering bugs).
+- **New `profiles/lotr-console-play.env`:** made from `lotr-console-gameplay.env` without the A/B cycle's other states (one state,
+  re-applied every 15 s), the input script, the automatic captures, the per-draw dumps and the A/B toggle combo (L + R + left
+  stick, which would switch to an old state); the logs (FRAMELOG, GLDIAG, HWPROF=2, GLGPUPROF, HITCHMS) stay as in the measured
+  sessions (~33 MB per 11 min in gameplay 26). env.txt 3b96ed34... (22,359 B); `private/console/stage-play237.json` (staged
+  under version r237p, which rewrote keep/sdcard-manifest-r237p.json and TEST_REQUEST_r237p.md; gameplay 26's read-me stays in
+  keep/LEIA-ME-gameplay26-237p.md); read-me `keep/LEIA-ME-play-237p.md`.
+- **What to read from its logs:** frames/s by part of the game (`frames.log`; open world against the Prologue), handheld against
+  docked (`[CLOCK]` op=), co-op (`[PADS] the game reads player 2's controller`, split-screen frames), audio empties, hitches
+  (`[HITCH]`), crashes. Its open-world part prices D4 without a scripted session.

@@ -1,10 +1,13 @@
-# Handoff: where the work stands and where it goes next (6 December 2026, build 237p, gameplay 26 analysed)
+# Handoff: where the work stands and where it goes next (6 December 2026, build 237p, play build staged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **On the card now: a build to play (237p + `profiles/lotr-console-play.env`, progress log "A build to play"):** the default
+  state alone, no script, no automatic captures, logs on, local co-op on (untested in LOTR). When Gabriel brings its logs: frames/s
+  by part of the game (open world!), handheld vs docked, co-op/split screen, audio, hitches, crashes.
 - **Gameplay 26 analysed (237p, progress log "Console gameplay 26 analysed"):** the default `1i375@*6<` makes 24.98 frames/s after
   the script (1020 MHz: 21.92; 1224 = +14 %, shown). **The main thread holds the frame:** game span 38.7 ms, its own CPU 32.7, so
   ~6 ms of waits; GPU 30 ms and render replay 28 ms have room. 30 frames/s needs -5.4 ms of the main thread's span. The draw-
