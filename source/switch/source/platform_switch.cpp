@@ -499,6 +499,8 @@ extern "C" char* fake_heap_end;   // libnx: the end of newlib's heap range (see 
 extern "C" size_t lsw_big_alloc_min __attribute__((weak));   // third_party/rpmalloc/rpmalloc_switch.c (LSW_RPMALLOC)
 alignas(16) u8 __nx_exception_stack[0x10000];
 u64 __nx_exception_stack_size = sizeof(__nx_exception_stack);
+extern "C" volatile uint32_t lsw_gl_upload_now[10] __attribute__((weak));   // gl_backend.cpp create_texture (build 252)
+extern "C" volatile uint64_t lsw_gl_upload_replay __attribute__((weak)), lsw_gl_upload_count __attribute__((weak));
 extern "C" void __libnx_exception_handler(ThreadExceptionDump* ctx) {
     const u64 b = (u64)&__start__;
     char crash_path[96];
@@ -517,6 +519,18 @@ extern "C" void __libnx_exception_handler(ThreadExceptionDump* ctx) {
             char* const brk = static_cast<char*>(sbrk(0));
             fprintf(o, "[CRASH] heap untouched top %lld MB\n",
                     brk == reinterpret_cast<char*>(-1) ? -1LL : (long long)((fake_heap_end - brk) >> 20));
+        }
+        {   // build 252: what the faulting address is mapped as (console play session of 251p: a write into an unmapped texture staging range), and the
+            // texture upload in progress if any (gl_backend.cpp create_texture)
+            MemoryInfo mi{}; u32 pi = 0;
+            if (R_SUCCEEDED(svcQueryMemory(&mi, &pi, ctx->far.x)))
+                fprintf(o, "[CRASH] far region 0x%llX+0x%llX type 0x%X attr 0x%X perm 0x%X\n", (unsigned long long)mi.addr,
+                        (unsigned long long)mi.size, mi.type, mi.attr, mi.perm);
+            if (&lsw_gl_upload_now && lsw_gl_upload_now[0])
+                fprintf(o, "[CRASH] GL texture upload in progress: %ux%u x%u mips %u dxgi %u dim %u, level %u layer %u, %u bytes, "
+                        "replay %llu, %llu uploads before\n", lsw_gl_upload_now[1], lsw_gl_upload_now[2], lsw_gl_upload_now[3],
+                        lsw_gl_upload_now[4], lsw_gl_upload_now[5], lsw_gl_upload_now[6], lsw_gl_upload_now[7], lsw_gl_upload_now[8],
+                        lsw_gl_upload_now[9], (unsigned long long)lsw_gl_upload_replay, (unsigned long long)lsw_gl_upload_count);
         }
         for (int i = 0; i < 29; ++i) fprintf(o, "[CRASH] x%-2d=0x%016llX\n", i, (unsigned long long)ctx->cpu_gprs[i].x);
 #ifndef LSW_DEKO_BACKEND

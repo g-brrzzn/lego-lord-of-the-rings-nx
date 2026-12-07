@@ -137,6 +137,9 @@ size_t lsw_bg_queued_bytes();
 extern "C" uint32_t lsw_level_seq();                           // native_crt.cpp: the level the game last built a path for
 extern "C" void lsw_level_name(char* out, size_t capacity);
 extern "C" void lsw_log_path(char* out, size_t capacity, const char* name);   // platform_switch.cpp: session folder
+// Build 252: the texture upload in progress (create_texture), read by the crash handler in platform_switch.cpp.
+extern "C" volatile uint32_t lsw_gl_upload_now[10] = {};   // active, w, h, layers, mips, dxgi, dim, level, layer, bytes
+extern "C" volatile uint64_t lsw_gl_upload_replay = 0, lsw_gl_upload_count = 0;
 
 namespace {
 
@@ -2088,6 +2091,9 @@ bool gl_format(uint32_t dxgi, GLenum& internal, GLenum& format, GLenum& type, bo
     }
 }
 
+// Build 252: the texture upload in progress, for the crash handler (platform_switch.cpp). The console play session of build 251p ended in
+// Mesa's memcpy into a texture staging mapping during glCompressedTexSubImage3D, after a ~2 MB copy began; which texture it
+// was is not in the log ([TEXSLOW] stops at 300 lines).
 GlTex create_texture(const LswGpuTexDesc& d) {
     GlTex t;
     GLenum internal, format = 0, type = 0; bool compressed;
@@ -2105,6 +2111,10 @@ GlTex create_texture(const LswGpuTexDesc& d) {
             const uint8_t* src = d.data + size_t(l) * d.layer_bytes + d.mip_offset[m];
             const GLsizei w = GLsizei(std::max(d.width >> m, 1u)), h = GLsizei(std::max(d.height >> m, 1u));
             const GLsizei bytes = GLsizei(d.mip_row_bytes[m] * d.mip_rows[m]);
+            lsw_gl_upload_now[1] = d.width; lsw_gl_upload_now[2] = d.height; lsw_gl_upload_now[3] = d.layers;
+            lsw_gl_upload_now[4] = uint32_t(mips); lsw_gl_upload_now[5] = d.dxgi; lsw_gl_upload_now[6] = d.dim;
+            lsw_gl_upload_now[7] = uint32_t(m); lsw_gl_upload_now[8] = l; lsw_gl_upload_now[9] = uint32_t(bytes);
+            lsw_gl_upload_replay = g_replays; lsw_gl_upload_now[0] = 1;
             if (cube) {
                 const GLenum face = GL_TEXTURE_CUBE_MAP_POSITIVE_X + l;
                 if (compressed) glCompressedTexSubImage2D(face, m, 0, 0, w, h, internal, bytes, src);
@@ -2113,6 +2123,7 @@ GlTex create_texture(const LswGpuTexDesc& d) {
                 if (compressed) glCompressedTexSubImage3D(t.target, m, 0, 0, GLint(l), w, h, 1, internal, bytes, src);
                 else glTexSubImage3D(t.target, m, 0, 0, GLint(l), w, h, 1, format, type, src);
             }
+            lsw_gl_upload_now[0] = 0; ++lsw_gl_upload_count;
         }
     t.bytes = d.layer_bytes * d.layers;
     if (d.dim == 3) {   // build 251: each new volume texture (the cutscenes' colour LUT), with the average of its first slice's texels

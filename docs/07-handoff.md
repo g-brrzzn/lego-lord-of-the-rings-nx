@@ -1,10 +1,16 @@
-# Handoff: where the work stands and where it goes next (7 December 2026, build 249: no shadows and CPU 1785 by default; final test 249p staged)
+# Handoff: where the work stands and where it goes next (7 December 2026, build 252: crash context; 251 fixed the black cutscenes)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **Latest (progress log "Console play session of build 251p"):** cutscenes fixed on the console (3D LUT, build 251); 0 over-reads
+  in 75 checked frames (fans: build 250's memexport fix, second clean session). Speed handheld while playing: ~27.9 frames/s at the
+  open world's draw count (~3,400), ~34.8 at ~2,300 draws (a story level, most likely). **Open: a crash at 826 s** in Mesa's
+  compressed texture upload (memcpy into an unmapped staging mapping, render thread, `create_texture`), during a texture burst
+  with ~147 MB heap free. Build 252 adds the faulting mapping and the upload in progress to crash.log; next crash names them.
+  Release 0.1.0 still held (Gabriel); its zip must be rebuilt with the final NRO.
 - **Open problem: intermittent visual faults (progress log "Console 249p, second session").** 249p's first session (open world,
   not a story level) showed triangles fanning from the screen centre after the area load, with `[VFBOUNDS]` over-reads (0 in every
   other session); the second session had neither. Candidate: pages past a vertex range never tracked. Open world with the new

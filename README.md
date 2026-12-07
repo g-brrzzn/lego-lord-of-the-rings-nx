@@ -18,14 +18,15 @@ An honest summary, as measured on a real Switch (December 2026):
 
 - **It plays:** the game boots, loads, plays the Prologue level and the open world, with sound, saves and two-player
   local co-op.
-- **It is not yet 30 frames/s.** Handheld, the open world standing still, with the current build: about **20 frames/s**
-  (12-17 in its busiest views in earlier builds). The current build runs the handheld CPU at 1785 MHz (the docked clock;
-  +30 % against 1224 MHz in the same view) and draws no sun shadows (+16 %). A faster GPU clock gave nothing there: the
-  open world is limited by the CPU. The Prologue level ran at about 25 frames/s in an earlier build, before both changes.
-  30 frames/s is the goal, not reached.
+- **It is not yet 30 frames/s in the open world.** Handheld, the current build, a play session of 14 minutes (7 December
+  2026): about **28 frames/s** while playing in the open world (26-30 over 30-second windows) and about **35 frames/s** in a
+  story level (32-38; the two told apart by how much each frame draws). Loads and first visits to a place are slower (see
+  [Known issues](#known-issues)). The build runs the handheld CPU at 1785 MHz (the docked clock; +30 % against 1224 MHz in
+  the open world), draws no sun shadows (+16 %) and no water reflections (+6 %). 30 frames/s everywhere is the goal, not
+  reached.
 - **Not played end to end.** Most story levels have not been tried yet.
-- **Long sessions can run out of memory** and close the game, and one session showed large broken triangles across the
-  picture after loading the open world (see [Known issues](#known-issues)).
+- **Long sessions can close the game:** the latest test session closed after 14 minutes, while loading textures (see
+  [Known issues](#known-issues)).
 
 Every run and measurement is in [docs/progress-log.md](docs/progress-log.md); the performance plan is
 [docs/08-plan-30fps-handheld.md](docs/08-plan-30fps-handheld.md).
@@ -108,13 +109,15 @@ The game shows Xbox 360 button icons. The buttons keep the Xbox 360 positions: t
 
 ## Known issues
 
-- **Below 30 frames/s**, most in the open world (see [Status](#status-work-in-progress)).
+- **Below 30 frames/s in the open world** (about 28; see [Status](#status-work-in-progress)).
 - **No sun shadows and no water reflections:** turned off on purpose, for speed (+16 % and +6 % in the open world).
-- **Long sessions can close the game when memory runs out**, most likely in long docked co-op sessions. Unused shader
-  programs are freed under pressure, but memory still grows over a session.
+- **Long sessions can close the game.** The latest test session closed after 14 minutes while the game loaded new textures
+  (in the graphics driver's texture upload; the cause is being looked for). Memory is tight in long sessions: unused shader
+  programs are freed under pressure, but memory still grows, most likely in long docked co-op sessions.
 - **Large translucent triangles fanning from the centre of the screen** appeared in one test session after the open world
-  loaded, and not in the next one. The cause is not found yet.
-- **Some cutscenes can show black.**
+  loaded. A fix for their likely cause is in (some GPU memory copies were dropped together with the skipped shadow and
+  reflection passes); the two test sessions since showed none.
+- **Some visual glitches remain** in places (reports with captures help).
 - **The picture is drawn at 3/4 resolution** and scaled up, so foliage and capes look jagged.
 - **Short stutters on the first visit to a place**, while its shaders are prepared. They are saved on the SD card, so
   later visits are smoother.

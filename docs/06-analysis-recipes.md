@@ -548,6 +548,15 @@ what it showed, and why it works.
   decoder refused `k3D`), so every such cutscene was black.
 - **Before guessing a subsystem** (video, lighting): the `[CUTLOG]` hooks showed the FMV player opened only the load screen's movie.
 
+## 51. Frames/s over a play session: count frame serials, not replays; tell areas apart by draws (build 251p's play session)
+
+- **When:** a free play session (no A/B, no script) and the question "how fast is it in the open world / in a level".
+- **How:** `tools/fps_stretches.py <frames.log>`: 30 s windows of frames/s from the second column (the game frame's serial; the
+  first counts replays, which can repeat a frame), the slowest 1 s slot and the median draws. With no level names in the log,
+  the draw count separates areas: LOTR's open world ~3,200-3,600 draws, a story level ~2,100-2,500 (`--from/--to` gives one
+  stretch's mean). Windows with p10 of 1-5 are loads or first visits (shader builds): report them apart, not in the mean.
+- **Say what is unproven:** which area a stretch is, unless a capture, `[LOADEP]` or the player's notes name it.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -582,4 +591,5 @@ what it showed, and why it works.
 | `tools/glsync_states.py` | `[GLSYNC]` (LSWTCS_GLSYNCLOG=1) per A/B state: glthread finishes per GL call, count and ms a replay, first line after each switch dropped (recipe 48) |
 | `tools/glpass_kinds.py` | GL draws per replay by pass kind from `[GLPASS]` (shadow cascades, pre-pass, G-buffer, early scene render, other) and median shares (recipe 49) |
 | `tools/hwprof_lines.py` | Runtime hot lines of one or more threads (`--sched 1,7`), named by the real function's line (inlines folded), and library leaves (memmove, memcmp, memset, memchr) by calling line; `--fn` narrows to one function |
+| `tools/fps_stretches.py` | Game frames/s from frames.log in time windows (frame serials), the slowest 1 s slot and median draws; `--from/--to` for one stretch (recipe 51) |
 | `tools/str_xref.py` | A string of the image: its address, big-endian pointers to it (with the next word, a handler in key tables) and the generated functions that build it with lis + addi (recipe 44) |

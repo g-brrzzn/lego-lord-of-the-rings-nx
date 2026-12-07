@@ -4089,3 +4089,37 @@ Logs `private/runs/console-ab-build250p` (ELF hardlinked, LZX).
 - Staged (handheld): PGO NRO a3f58275... (ELF `private/console/keep/lotr-build251p.elf`), env.txt = `lotr-console-cutscenes.env`
   (the release default + diagnostics + CUTLOG). Run 449's ELF (build 250 emulator) not kept.
 - Not verified: the black cutscenes on the console with build 251.
+
+## Console play session of build 251p: cutscenes fixed, 0 over-reads, a crash in Mesa's texture upload at 826 s; build 252 (crash context) (7 December 2026, run 453)
+
+Gabriel played 825 s, handheld, through several areas ("avançando por varios cenarios diferentes"): "pelo menos consertou esse
+negócio da cutscene"; still "alguns bugs visuais" (no captures); "crashou no final". Settings: `lotr-console-cutscenes.env` (release
+default `>"|` + diagnostics + CUTLOG); CPU 1785, GPU 460.8, memory 1600 MHz; GPU load ~97 % in `[CLOCK]`.
+Logs `private/runs/console-play-build251p` (ELF hardlinked, LZX).
+- **Black cutscenes: fixed on the console** (his report; build 251's 3D texture decode). All 30 logged volumes were the 64x32x16
+  k_8_8_8_8 LUT, GL error 0.
+- **Fans / over-reads:** `[VFBOUNDS]` 0 over-reads in all 75 checked frames; `[SKIPSPARE]` 24,790 memexport copies spared. Second
+  session without fans after build 250's fix (one A/B, one play session): consistent, still not a controlled test.
+- **Speed (game frames a second from distinct frame serials, 30 s windows):**
+  - 213-544 s, ~2,100-2,500 draws a frame (most likely a story level; no level names in the log): **34.8 frames/s** over the
+    stretch, windows 32-38, slowest 1 s (p10) 16-33.
+  - 698-826 s, ~3,200-3,600 draws (the open world's draw count, run 437's ~3,460): **27.9 frames/s**, windows 26-30, p10 15-25.
+  - The game is not capped at 30 here; loads and first visits (shader builds) give the 4-25 frames/s windows.
+  - Not shown which areas these are; Gabriel's read matches (open world below 30, closed levels near it).
+- **Crash at 826 s (render thread):** symbolised with `lotr-build251p.elf`: memcpy <- `_mesa_store_compressed_texsubimage` <-
+  `st_CompressedTexSubImage` <- `_mesa_CompressedTexSubImage3D` <- `create_texture` (gl_backend.cpp, the compressed upload) <-
+  `texture_prepass`'s upload lambda <- `replay` <- `render_thread_main`. The write faults at the first bytes of the destination
+  (far = x0 = 0x10FF4458A2; x2 = 0x200002 left, i.e. a 2 MB level: a 2048x2048 DXT1 base level fits). The destination is Mesa's
+  CPU mapping of a texture staging buffer, far from the heap pointers in the other registers (source 0x193D285D5E, x23
+  0x18B8C6C7C0; the heap's range is not logged): that mapping was gone or never made. The last hitch before it (replay 23053) was a texture burst: decode 95.8 ms, upload 54 ms.
+  The heap had ~147 MB free (floor 400; below 200 MB from ~6,000 replays on, no steady growth after). Not found: which texture,
+  and whether the mapping failed under memory pressure or was released under the upload. `[TEXSLOW]` stops at 300 lines (replay
+  2803) and no 3D texture was compressed among the logged ones, so build 251's volume path is not implicated by the evidence.
+- **Build 252 (crash context only, no behaviour change):** the crash handler prints the faulting address's mapping
+  (`svcQueryMemory`: region, type, attributes, permissions) and the texture upload in progress if any (size, layers, mips, dxgi,
+  dim, level, layer, bytes, replay, uploads so far; `create_texture` keeps it in `lsw_gl_upload_now`).
+- **Run 453** (`level --leveldraws 2000`, PGO build 252p): level at 151 s, 0 crash lines. Staged (handheld, play as usual, long
+  sessions through new areas): NRO 627d73ba... (NACP 0.0.1-r252p; ELF `private/console/keep/lotr-build252p.elf`), env.txt unchanged
+  (`lotr-console-cutscenes.env`, 97438b5d...); read-me `private/console/LEIA-ME.md` (251p's in `keep/LEIA-ME-251p.md`).
+- `tools/fps_stretches.py` and recipe 51 (frames/s from frame serials; areas by draw count). README and CHANGELOG speed and known
+  issues updated from this session. Release 0.1.0 still held; its zip needs rebuilding with the final NRO.
