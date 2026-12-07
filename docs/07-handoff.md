@@ -12,7 +12,8 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   same programs, reading `lsw_heap_free_mb` (done, runs 424-426: deleted programs' memory IS reused by rpmalloc, a fresh compile
   after the deletes costs ~0.5 MB net instead of ~3.3 MB; the residue of ~0.5 MB per fresh program remains); (2) per-kind big-block
   counters over a session; (3) A/B eviction (`LSWTCS_GLEVICTMB=0`): it rebuilt ~700 programs (compile waits) for no visible memory gain.
-- **On the card next: 245p render-thread test** (`profiles/lotr-console-render.env`, read-me `keep/LEIA-ME-render-245p.md`): open
+- **Staged for the card: 245p render-thread test** (NRO 19585e75..., 58,497,221 B; env.txt a5f7bdea..., 24,233 B; ELF
+  `keep/lotr-build245p-render-r245p.elf`) (`profiles/lotr-console-render.env`, read-me `keep/LEIA-ME-render-245p.md`): open
   world, handheld, ~5 min still then free play; states default, `` ` `` (plan_untile key memo off), `$` (glthread pipeline), `` $` ``.
   When its logs come: `[CHAIN]` replay and swap-to-swap per state (tools/chain_states.py), `[GLPROF]` plan, frames/s
   (tools/ab_windows.py), `[KEYMEMO]` hits. The open world's frame is the render thread's replay (47.5 ms of 55; plan 12.5 ms).
