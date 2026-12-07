@@ -1,4 +1,4 @@
-# Handoff: where the work stands and where it goes next (7 December 2026, 245p and 245p-turn analysed; nothing staged)
+# Handoff: where the work stands and where it goes next (7 December 2026, 246p-sync staged: glthread finishes, camera Y)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
@@ -12,6 +12,16 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   same programs, reading `lsw_heap_free_mb` (done, runs 424-426: deleted programs' memory IS reused by rpmalloc, a fresh compile
   after the deletes costs ~0.5 MB net instead of ~3.3 MB; the residue of ~0.5 MB per fresh program remains); (2) per-kind big-block
   counters over a session; (3) A/B eviction (`LSWTCS_GLEVICTMB=0`): it rebuilt ~700 programs (compile waits) for no visible memory gain.
+- **Staged: test 246p-sync (progress log "Runs 431-434"; read-me `private/console/LEIA-ME.md`, copy
+  `keep/LEIA-ME-sync-246p.md`; request `keep/TEST_REQUEST_r246p.md`).** Build 246p (PGO): the right stick's Y no longer inverted
+  (Gabriel's request; `LSWTCS_INVERTY=1` inverts it), key memo off by default, letter `;` (handed-over views keep their
+  framebuffers: no glGenFramebuffers every replay). Open world, handheld, still then free play; states default, `;`, `;$` every
+  20 s with `[GLSYNC]` on. Read the render thread's replay wall and finishes per call per state (`tools/glsync_states.py`); frames/s
+  should not move (three chains tie). After it the play env.txt goes back (hash 56c04d39...); the 246p NRO stays.
+- **Runs 431-434 (emulator): the render thread's glthread finishes.** The replay's first finish waits for Mesa's whole queue: a
+  glGenFramebuffers every replay (a hand-over view's framebuffer dropped and remade), then FenceSync (arena and GPU-queue cap). `;`
+  removes the first and the wait moves to FenceSync (2.3 ms in the emulator); `;$` leaves no finish a replay (2.6 -> ~0.15 ms).
+  So `$` alone could not show in 245p. Recipe 48.
 - **245p analysed (progress log "Console test 245p analysed"): the open world's frame is the guest turn.** Still views at 8,483 /
   8,907 / 11,160 recorded draws: 13.6 / 13.1 / 10.5 frames/s in every state (windows agree within 0.4 %). The key memo cut no plan
   time (off by default from build 246, source changed, not built yet); `$` nothing. The render thread is idle at every post (~7 ms
@@ -21,8 +31,8 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 - **245p-turn analysed (progress log "Console test 245p-turn analysed"):** still view at ~5,930 draws: default 17.1 frames/s, `>`
   (CPU 1785) 21.8 (+27.5 %, shown), `W` 11.4 (-33 %, shown loss: the game waits for the walk anyway; third loss for walking
   elsewhere), `W>` 14.7. At 1224 MHz three CPU chains tie: the turn 50.7 ms, the render replay 50.5 (CPU 35.6; ~15 ms waiting for
-  Mesa's glthread: queue full and finishes), main 34.3 CPU + 19.4 lock wait. One chain cut alone cannot show. **Nothing staged; the
-  card still has 245p and the turn env.txt: restore the play env.txt (`profiles/lotr-console-play.env`, hash 56c04d39...).**
+  Mesa's glthread: queue full and finishes), main 34.3 CPU + 19.4 lock wait. One chain cut alone cannot show. Superseded on the
+  card by 246p-sync.
   Gabriel decides whether an opt-in "performance mode" (CPU 1785 in handheld, the player chooses it) is wanted; default stays 1224.
 - **242p combined test analysed (progress log "Console combined test 242p analysed"):** in the open world soft shadows and god rays
   are already off, so `(` `)` `#` had nothing to cut; no letter changed draws or passes; GPU per state is noise (2-5 windows); the
@@ -30,10 +40,10 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   difference with `[` / `]` (not adopted); the card still has 242p and its env.txt (restore the play env.txt,
   hash 56c04d39..., before free play).
 - **Emulator run 430:** `W` still works on build 245's code (0 crash lines, ~6,600 IBs off the turn per 5 s); no speed verdict in
-  the Prologue. Build 246 (key memo off by default) is in the source, not built; build it with the next code change.
+  the Prologue. Build 246 is built (emulator runs 432-434) and 246p staged.
 - **Next work, open world (docs/08 "The open world"):** all three CPU chains must fall together (-35 to -40 % at 1224 MHz).
-  (1) The render chain: a census of glthread finishes per GL call (who forces them, ms each) and remove them; the queue-full waits
-  mean Mesa's worker is the GL chain's other half (E6 deko3d removes both). (2) The turn: cheaper walk and record per draw (B1:
+  (1) The render chain: census done (runs 431-434), `;$` removes every finish a replay in the emulator; 246p-sync measures it on the
+  console. Left: the queue-full waits (Mesa's worker is the GL chain's other half; E6 deko3d removes both) and `$`'s frame of latency. (2) The turn: cheaper walk and record per draw (B1:
   pm4_extract_ib 21.5 % of sched 1, gpu_record_draw_impl, gpu_shm_track, prepare_full, pack_floats); moving the walk elsewhere lost
   three times (run 232, gameplay 11, 245p-turn), so only less work counts. (3) The main thread's own 34 ms (E1). The plan (11-18 ms)
   split across two threads stays an idea. Earlier list, still valid:

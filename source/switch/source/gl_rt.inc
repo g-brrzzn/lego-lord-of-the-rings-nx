@@ -95,10 +95,24 @@ struct HostTex {
     uint32_t sh() const { return uint32_t(std::max(1, sc_map(int32_t(h), sn))); }
 };
 uint32_t g_res_sn = 16;   // the scale of scene textures (render, resolve and composite targets); changed between frames by scene_rescale
+// DIAG LSWTCS_GLFBOLOG=1 (build 246): run 431's census of glthread finishes found one glGenFramebuffers a replay in the open world,
+// the replay's first finish (2.2 ms of 2.9 waited in the emulator), so a texture is made and freed every frame and its framebuffer
+// with it. [GLFBO] lines (first 400 after replay 3000): textures made / freed and framebuffers made, with size, format and caller.
+bool fbo_log_now() {
+    static const bool on = [] { const char* e = getenv("LSWTCS_GLFBOLOG"); return e && e[0] == '1'; }();
+    static uint32_t lines = 0;
+    return on && g_replays >= 3000 && lines++ < 400;
+}
+uintptr_t fbo_log_caller(void* ra) { return uintptr_t(ra) - uintptr_t(&fbo_log_now); }   // offset from fbo_log_now (addr2line: add its address)
 HostTex host_tex_create(uint32_t w, uint32_t h, uint32_t fmt, uint32_t sn = 16) {
     ++g_gl_epoch;
     HostTex t{0, w, h, fmt, sn};
     glGenTextures(1, &t.tex);
+    if (fbo_log_now()) {
+        printf("[GLFBO] replay %llu: texture %u made, %ux%u fmt %u sn %u, caller fbo_log_now%+lld\n", (unsigned long long)g_replays,
+               t.tex, w, h, fmt, sn, (long long)fbo_log_caller(__builtin_return_address(0)));
+        fflush(stdout);
+    }
     glBindTexture(GL_TEXTURE_2D_ARRAY, t.tex);
     glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, rt_internal(fmt), GLsizei(t.sw()), GLsizei(t.sh()), 1);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -113,6 +127,11 @@ void forget_fbos_of(GLuint tex);
 // still hold the old, deleted object and draws/clears would go to it while sampling sees the new texture (LSWTCS_FORGETFBO=0: as before).
 bool forget_fbo_on() { static const bool on = [] { const char* e = getenv("LSWTCS_FORGETFBO"); return !(e && e[0] == '0'); }(); return on; }
 void host_tex_free(HostTex& t) {
+    if (t.tex && fbo_log_now()) {
+        printf("[GLFBO] replay %llu: texture %u freed, %ux%u fmt %u, caller fbo_log_now%+lld\n", (unsigned long long)g_replays, t.tex,
+               t.w, t.h, t.fmt, (long long)fbo_log_caller(__builtin_return_address(0)));
+        fflush(stdout);
+    }
     if (t.tex && forget_fbo_on()) forget_fbos_of(t.tex);
     if (t.tex) { ++g_gl_epoch; glDeleteTextures(1, &t.tex); g_rt_bytes -= uint64_t(t.sw()) * t.sh() * rt_bytes_per_pixel(t.fmt); }
     t = HostTex{};
@@ -124,6 +143,11 @@ GLuint single_fbo(const HostTex& t) {
     if (!fbo) {
         ++g_gl_epoch;
         glGenFramebuffers(1, &fbo);
+        if (fbo_log_now()) {
+            printf("[GLFBO] replay %llu: single framebuffer %u for texture %u, %ux%u fmt %u, caller fbo_log_now%+lld\n",
+                   (unsigned long long)g_replays, fbo, t.tex, t.w, t.h, t.fmt, (long long)fbo_log_caller(__builtin_return_address(0)));
+            fflush(stdout);
+        }
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         if (t.fmt == kDxgiD32S8) {
             glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, t.tex, 0, 0);
@@ -225,6 +249,13 @@ GLuint draw_fbo(Rt* const* colors, uint32_t ncolor, Rt* depth) {
     if (!fbo) {
         ++g_gl_epoch;
         glGenFramebuffers(1, &fbo);
+        if (fbo_log_now()) {
+            const HostTex& f = colors[0] ? colors[0]->t : depth ? depth->t : HostTex{};
+            printf("[GLFBO] replay %llu: draw framebuffer %u, colour %u %u %u %u depth %u, first %ux%u fmt %u, caller fbo_log_now%+lld\n",
+                   (unsigned long long)g_replays, fbo, k.c[0], k.c[1], k.c[2], k.c[3], k.d, f.w, f.h, f.fmt,
+                   (long long)fbo_log_caller(__builtin_return_address(0)));
+            fflush(stdout);
+        }
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         GLenum bufs[4] = {GL_NONE, GL_NONE, GL_NONE, GL_NONE};
         for (uint32_t i = 0; i < ncolor; ++i)
@@ -493,6 +524,15 @@ GLuint storage_view(const HostTex& s, uint32_t rows) {
     }
     return v;
 }
+// Build 246 (runs 431-432): a hand-over that finds its destination already handed over dropped the framebuffers of the
+// destination's view (forget_fbos_of), yet the view is not deleted: it stays in g_storage_views, one per storage and row count, and
+// a view's storage never changes. In the open world the G-buffer composite's region hand-over alternates two views (1280x720 RGBA8)
+// every frame, so the next blit into the view made a framebuffer again: one glGenFramebuffers a replay, a glthread finish, the
+// replay's first, which waits for Mesa's whole queue (run 431: 2.2 of 2.9 ms waited a replay in the emulator). Keeping them is safe
+// against run 111's reused names: views are deleted only with their storage views (forget_fbos_of there). Off by default (not
+// measured on the console); LSWTCS_GLKEEPVIEWFBO=1 or state letter ';' on.
+bool g_keep_view_fbo_ab = false;   // state ; of LSWTCS_ABSTATES
+bool keep_view_fbo() { static const bool on = env_on("LSWTCS_GLKEEPVIEWFBO", false); return on || g_keep_view_fbo_ab; }
 // Frees a destination's texture, or gives its handed-over storage back to the spares.
 void resolved_free_tex(Resolved& r) {
     forget_fbos_of(r.t.tex);
@@ -524,7 +564,7 @@ void resolve_hand_over(Rt& src, Resolved& dst, uint32_t dest, uint32_t rows) {
     HostTex spare;
     if (dst.handed) {
         spare = dst.storage;   // its previous contents are replaced by this resolve
-        forget_fbos_of(dst.t.tex);
+        if (!keep_view_fbo()) forget_fbos_of(dst.t.tex);   // a view (or with GLHANDOVERNOVIEW its storage): neither is deleted here
     } else {
         resolved_free_tex(dst);
         spare = spare_storage(src.t.w, src.t.fmt, src.t.sn);
@@ -744,7 +784,7 @@ void region_finish() {
         HostTex spare;
         if (c->handed) {
             spare = c->storage;
-            forget_fbos_of(c->t.tex);
+            if (!keep_view_fbo()) forget_fbos_of(c->t.tex);   // a view, not deleted here (keep_view_fbo)
         } else {
             forget_fbos_of(c->t.tex);
             host_tex_free(c->t);

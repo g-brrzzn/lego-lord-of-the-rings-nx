@@ -507,6 +507,20 @@ what it showed, and why it works.
 - **Then split the turn** with `tools/hwprof_classes.py --sched N` per turn thread: guest code against our runtime (walk, record).
   245p: ~39 ms of the 66 were our walk and record.
 
+## 48. The render thread waits in `_mesa_glthread_finish`: count the finishes per GL call in the emulator, then find the churn (runs 431-433)
+
+- **Why the emulator:** hwprof on the console loses the GL caller (cut off the 8-frame stack in 91 % of 245p-turn's samples).
+  `LSWTCS_GLSYNCLOG=1` counts every call glthread cannot queue (`[GLSYNC] per replay`, top 8 every 60 replays); the counts hold
+  for the console, the times only rank. Run it with the console profile's diagnostics on (GPU timers query too).
+  `tools/glsync_states.py <run> --tail N` gives them per A/B state.
+- **Read it as a queue:** the replay's first finish waits for all of Mesa's queued work; the ones after find the queue nearly
+  empty. A call with a high ms but count 1 a replay is that first finish; removing it moves the wait to the next one, so a cut
+  shows only when every finish of the replay goes (or moves to the worker).
+- **Object made every frame?** `glGen*` a replay in a still view means something is made and dropped every frame.
+  `LSWTCS_GLFBOLOG=1` prints `[GLFBO]` (textures made / freed, framebuffers made, with size, format and caller offset from
+  `fbo_log_now`: add its `nm` address, then `addr2line`). Run 432: the same two 1280x720 RGBA8 views got a new framebuffer on
+  alternate replays, with no texture freed: a cache entry dropped (`forget_fbos_of`) for an object that lives on.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -538,4 +552,5 @@ what it showed, and why it works.
 | `tools/glgpu_parts.py` | `[GLGPU]` frame parts (GPU total, plain draws, clear rectangles, resolves) per A/B state from window medians, with a rough 90 % interval against `--base` |
 | `tools/still_windows.py` | A/B windows in time order from frames.log (state, frames/s, draws, replay, camera turn/move): the still blocks to compare states in (recipe 47) |
 | `tools/window_chains.py` | Per A/B window in time order: `[GLPROF]` stages, `[THREADCPU]` of render/main/sched 1/sched 7/Mesa, `[GLSPAN]` GPU and idle gap (recipe 47) |
+| `tools/glsync_states.py` | `[GLSYNC]` (LSWTCS_GLSYNCLOG=1) per A/B state: glthread finishes per GL call, count and ms a replay, first line after each switch dropped (recipe 48) |
 | `tools/str_xref.py` | A string of the image: its address, big-endian pointers to it (with the next word, a handler in key tables) and the generated functions that build it with lis + addi (recipe 44) |

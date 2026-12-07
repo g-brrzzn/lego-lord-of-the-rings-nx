@@ -73,6 +73,7 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 | CPU at 1785 MHz in the open world (`>`) | hw_monitor.cpp | +27.5 % frames/s (17.1 -> 21.8 at ~5,930 draws, shown; console 245p-turn): every CPU chain shorter (swap 57.5 -> 45.0 ms); not default (Gabriel: handheld up to 1224) |
 | plan_untile key memo (build 245, `` ` ``) | gl_backend.cpp | nothing: RP_PLAN 18.4 against 18.3 ms (console 245p); off by default from build 246 |
 | glthread pipeline (`$`) in the open world | gl_backend.cpp | nothing (245p); Mesa's worker +7-8 ms CPU; off |
+| Hand-over views keep their framebuffers (`;`, build 246) | gl_rt.inc | emulator: glGenFramebuffers 1 -> 0 a replay, the queue wait moves to FenceSync; with `$` no glthread finish left a replay (runs 433-434); console 246p-sync staged; off |
 | Ring-level IBs walked off the turn on core 3 (`W`, `LSWTCS_WALKOFF_CORE=3`) | kernel_stubs.cpp | **loss**: -33 % frames/s (17.1 -> 11.4, shown; 245p-turn): the game waits for the walk anyway, the turn idles ~half the time, core moves cost (svcSetThreadCoreMask 6 % of sched 7); off (also lost in gameplay 11 and run 232) |
 
 ## Techniques that worked

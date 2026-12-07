@@ -4679,6 +4679,7 @@ void ab_cycle_tick() {
     g_glpipe_ab = has('$');   // $ (build 234): the glthread pipeline (LSWTCS_GLPIPE) per state; switched in the render loop
     g_handover_ab = has('o');   // o (log123): resolve hand-over instead of the copy (gl_rt.inc resolve_hand_over)
     g_region_ab = has('*');     // * (build 235): an untiled group's stitched copies handed over as one (gl_rt.inc region_finish)
+    g_keep_view_fbo_ab = has(';');   // ; (build 246): handed-over views keep their framebuffers (gl_rt.inc keep_view_fbo)
     g_sc.key_valid = false;
     stitch_set(has('S'));
     ++g_ab_changes;

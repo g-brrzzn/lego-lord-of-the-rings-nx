@@ -3748,3 +3748,54 @@ windows) / GPU 460.8 / memory 1600, key memo off (`LSWTCS_GLKEYMEMO=0`), no cras
   first), or replace Mesa (E6 deko3d, no worker and no finishes); (2) the turn: a cheaper walk and record per draw (sched 1's samples:
   pm4_extract_ib 21.5 %, of it the NEON register copy and guest loads; the IBs are re-read for predicated tiling), or run guest threads
   beside the turn (B2); (3) the main thread: its own 34 ms (flat guest code; E1).
+
+## Runs 431-434: census of glthread finishes per GL call; a framebuffer made every replay (letter `;`); build 246 (camera Y not inverted); test 246p-sync staged (7 December 2026)
+
+- **Run 431 (build 245, emulator, `perf` still view, default state, 60 s; `LSWTCS_GLSYNCLOG=1`, the console's GPU timers
+  `LSWTCS_GLGPUPROF=150` and `LSWTCS_GLGPUSPAN=1` as in the play profile, `LSWTCS_GLKEYMEMO=0`):** 0 crash lines, in the level at
+  164 s. `[GLSYNC] per replay` (the calls glthread cannot queue: `_mesa_glthread_finish_before` hook; counts hold for the console,
+  times do not; top 8 a line, so rare calls are undercounted), `tools/glsync_states.py`, level lines:
+
+  | Call | a replay | ms waited a replay (emulator) |
+  |---|---|---|
+  | GenFramebuffers | 0.86 | 2.21 |
+  | FenceSync (arena fence + GPU-queue cap fence) | 2.00 | 0.87 |
+  | CompressedTexSubImage3D (texture uploads) | ~1 | 0.08 |
+  | ClientWaitSync | 2.00 | 0.04 |
+  | MapBufferRange + UnmapBuffer (arena upload) | 1.0 + 1.0 | 0.02 |
+  | GetQueryObjectui64v / GetQueryObjectiv (GPU timers, diagnostics) | 38 / 3 | ~0 |
+
+  Shader queries (GetShaderiv / GetProgramiv) only for new programs (`[GLSYNCLONG]`: 8 waits of 0.2-4 s at area loads). **The
+  replay's first finish pays for the whole queue** (the rest find it nearly empty).
+- **Build 246 (emulator build, NACP unchanged):** the key memo off by default (`LSWTCS_GLKEYMEMO=1` or `` ` `` on); **the right
+  stick's Y no longer inverted** (Gabriel, 7 December: the camera came inverted by default and he does not like it;
+  `win32_switch.cpp` `map_full`, LOTR only; `LSWTCS_INVERTY=1` inverts it again; TCS keeps its inversion, `=0` there); DIAG
+  `LSWTCS_GLFBOLOG=1`: `[GLFBO]` lines (first 400 after replay 3000) for textures made / freed and framebuffers made, with size,
+  format and caller offset from `fbo_log_now`.
+- **Run 432 (build 246, emulator, default state, `LSWTCS_GLFBOLOG=1`):** 0 crash lines. After the level's own targets (replay 3830),
+  every replay made one single framebuffer, alternately for textures 171 and 172 (1280x720 RGBA8), from `blit` (gl_rt.inc:456), and
+  no texture was freed. 171 and 172 are hand-over views (`[HANDOVER] view 171 of storage 7`, `view 172 of storage 170`, 540
+  storage rows): the G-buffer composite's region hand-over (`*`, build 235) finds the composite already handed over and calls
+  `forget_fbos_of` on its view, which is not deleted (views live in `g_storage_views` until their storage goes); the next blit into
+  the view makes its framebuffer again.
+- **Letter `;` (build 246; `LSWTCS_GLKEEPVIEWFBO=1`):** a hand-over whose destination is already handed over keeps the view's
+  framebuffers (`gl_rt.inc` `keep_view_fbo`, both `resolve_hand_over` and the region path). Off by default (not measured on the
+  console).
+- **Run 433 (build 246, emulator, default against `;` every 10 s, 120 s, sync census and GPU timers on):** 0 crash lines; swap
+  26.3 against 26.5 ms (emulator, noise). Per state: GenFramebuffers 0.81 -> 0.00 a replay; **the wait moved to the next finish,
+  FenceSync 0.82 -> 2.34 ms**; total waited 3.48 -> 2.57 ms a replay (the default's 0.65 ms of shader queries are loads).
+- **Run 434 (build 246, emulator, `;` against `;$`, same settings):** 0 crash lines (the load to the level took 439 s, 194-198 s in
+  runs 432-433; emulator). With `;$` no finish is left a replay: FenceSync, ClientWaitSync, Map/Unmap 0 (on the worker), the GPU
+  timers' queries ~0 ms; what remains are texture uploads (CompressedTexSubImage3D ~1 a replay, 0.11 ms) and new programs. Waited
+  2.62 -> ~0.15 ms a replay without the program compiles. Swap +2.7 % for `;$` (emulator, GPU-bound there; not a verdict).
+- **Why `$` alone gave nothing in 245p:** besides the turn holding the frame, the GenFramebuffers still drained the queue every
+  replay. A render-chain cut needs `;$` together; it shows in frames/s only when the turn and the main thread fall too (245p-turn:
+  three chains tie), so the console test reads the render thread's replay wall and `[GLSYNC]` per state, not frames/s alone.
+- **Build 246p (PGO, `build/switch-pgo3`, NACP 0.0.1-r246p; NRO 7abc73c0, ELF `keep/lotr-build246p-sync-r246p.elf` 4d20e228)**
+  and **test 246p-sync staged** (`profiles/lotr-console-sync.env`, `private/console/stage-sync246.json`, read-me
+  `keep/LEIA-ME-sync-246p.md`; env.txt 6d820057): open world, handheld, ~5 min still then ~5 min free play, states default, `;`,
+  `;$` every 20 s, `LSWTCS_GLSYNCLOG=1`. Read the render thread's replay wall and `[GLSYNC]` per state (frames/s expected equal),
+  and Gabriel's word on the right stick's Y.
+- **Run 435 (build 246p, the staged PGO NRO, emulator `level`, state `;$` throughout):** in the level at 281 s, 0 crash lines;
+  the pipeline on from replay 0. Logs `private/runs/run435-build246p`. Runs 431-434 archived as `private/runs/run431-build245`,
+  `run432-build246a` (the `[GLFBO]` build, before `;`), `run433-build246`, `run434-build246` (ELFs kept, LZX).

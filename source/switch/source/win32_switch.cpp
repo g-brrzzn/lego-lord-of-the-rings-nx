@@ -769,8 +769,16 @@ void map_full(const PadState& pad, u64 b, XiState& st) {
     st.lt = (b & HidNpadButton_ZL) ? 255 : 0;
     st.rt = (b & HidNpadButton_ZR) ? 255 : 0;
     const HidAnalogStickState l = padGetStickPos(&pad, 0), r = padGetStickPos(&pad, 1);
-    // Right stick pitch inverted (user's choice 2026-10-11). Clamped so -(-32768) cannot overflow.
-    st.lx = SHORT(l.x); st.ly = SHORT(l.y); st.rx = SHORT(r.x); st.ry = SHORT(-(r.y < -32767 ? -32767 : int32_t(r.y)));
+    // Right stick pitch: TCS inverts it (user's choice 2026-10-11). LOTR (build 246, Gabriel 7 December 2026: the camera's Y came
+    // inverted and he does not like it) passes it through as the 360 pad gives it; LSWTCS_INVERTY=1 inverts it again (and =0 turns
+    // TCS's inversion off). Clamped so -(-32768) cannot overflow.
+#ifdef LSW_GAME_LOTR
+    static const bool invert_y = [] { const char* e = getenv("LSWTCS_INVERTY"); return e && e[0] == '1'; }();
+#else
+    static const bool invert_y = [] { const char* e = getenv("LSWTCS_INVERTY"); return !(e && e[0] == '0'); }();
+#endif
+    const int32_t ry = r.y < -32767 ? -32767 : int32_t(r.y);
+    st.lx = SHORT(l.x); st.ly = SHORT(l.y); st.rx = SHORT(r.x); st.ry = SHORT(invert_y ? -ry : ry);
 }
 
 extern "C" void lsw_log_async_drain();   // log_async.cpp

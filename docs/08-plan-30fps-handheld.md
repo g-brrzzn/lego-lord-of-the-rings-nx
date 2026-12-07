@@ -24,6 +24,11 @@ gave +27.5 % (21.8 frames/s; Gabriel keeps handheld at 1224 unless the player ch
 -35 to -40 %: (1) glthread finishes and Mesa's worker (census first; E6 deko3d removes both), (2) walk and record per draw (B1),
 (3) main thread (E1).
 
+**Runs 431-434 (emulator census of glthread finishes):** per replay one glGenFramebuffers (a hand-over view's framebuffer remade,
+fixed by letter `;`), two FenceSync and two ClientWaitSync (arena and GPU-queue cap), one arena map; the first of them waits for
+Mesa's whole queue. `;$` leaves none (2.6 -> ~0.15 ms waited a replay in the emulator). Console test 246p-sync measures what that
+takes off the render replay (frames/s should not move while the turn and main tie with it); the queue-full waits remain.
+
 ## Where each chain stands now (gameplay 24, 233p, handheld, full scale, still view after the script: 21.2 frames/s, 45 ms)
 
 | Chain | Now, ms a frame | Target | Route | Source |
