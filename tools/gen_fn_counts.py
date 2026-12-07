@@ -22,6 +22,7 @@ for d in ('source/LSWTCSRuntime/source', 'source/switch/source'):
         if os.path.basename(p) == 'lotr_fn_counts.inc':
             continue
         skip |= set(re.findall(r'^\s*PPC_FUNC\(sub_([0-9A-F]{8})\)\s*\{', open(p, encoding='utf8', errors='replace').read(), re.M))
+        skip |= set(re.findall(r'^LOTR_CUTHOOK\(([0-9A-F]{8})', open(p, encoding='utf8', errors='replace').read(), re.M))   # lotr_cutscene_hooks.inc
 timed = []
 if timed_path:
     for line in open(timed_path, encoding='utf8'):

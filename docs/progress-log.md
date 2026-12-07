@@ -4003,3 +4003,34 @@ still 140-340 s, 2-3 windows a state):
 - `>` (shadows on) 17.25 / 17.37 (7,943 draws): **no shadows +16 %**.
 No state reaches 30; the best (`>"|`) is 21.3 at this spot. Draws and frames/s at the same spot as 248p differ (5,620 against 4,823
 recorded in `"`): camera not the same.
+
+## Release 0.1.0 prepared; history rewritten; cutscene logs ([CUTLOG]); emulator runs 443-444 (7 December 2026)
+
+Gabriel: "resolva o ponto 1, reescreva o histórico; sobre a release, use a release com o maximo de performance que temos, overclock
+da cpu a 1785mhz e tudo mais", then a personal build with captures and "logs extras pra cutscenes", and a look at the video
+cutscenes ("da ultima vez estavam pretas").
+
+- **History:** personal local paths replaced in every commit (git filter-branch, index filter `private/rewrite_index_filter.py`;
+  backup `private/backup-before-rewrite.bundle`), tip tree unchanged, force-pushed with lease by his order. Two local worktree
+  branches (never pushed) keep the old history.
+- **Release 0.1.0:** the built-in default `MPSHBIkwregdqnbmyz1i375@*6>"|` (CPU 1785, no shadows, no water reflection, 3/4),
+  `profiles/lotr-release.env` shipped as `sdmc:/lotr/env.txt` (the runtime's code defaults differ from every tested env: GIL, heap
+  bypass, TEXTKEEP), `lotr-release-testing.env` as `env-testing.txt`; CHANGELOG.md, bug report template, docs/BUILDING.md.
+- **Cutscene logs** (`lotr_cutscene_hooks.inc`, `LSWTCS_CUTLOG=1`, off by default): the guest functions found by their strings
+  (`tools/str_xref.py`): `sub_82569E90` builds `movies\%s\%dfps\%s.fmv`, `sub_8256CAF8` `NuFmvStream - %s`, `sub_8256A6A0`
+  `NuFmvStream - NO FILE`; the script functions `cutscene_start` (`sub_82B24590`), `cutscene_end` (`sub_82AEEBD0`), `PlayCutscene`
+  (`sub_82B3EA50`); `sub_82B781A0` builds the "dynamically loading cutscene" message. The TCS movie hooks (MOVIETRACE/MOVIEFF)
+  use TCS addresses and never fire in LOTR. `tools/gen_fn_counts.py` skips functions hooked by `LOTR_CUTHOOK`.
+- **Run 443** (emulator `level`, CUTLOG on): the FMV hooks never fired from boot to the Prologue (no movie there); script_start /
+  script_end ran 490 times each at one load (frame 328, one caller: evaluated, not only at a cutscene); `sub_82B781A0` once a frame.
+  "Level not reached" was the test's 3000-draw threshold: with `"` and `|` the Prologue draws ~2,300 (use `--leveldraws 2000`).
+  Its ELF was not kept (rebuilt before archiving).
+- **Run 444** (`level --leveldraws 2000`, CUTLOG on, the noisy hooks now print first calls, new callers, zero/non-zero result
+  changes and a count every 900 frames): level at 174 s, 0 crash lines, 26 [CUTLOG] lines. Logs `private/runs/run443-build250cut`,
+  `run444-build250cut`.
+- **Video cutscenes black (sessions 1-2): still not located.** No FMV plays in the reachable part of the game in the emulator; the
+  console logs will show which movie is opened, whether its file is found, and the frame, to tie to a capture.
+- **Staged:** one PGO NRO for both (sha256 e4142d36..., NACP 0.1.0; the zip rebuilt, cca1a72f...); Gabriel's card gets
+  `profiles/lotr-console-cutscenes.env` as env.txt (release settings + play diagnostics + CUTLOG). ELF
+  `private/console/keep/lotr-release-0.1.0.elf` (the first zip's ELF: `lotr-release-0.1.0-first.elf`). Handheld or docked.
+- Repository renamed to `g-brrzzn/lego-lord-of-the-rings-nx` (Gabriel: "faltou o nx ali").

@@ -45,7 +45,7 @@ It is not an emulator.
 ## Rules (from the TCS port; each cost us time once)
 
 - **Nothing is installed, published or contacted without his explicit OK.** The remote is the private GitHub repo
-  `g-brrzzn/lego-lord-of-the-rings` (since 28 November 2026). Since 5 December 2026 Gabriel wants `main` pushed after each
+  `g-brrzzn/lego-lord-of-the-rings-nx` (since 28 November 2026; renamed from `lego-lord-of-the-rings` on 7 December 2026). Since 5 December 2026 Gabriel wants `main` pushed after each
   local commit ("pode ir dando push tambem pro github"): check the diff for game data and personal paths first; never
   force-push, never push side-session branches.
 - **No game data in Git:** XEX, DAT files, images, generated code, saves, keys and personal paths stay under
