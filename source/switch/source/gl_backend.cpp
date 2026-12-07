@@ -4464,8 +4464,11 @@ void ab_cycle_tick() {
     // Console 248p (build 248, handheld, open world still at ~6,200 recorded draws): " (every shadow cascade skipped at record)
     // 16.62 -> 18.63 frames/s (+12 %; render replay 48.8 -> 39.1 ms, the turn's sched 7 33.5 -> 28.3, GPU 33 -> 27); Gabriel prefers the
     // game without shadows (7 December 2026: "prefiro até esteticamente tirar as sombras do jogo"). In the default since build 249;
-    // LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6< (or LSWTCS_SHADOWSKIP=0) brings the shadows back.
-    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1i375@*6<\"");
+    // LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6> (or LSWTCS_SHADOWSKIP=0) brings the shadows back.
+    // > instead of < from build 249 (Gabriel, 7 December 2026: "eu aceito o overclock alto agora"): the CPU at 1785 MHz in handheld,
+    // 248p +27.7 % frames/s in the open world (shown); back to the configuration's clock above 70 C (LSWTCS_CPUCLK_MAXC).
+    // LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6<" = the 1224 MHz default of builds 237-248.
+    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1i375@*6>\"");
 #else
     static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MA,M,A");
 #endif

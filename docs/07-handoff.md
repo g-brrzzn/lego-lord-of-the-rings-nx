@@ -1,4 +1,4 @@
-# Handoff: where the work stands and where it goes next (7 December 2026, build 249: no shadows by default; 249p-reflect staged)
+# Handoff: where the work stands and where it goes next (7 December 2026, build 249: no shadows and CPU 1785 by default; final test 249p staged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
@@ -22,15 +22,13 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   loaded and copied desc left 3 cascade groups (every desc has the dynamic-cascades flag +883 = 0, so that count is not read; 242p's
   ranges +752 changed nothing either). Reverted. The renderer's own cascade source is still unknown (sub_82538810 writes a similar
   block in another struct; not followed).
-- **Staged: test 249p-reflect (progress log "Build 249"; read-me `private/console/LEIA-ME.md`, copy `keep/LEIA-ME-reflect-249p.md`;
-  request `keep/TEST_REQUEST_r249p.md`; profile `profiles/lotr-console-reflect.env`).** States every 20 s: default (no shadows), `|`
-  (the open world's early 512x512 scene render skipped at record, probably the water reflection, ~538 draws), `>`, `>|`, and the
-  default without `"` (shadows back: their price in a story level). Open world still ~3 min (245p spot), a story level still ~5 min
-  (the read-me stresses a level with a loading screen and asks its name), free play ~3 min (toggle holds `|` then the default).
-  Read: frames/s per state per place (`tools/still_windows.py`), the chains, `[EARLYSKIP]` (draws picked a frame; 0 outside the open
-  world expected), `[GLPASS]`'s new `vp WxH` (is the early pass 512x512?), `[LOADEP]` for the level's load, Gabriel's look at the
-  water. Expected (unverified): `|` +4-6 % in the open world, nothing in levels; no shadows in a level more than the open world's
-  +12 % (54 % of the Prologue's draws). After it the play env.txt goes back (`private/console/env-jogo.txt`, no shadows).
+- **Staged: final test 249p-reflect (progress log "Build 249"; read-me `private/console/LEIA-ME.md`, copy
+  `keep/LEIA-ME-reflect-249p.md`; request `keep/TEST_REQUEST_r249p.md`; NRO a5a492d0, env.txt d06fdcea; play env `env-jogo.txt`
+  fda4e483).** The default is now no shadows + CPU 1785 (Gabriel accepted the overclock). States every 20 s: default (`">`), `|`
+  (the open world's 512x512 reflection render skipped; only after a frame with 100+ such draws: runs 440-441), `'` (GPU 768),
+  `<` (1224 MHz), shadows back. Open world still ~3 min, a story level still ~5 min (name asked), free play ~3 min. Read: frames/s
+  per state per place, the chains, `[EARLYSKIP]`, `[GLPASS]` `vp`, `[LOADEP]`, `[CLOCK]` (thermal drops at 1785?), the water's look.
+  After it Gabriel publishes the repository with an honest README (he asked for that after this test).
 - **Where the frame's draws go (build 248, `tools/glpass_kinds.py`, recipe 49):** open world (~3,460 GL draws): shadow cascades
   36 %, depth pre-pass 17 %, G-buffer 25 %, a 512x512 scene render with mips (probably water reflection) 17 %; the Prologue level:
   shadows 54 %. Every chain scales with draws, so these are the cuts that move all three chains. The cascades are cut on our side

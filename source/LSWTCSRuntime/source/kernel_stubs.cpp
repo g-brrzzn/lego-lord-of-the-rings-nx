@@ -7562,7 +7562,7 @@ extern "C" void lsw_early_skip_set(int on) {
     g_early_skip_ab.store(env >= 0 ? env : on, std::memory_order_relaxed);
 }
 static bool lotr_early_skip(uint32_t edram_mode, uint32_t prim) {   // the walk only (one walker at a time)
-    static uint32_t frame = 0, picked = 0, skipped = 0, frames = 0;
+    static uint32_t frame = 0, picked = 0, skipped = 0, frames = 0, prev_picked = 0;
     static bool deep_seen = false, prev_deep = false;
     const int mode = g_early_skip_ab.load(std::memory_order_relaxed);
     if (frame != g_shm_frame) {
@@ -7570,7 +7570,7 @@ static bool lotr_early_skip(uint32_t edram_mode, uint32_t prim) {   // the walk 
             printf("[EARLYSKIP] frame %u: %u early draws, skipped %u (mode %d)\n", frame, picked, skipped, mode);
             fflush(stdout);
         }
-        frame = g_shm_frame; picked = 0; skipped = 0; prev_deep = deep_seen; deep_seen = false;
+        frame = g_shm_frame; prev_picked = picked; picked = 0; skipped = 0; prev_deep = deep_seen; deep_seen = false;
     }
     const uint32_t si = g_xe_regs[0x2000], ci = g_xe_regs[0x2001], di = g_xe_regs[0x2002];   // RB_SURFACE_INFO, RB_COLOR_INFO, RB_DEPTH_INFO
     if ((si & 0x3FFFu) != 1280u || ((si >> 16) & 3u) != 0) return false;
@@ -7578,7 +7578,9 @@ static bool lotr_early_skip(uint32_t edram_mode, uint32_t prim) {   // the walk 
     if (deep_seen || !prev_deep || edram_mode != 4 || prim == 8 || prim == 13) return false;
     if ((ci & 0xFFFu) != 0 || (di & 0xFFFu) != 1328u || (g_xe_regs[0x2104] & 0xFu) == 0) return false;
     ++picked;
-    const bool skip = mode != 0;
+    // Run 440 (emulator, letter forced): the intro, menus and the Prologue level have 1-13 such draws a frame; the open world's
+    // reflection 538. So a frame skips only when the previous frame had 100 or more (the first frame after a change draws whole).
+    const bool skip = mode != 0 && prev_picked >= 100;
     skipped += skip;
     return skip;
 }

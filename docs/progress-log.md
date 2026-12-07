@@ -3948,6 +3948,16 @@ that was a level is not known from the log).
   frame, letter off too); `LSWTCS_EARLYSKIP=1/0` forces it. With the cascades gone it is ~24 % of the open world's remaining GL draws.
 - **`[GLPASS]` prints each pass's largest viewport** (`| vp WxH`, clear quads left out), to confirm on the console that the early
   pass is a 512x512 render and to find the next pass kinds.
-- **Run 440 (emulator, Prologue level, `LSWTCS_EARLYSKIP=1`): started, result not yet read** (checks that `|` picks nothing outside
-  the open world and nothing breaks). PGO build 249p and the 249p-reflect staging are not done yet; the profile
-  `profiles/lotr-console-reflect.env` and the read-me draft `keep/LEIA-ME-reflect-249p.md` are written.
+- **Run 440 (emulator, Prologue level, `LSWTCS_EARLYSKIP=1`, level at 167 s, 0 crash lines):** `|` also picked draws outside the
+  open world (1-2 a frame in the intro and menus, 13 in one frame near the level). Fixed: a frame skips only when the previous frame
+  had 100+ such draws (the open world's reflection has ~538). Run 441 (same, level at 175 s, 0 crash lines): 10 `[EARLYSKIP]` lines,
+  every one `skipped 0`. Run 439's archive: `private/runs/run439-build249a` (its ELF was overwritten, see NOTE.txt).
+- **The CPU at 1785 MHz is the default from build 249** (Gabriel, 7 December 2026: "eu aceito o overclock alto agora. e vamos usar
+  a build nossa com maior desempenho + overclock alto como padrão"; 248p `>` +27.7 %, shown). The default state is
+  `MPSHBIkwregdqnbmyz1i375@*6>"` in gl_backend.cpp and `profiles/lotr-console-play.env`; above 70 C the configuration's clock comes
+  back (`LSWTCS_CPUCLK_MAXC`); `LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6<"` = 1224 MHz. The GPU stays at 460.8 MHz: `'` (768) gave
+  nothing in the open world (248p); the final test measures it in a level.
+- **Final test 249p-reflect** (`profiles/lotr-console-reflect.env`, `private/console/stage-reflect249.json`, read-me
+  `keep/LEIA-ME-reflect-249p.md`): handheld, open world still ~3 min, a story level still ~5 min, free play ~3 min; states every
+  20 s: default (`">`), `|`, `'`, `<` (1224 MHz, the overclock's gain without shadows), shadows back (`>` without `"`); the
+  toggle holds `|` then the default. After it Gabriel publishes the repository with an honest README.
