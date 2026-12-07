@@ -3560,3 +3560,27 @@ foliage test is still on the card, not run yet).
   (Mesa's in-memory shader cache keyed by source, or rpmalloc's per-thread caches holding spans freed on another thread).
   Consequence: the heap risk is the slow per-compile residue plus the peak of live programs and resources, not a full leak of each
   program; the next measurement is the residue over a long session (compiled count against heap, eviction on and off).
+
+## Build 244 (reverted): writing the post-process volume flags crashed the game; the instances found are not what the offsets describe (7 December 2026)
+
+Gabriel ran the 242p combined test on the console meanwhile ("vai procurando isso enquanto eu vou rodando aqui").
+- **Where the volumes are built:** the class "PostEffect" (name string right after its vtable data at 0x8213ADA0) has the
+  constructor sub_8271DE10 (sets the vtable 0x8213ADA0), called only by the factory sub_82720F90, whose address sub_82721030 builds
+  (the class registration); the destructor sub_8271DF00 sets the vtable again and may free. Methods sub_82714D40 and sub_82716500
+  read the `Type` at +2660 (sub_82714D40 tests type 26, Live Reflections). The property descriptors of `Do Depth Pre Pass` (+224) and
+  `God Rays High Quality` (+1876) share one descriptor class (r26 in sub_82721030), so both are bool bytes.
+- **Build 244 (emulator only):** hooks on the constructor and destructor kept a list of instances (vtable checked before each read
+  or write); the tick logged each instance 30 frames after construction and wrote letters '`' (+224 off), ';' (+284 off), '\''
+  (+1876 off).
+- **Run 427 (letters cycling every 15 s): crashed before the level** (146 s, guest stack in sub_82622FD0 under sub_82632060 /
+  sub_8261F890 / sub_826149C0; the emulator exited). **Run 428 (same build, `LSWTCS_PFXAB=0`, nothing written): level at 174 s,
+  0 crash lines.** So the writes caused the crash. Every logged instance read `Type` 0 and bytes such as 150, 105, 61, 252 and
+  floats like 1e-45: the offsets of sub_82721030's descriptors do not describe these objects 30 frames after construction (the
+  fields are filled later, belong to a sub-object, or the objects die without our destructor hook: freed memory keeps the vtable
+  word). Build 244 is reverted; ELF `keep/lotr-build244-emu.elf`, runs `private/runs/run427-build244`, `run428-build244`.
+- **What would be safe next:** no writes into objects whose lifetime we do not own. Find the code that *reads* these flags when the
+  post chain runs (e.g. the depth pre-pass's caller in the renderer) and decide there, inside the game's own call, or read the
+  property loader to learn when the fields are filled. Not started.
+- **Crowd zone (for the Wii scale):** `Krawlie Zone` / `Crawlie Zone` are registered by sub_827F0890 with no factory address (unlike
+  PostEffect), so the zone is likely a member struct (`m_NuMechKrawlieZone`) inside another object, not a class with its own
+  constructor; `MechKrawlieManager` has a vtable-like table just before its name at 0x82013380. Instances not reached.

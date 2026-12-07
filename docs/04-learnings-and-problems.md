@@ -149,6 +149,10 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
   base letters (the prepare memo off: no constant token ever matched; swap 123 ms). Pass the full `MPSHBIkwregdqnbmyz1i375...`.
 - Build 231's `pbstat.py` went through a Bash heredoc and its `\n` in a C string became a line break (compile error), as CLAUDE.md
   warns; the fix went through Edit.
+- Build 244 wrote bool flags into "PostEffect" instances at the offsets of the class's property descriptors, after a constructor
+  hook and a vtable check: the game crashed before the level (run 427); without the writes it did not (run 428). The logged values
+  were garbage, so the offsets did not describe those objects at that time, and a vtable word survives a free. Read a field's
+  values first (log-only build) and write only where they make sense, or decide inside the code that reads the field.
 
 ## Open problems
 0a. **Page hashing replaced by write marks (build 189, state `b`, emulator only so far):** guest stores clear a per-page byte

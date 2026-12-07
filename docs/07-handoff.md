@@ -18,7 +18,8 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   `[GLGPU]` per state (draws-matched), `[LIGHTS]` (which open-world lights have god rays / soft shadows), `[DETAIL] grass`, Gabriel's
   verdict. Measured gains go in the play default with their letters.
 - **Next work while waiting (docs/08 section E):** E5 price the sky pass (`tools/glpass_sum.py` on a capture); post-process volume
-  instances (SSAO, depth pre-pass, motion blur, DOF quality; progress log "Build 242"); crowd at the Wii scale (zone +84 -> +92);
+  flags only through the code that reads them (build 244's writes into PostEffect instances crashed the game, reverted; progress log
+  "Build 244 (reverted)"); crowd at the Wii scale (zone +84 -> +92);
   E3 texture count vs heap; then E1 guarded native replacements.
 - **Superseded (not run): 241p foliage and grass test** (`profiles/lotr-console-foliage.env`, read-me `keep/LEIA-ME-foliage-241p.md`):
   states default, `[` (alpha-tested textures +1 mip), `]` (+2), `{` (grass far clip x0.5), `}` (x0.25) every 20 s; the A/B toggle
