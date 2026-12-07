@@ -475,6 +475,16 @@ what it showed, and why it works.
   A value read only at load (the crowd LOD floats) needs the parse hooked to remember where it went; a live struct can be rewritten
   each frame, after checking that the value is still the one last written.
 
+## 45. Does a fix do what it claims? Read its metric right before and right after it acts; and a capture's A/B state before blaming the build (240p)
+
+- Program eviction printed "heap now N MB free" in the same line as the deletion count: 256 programs deleted and free 378 -> 378 MB.
+  A trend over the session (free kept falling) could not separate "eviction works but growth is faster" from "eviction frees
+  nothing"; the before/after pair at the action could. Log the metric at the action, not only on a timer.
+- An estimate made by dividing a total by a count ("495 KB per linked program" = heap growth / links) is not a per-item cost: it
+  moved to 171-260 KB in another session. Test it by removing items and watching the total.
+- A visual bug in a capture: look up the A/B state at the capture's replay (`[ABCYCLE] state ... from replay N`) first. The "black
+  circle in the sky" was taken in the farclip-800 state: the test's own letter, not a renderer bug.
+
 ## Tools added for these
 
 | Tool | What it does |

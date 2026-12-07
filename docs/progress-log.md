@@ -3361,3 +3361,37 @@ Gabriel: "tenta fazer essas 3 coisas que vc disse sobre os objetos, vamos testar
   (23,703 B); ELF `keep/lotr-build240p-detail-r240p.elf`; `private/console/stage-detail240.json`; read-me
   `keep/LEIA-ME-detail-240p.md`. Read: draws and frames/s per state in draws-matched windows (free play is not load-matched),
   `[DETAIL]` values per area, captures.
+
+## Console open-world detail test analysed (240p): the distance letters cut no draws; program eviction frees no heap; the black sky is the farclip cap (7 December 2026)
+
+Gabriel ran it handheld (4-core forwarder, 1224 MHz), 615 s of free play in the open world (Hobbiton), no crash. "Não notei nada de
+diferente no visual"; he also reported "o céu tem um bug que deixa ele com um círculo preto" (he thought it was not from this
+test) and that foliage and capes look jagged. Logs: `private/runs/console-detail-build240p` (ELF hardlinked, LZX).
+- **Draws and frames/s per state (default, `.` cap 800, `?` cap 400, `_` crowd LOD x0.25, `?_`):** draws p50 3472-3707 and 20.1-22.5
+  frames/s in every state; in draws-matched bins (3000-4500 draws) all states take ~35 ms. **No effect, not even in the open world.**
+  `[DETAIL]` confirms the writes: the Hobbiton level struct (95E6B0AC) has farclip 40000 and it went to 800 / 400 on each switch.
+- **The black sky is the farclip cap (likely; one capture):** shot_5758 (the "black circle" capture) was taken in state `.` (cap
+  800): a large black region with a soft edge where the sky should be. shot_6047 / 6091 (state `?_`) show dark patches in the sky
+  through the trees. So the farclip moves the projection's far plane (the sky dome beyond it is clipped to the clear colour) and
+  does not cull on the CPU, which explains why draws did not change. The letters stay off (not in any default or play profile).
+  If Gabriel sees the black sky in the play profile, it is a separate bug. The capture has a resource dump (`res_5758`).
+- **A white disc beside the "Press B to grow a plant" prompt** (shot_6047/6091): a HUD icon drawn as a flat white shape; cause
+  unknown, unverified whether it happens without the letters.
+- **Program eviction (238/239) does not return memory, at least not where the heap can use it.** 2395 programs deleted over
+  71 checks, yet heap free fell 796 MB (replay 750) -> 377 (5400) -> 260 (6150) -> 186 (14250), then held at 186 MB to the end
+  (15900). Right after a check that deleted 256 programs the free figure was unchanged (378 -> 378 MB at replay 4621). Later the
+  heap's inner free space grew from 7 to 107 MB while the untouched top shrank from 396 to 78 MB: some memory comes back later, in
+  holes. `[HEAPGL]` "big blocks from newlib" rose 1630 MB (boot) -> 2342 (replay 6150) -> 2367 (12150). The "~495 KB per link"
+  figure (sessions 1-2) was an artifact: total heap growth divided by links; this session it read 171-260 KB. Eviction also costs
+  recompiles: 2553 programs compiled against 1846 distinct (~700 rebuilt, each a possible compile wait).
+- **So what fills the heap is still unknown.** Candidates: Mesa/nouveau buffer objects (big blocks), textures (~186 MB) and render
+  targets (~180 MB) seen in [HEAPGL], and small allocations that glDeleteProgram does not free at once (Mesa may defer the free
+  until the program is unbound, or keep the shader variants in its own caches). Next: an emulator loop that compiles and deletes
+  the same programs and reads the heap, and per-kind counters of the big blocks over a session (which kind grows).
+- **Aliasing on foliage and capes:** alpha-tested edges at 3/4 scale with no anti-aliasing (expected; the 360 likely used MSAA on
+  some passes, unverified). Ideas, unpriced: alpha-to-coverage on the alpha-tested draws, or a cheap post AA; both cost GPU
+  (handheld is GPU-bound).
+- **Play build restaged:** 240p NRO 772fd5a2... (the detail test's), the play env.txt back (56c04d39..., 23,196 B, the same as 239p);
+  `private/console/stage-play240.json`; read-me `keep/LEIA-ME-play-240p.md` (memory note corrected). Eviction left on (default
+  400 MB floor): it frees nothing measurable but the heap plateaued at 186 MB here; whether it helps or only adds recompiles needs an
+  A/B (`LSWTCS_GLEVICTMB=0`).

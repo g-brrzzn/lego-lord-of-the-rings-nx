@@ -1,13 +1,22 @@
-# Handoff: where the work stands and where it goes next (7 December 2026, build 240p open-world detail test staged)
+# Handoff: where the work stands and where it goes next (7 December 2026, build 240p play build staged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
-- **On the card: 240p open-world detail test (progress log "Build 240"):** states default, `.` (farclip cap 800), `?` (400), `_`
-  (crowd LOD x0.25), `?_` every 20 s in free play. In the emulator's Prologue the cap did not cut draws. After it, Gabriel needs the
-  play env.txt back (`profiles/lotr-console-play.env`). Crowd size (Max No. Krawlies, spawner +92) not reachable yet.
+- **PRIORITY, the heap (progress log "Console open-world detail test analysed"):** long sessions still risk running out of host
+  heap. Program eviction deletes programs but heap free does not rise (2395 deleted; free 796 -> 186 MB in 615 s handheld, then a
+  plateau; no crash this time). The "495 KB per link" estimate was wrong. Find what grows: `[HEAPGL]` big blocks 1630 -> 2367 MB
+  (Mesa BOs? textures ~186 MB, render targets ~180 MB) and small allocations. Steps: (1) emulator loop compiling and deleting the
+  same programs, reading `lsw_heap_free_mb` (does glDeleteProgram free anything, and when?); (2) per-kind big-block counters over a
+  session; (3) A/B eviction (`LSWTCS_GLEVICTMB=0`): it rebuilt ~700 programs (compile waits) for no visible memory gain.
+- **On the card now: 240p play build** (the detail test's NRO + `profiles/lotr-console-play.env`, read-me `keep/LEIA-ME-play-240p.md`).
+- **Detail letters done, no effect:** farclip caps `.` `?` and crowd LOD `_` cut no draws even in the open world (draws-matched
+  equal). The farclip is the projection's far plane, not a CPU cull: the cap clipped the sky (Gabriel's "black circle", shot_5758 in
+  state `.`). Off everywhere. Fewer objects would need the game's culling or spawn counts (crowd size: spawner +92, not reached).
+- **Visual notes from Gabriel (7 December):** foliage and capes jagged (no AA at 3/4 scale; alpha-to-coverage or post AA would cost
+  GPU); a white disc beside the "Press B to grow a plant" prompt (unknown); black cutscenes (sessions 1-2) still not located.
 - **On the card: 239p play build (progress log "Build 239"):** 238's eviction + unused preloaded programs evicted too, preload floor
   back to 512 MB, `[SPLIT]` (1 <-> 2 views) and `[PADS] player 2 pressed Start` lines, frames.log `# views N`. Split screen in
   session 1: 18.5 against 33 frames/s (draws doubled). Read per view count next time.

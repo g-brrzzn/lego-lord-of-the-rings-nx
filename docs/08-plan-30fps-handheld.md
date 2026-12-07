@@ -230,6 +230,10 @@ The one picture cut that can also shorten the main thread: fewer detailed charac
    CPU, the GPU and frames/s; Gabriel judges captures. Then the farclip and the debug-menu scalars if D2 finds them.
 4. **D4. The open world:** a session in the hub (free play) to price what the open world adds over the Prologue (unmeasured).
 
+**Status (240p open-world test, 7 December):** farclip caps (800, 400) and crowd LOD x0.25 cut no draws in the open world; the
+farclip only moves the far plane (the sky goes black). Section D's cheap levers are spent; fewer objects needs the game's own
+culling or spawn counts.
+
 **Status (build 237):** D2 done for three values: crowd LOD distances (sub_827EBD68 stores 5 floats at component + 184), farclip
 (u16 at `[0x83123774] + 8`) and special_draw_distance (u8 at `+ 92`), letters `-`, `/`, `:` (x0.5 each; `lotr_detail.inc`),
 in gameplay 26. Unexplored handlers listed in the progress log ("Build 237"). The CPU at 1224 MHz (`<`) is in the default by
