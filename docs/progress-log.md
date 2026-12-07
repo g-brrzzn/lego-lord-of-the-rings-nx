@@ -3526,4 +3526,15 @@ foliage test is still on the card, not run yet).
 - **Post-process volume instances (SSAO, depth pre-pass, motion blur, DOF) not reached:** they are editor-property objects
   (descriptors made by sub_82639920, `li r6` = field offset), loaded by a generic property loader; the class's loader or
   constructor has to be found first (next session).
+- **E3 checked on the open-world session's logs (240p, `[GLDRAW]` resource lines against `[HEAP]`): textures are not the heap
+  leak.** GL textures peak at 185 MB and are evicted (1772 by the end; count 974 -> 318), render targets 180 MB, arena buffers 83 MB:
+  ~450 MB, bounded. Heap in use: 53 MB at start, 1762 MB at replay 150 (the base footprint before any texture), 2903 MB at the end
+  (free 186 MB, flat from replay 13200). The nvc0 disk cache keeps 15.5 MB. So of the +1140 MB after replay 150, ~450 is GL
+  resources and ~700 MB is unexplained; the likeliest holder is Mesa's per-program state (programs compiled 2553 with eviction;
+  `[HEAPGL]` per link 170-260 KB, ~550 MB if none is returned). Next: the emulator loop compiling and deleting the same programs
+  while reading `lsw_heap_free_mb` (does glDeleteProgram return anything, and does glthread defer it?).
+- **Post-process volumes (SSAO, depth pre-pass, motion blur, DOF):** the class is `PostEffect` ("Level Editor.Lighting"), made by
+  sub_826491a0 inside sub_82721030 (called from the class registration list sub_82777680). No direct reader of +1876 (God Rays HQ)
+  in the generated code; sub_82AB74F8 copies +1888.. (DOF) of an object at `[r29]` to +912: maybe the renderer's blended
+  settings. Instances still not reached.
 
