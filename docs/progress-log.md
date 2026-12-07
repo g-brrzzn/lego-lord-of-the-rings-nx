@@ -4137,6 +4137,6 @@ Logs `private/runs/console-hobbiton-build252p` (ELF hardlinked, LZX).
 - **Health:** `[VFBOUNDS]` 0 over-reads in 58 checked frames (third session without fans); `[SKIPSPARE]` 21,830 memexport copies
   spared; heap free 364 MB at the end (348-429 from replay 3,000 on).
 - **"1088 not compiled (low memory)" in `[HEAP]`:** saved programs from earlier sessions that the game had not asked for,
-  skipped from the warm-up below `LSWTCS_GLKEEPMB`; a later request compiles them. Not a missing draw (the 251p session showed 0
-  because its memory fell below the floor after the warm-up had finished).
+  skipped from the warm-up below `LSWTCS_GLKEEPMB`; a later request compiles them. Not a missing draw (the 251p session showed 0, likely
+  because its memory fell below the floor only after the warm-up had finished; not checked).
 - Not reached: the texture-upload crash (no new areas loaded), cutscenes.
