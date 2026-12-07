@@ -3961,3 +3961,27 @@ that was a level is not known from the log).
   `keep/LEIA-ME-reflect-249p.md`): handheld, open world still ~3 min, a story level still ~5 min, free play ~3 min; states every
   20 s: default (`">`), `|`, `'`, `<` (1224 MHz, the overclock's gain without shadows), shadows back (`>` without `"`); the
   toggle holds `|` then the default. After it Gabriel publishes the repository with an honest README.
+
+## Console test 249p-reflect: visual faults in a story level in every state; overclock +28 % there; run 442 (7 December 2026)
+
+Gabriel: "trouxe os logs, tiveram bugs visuais a todo momento, mal deu pra ver o jogo rodando." Session 314 s, handheld: menus and
+loading 0-140 s, then ~170 s in one place after a 172 MB load (`[LOADEP]` #12-13, 57 + 115 MB: a level load; the HUD shows Frodo,
+"Connect controller" for player 2 and "Follow the trail of Guide Studs", so probably a Shire story level; the name is not in the
+log). No open-world still part. 5 captures (ZL + ZR + right stick). Logs: `private/runs/console-final-build249p` (ELF hardlinked, LZX).
+- **The faults:** large translucent triangles fanning out from the screen's centre (640, 360), white and green washes, one half of
+  the picture a flat brown (captures 6249, 6333, 6401, 6485, 9147). Capture 9147 is in state `>` (shadows on, no `|`), 6249 in
+  `>"|`, 6333-6485 in `>"` and `>`: **every state shows them, so neither `"`, `|` nor the clock is the cause.**
+- **`[VFBOUNDS]` (one frame in 300):** 0 over-reads before the load, then 7-24 draws a checked frame read vertices past their fetch
+  size, in every state (VS 12FE6FE0CB711A06 1314 indices up to 1,904 bytes past, D012C5C3DE9519A0, A2565A32FFAE95A8, and garbage
+  max indices 64459 / 65280, worst 2 MB). Earlier console sessions: 0 in 237p play (120 checks), 240p, 242p, 245p-248p. The replay
+  reads vertices from the shared-memory mirror by page; a page past the size that was never tracked holds zeros, and a vertex
+  (0, 0, 0, 0) lands at the screen's centre, which fits the fans. Not shown: the values past the size do not read as clean floats
+  either (packed formats?), so extending the tracked range is a candidate fix, not a known one.
+- **Emulator run 442 (`quick_test picture`, build 249 with the icon, Prologue level):** the composite is clean (no fans), so the
+  Prologue does not show it; the level above cannot be reached by the quick tests.
+- **Frames/s in that level (`tools/still_windows.py`, camera still, 20 s windows):** `>"` 21.14 (5,013 draws), `<"` 16.54 (same
+  draws: the overclock **+28 %**), `>"'` 21.17 (GPU 768: nothing), `>"|` 22.44 (4,393 draws: `|` picked ~620 draws in this level
+  too, +6 %), `>` (shadows on) 18.1-19.5 at ~6,240 draws (no shadows +9-17 %). One or two windows a state: suggestive.
+- **Next:** which level and whether the open world was clean (asked); reach that level in the emulator (Gabriel's save on the
+  emulated card), then `LSWTCS_VFBOUNDS_EVERY=1` and a capture to tie the fans to the over-reading draws; candidate fix: track each
+  vertex range past its size (pages up to the indices' reach).
