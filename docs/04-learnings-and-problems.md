@@ -70,6 +70,10 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 | Grass patch far clip x0.5/x0.25 (`{` `}`) | lotr_detail.inc (sub_8250A238) | built (241), foliage test |
 | Free XAudio thread on core 3 (`@`) | kernel_stubs.cpp | render replay 40.5 -> 33.0 ms (shown, gameplay 25); default since 236 |
 | CPU at 1785 / 1224 MHz (`>` / `<`) | hw_monitor.cpp | +11.3 % / +6.1 % frames/s at full scale (shown, gameplay 25); GPU-bound after; not default (overclock) |
+| CPU at 1785 MHz in the open world (`>`) | hw_monitor.cpp | +27.5 % frames/s (17.1 -> 21.8 at ~5,930 draws, shown; console 245p-turn): every CPU chain shorter (swap 57.5 -> 45.0 ms); not default (Gabriel: handheld up to 1224) |
+| plan_untile key memo (build 245, `` ` ``) | gl_backend.cpp | nothing: RP_PLAN 18.4 against 18.3 ms (console 245p); off by default from build 246 |
+| glthread pipeline (`$`) in the open world | gl_backend.cpp | nothing (245p); Mesa's worker +7-8 ms CPU; off |
+| Ring-level IBs walked off the turn on core 3 (`W`, `LSWTCS_WALKOFF_CORE=3`) | kernel_stubs.cpp | **loss**: -33 % frames/s (17.1 -> 11.4, shown; 245p-turn): the game waits for the walk anyway, the turn idles ~half the time, core moves cost (svcSetThreadCoreMask 6 % of sched 7); off (also lost in gameplay 11 and run 232) |
 
 ## Techniques that worked
 - Diff the console log against the emulator log at the same point (job pushes, draw counts) before reading code: it points at the divergence.

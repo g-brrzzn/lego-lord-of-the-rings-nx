@@ -14,9 +14,15 @@ limiter defaults to 60). So each serial chain below needs a median of ~28 ms, le
 | GPU draws..present | 45.7, idle gap 30.3 | not the limit |
 | Mesa's worker | 33 CPU | core 2 |
 
-30 frames/s there needs the turn and the render replay both under ~30 ms (-55 %). The levers: the walk and record off the turn
-(`W` exists: ring-level IBs of 256+ dwords walked off the turn; core 3 is ~88 % idle), then a cheaper plan on the render thread.
-Letters on the render thread alone (key memo, `$`) moved nothing (progress log "Console test 245p analysed").
+30 frames/s there needs the turn and the render replay both under ~30 ms (-55 %). Letters on the render thread alone (key memo,
+`$`) moved nothing (progress log "Console test 245p analysed").
+
+**245p-turn (lighter spot, ~5,930 draws, 57.5 ms frame, 17.1 frames/s):** turn 50.7 ms (sched 7 33.1 + sched 1 17.6), render
+replay 50.5 (35.6 CPU, ~15 ms waiting for Mesa's glthread: queue full and finishes), main 34.3 CPU + 19.4 lock wait. `W` (the walk
+off the turn on core 3) lost 33 %: the game waits for the walk wherever it runs, so only less walk work helps. The CPU at 1785 MHz
+gave +27.5 % (21.8 frames/s; Gabriel keeps handheld at 1224 unless the player chooses). Route: the three chains together, each
+-35 to -40 %: (1) glthread finishes and Mesa's worker (census first; E6 deko3d removes both), (2) walk and record per draw (B1),
+(3) main thread (E1).
 
 ## Where each chain stands now (gameplay 24, 233p, handheld, full scale, still view after the script: 21.2 frames/s, 45 ms)
 

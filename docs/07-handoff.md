@@ -1,4 +1,4 @@
-# Handoff: where the work stands and where it goes next (7 December 2026, 245p analysed; 245p-turn test staged)
+# Handoff: where the work stands and where it goes next (7 December 2026, 245p and 245p-turn analysed; nothing staged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
@@ -18,12 +18,12 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   of slack); the turn is held 95-98 % (`[PARALLEL]`): sched 7 39.4 + sched 1 26.3 ms CPU of the 73 ms frame, ~39 ms of it our walk
   and record; the main thread (30 ms CPU) waits ~40 ms on the D3D lock sched 7 holds. 242p's "render thread is the path" was wrong
   (docs/04 Mistakes, recipe 47).
-- **Staged for the card: 245p-turn test** (same 245p NRO as before; new env.txt from `profiles/lotr-console-turn.env`, read-me
-  `private/console/LEIA-ME-turn-245p.md`; manifest `stage-turn245.json`): open world, handheld, 4-core forwarder, ~5 min still
-  then ~5 min free; states default, `W` (ring-level IBs of 256+ dwords walked off the turn, `LSWTCS_WALKOFF_CORE=3`), `>` (CPU
-  1785 MHz, to price the CPU chains), `W>`; key memo off everywhere. When its logs come: frames/s per still block (my
-  `winlist`-style table: per window state, fps, draws, turn), `[PARALLEL]` turn held per state, `[WALKOFF]` IBs and ms off the turn,
-  `[CSWAIT]` main's lock wait, `[CHAIN]` idle at post (does the render thread become the wall with `W`?), `[THREADCPU]`.
+- **245p-turn analysed (progress log "Console test 245p-turn analysed"):** still view at ~5,930 draws: default 17.1 frames/s, `>`
+  (CPU 1785) 21.8 (+27.5 %, shown), `W` 11.4 (-33 %, shown loss: the game waits for the walk anyway; third loss for walking
+  elsewhere), `W>` 14.7. At 1224 MHz three CPU chains tie: the turn 50.7 ms, the render replay 50.5 (CPU 35.6; ~15 ms waiting for
+  Mesa's glthread: queue full and finishes), main 34.3 CPU + 19.4 lock wait. One chain cut alone cannot show. **Nothing staged; the
+  card still has 245p and the turn env.txt: restore the play env.txt (`profiles/lotr-console-play.env`, hash 56c04d39...).**
+  Gabriel decides whether an opt-in "performance mode" (CPU 1785 in handheld, the player chooses it) is wanted; default stays 1224.
 - **242p combined test analysed (progress log "Console combined test 242p analysed"):** in the open world soft shadows and god rays
   are already off, so `(` `)` `#` had nothing to cut; no letter changed draws or passes; GPU per state is noise (2-5 windows); the
   frame (55 ms) is held by the render thread (~35 ms CPU a replay) and Mesa's worker (~25), not the GPU (29-50 ms). Gabriel saw no
@@ -31,10 +31,12 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   hash 56c04d39..., before free play).
 - **Emulator run 430:** `W` still works on build 245's code (0 crash lines, ~6,600 IBs off the turn per 5 s); no speed verdict in
   the Prologue. Build 246 (key memo off by default) is in the source, not built; build it with the next code change.
-- **Next work, open world (docs/08 "The open world"):** (1) the turn: read the 245p-turn test (`W`, `>`); then cut the walk and
-  record per draw on the turn (B1: pm4_extract_ib, gpu_record_draw_impl, gpu_shm_track, prepare_full, pack_floats; ~4.6 us a
-  recorded draw) or move more of it off the turn (B2); (2) the render thread right behind (~7 ms of slack): the plan (18.4 ms at
-  8,483 draws) split across two threads (per-draw keys are independent), then bind/units/program. Earlier list, still valid:
+- **Next work, open world (docs/08 "The open world"):** all three CPU chains must fall together (-35 to -40 % at 1224 MHz).
+  (1) The render chain: a census of glthread finishes per GL call (who forces them, ms each) and remove them; the queue-full waits
+  mean Mesa's worker is the GL chain's other half (E6 deko3d removes both). (2) The turn: cheaper walk and record per draw (B1:
+  pm4_extract_ib 21.5 % of sched 1, gpu_record_draw_impl, gpu_shm_track, prepare_full, pack_floats); moving the walk elsewhere lost
+  three times (run 232, gameplay 11, 245p-turn), so only less work counts. (3) The main thread's own 34 ms (E1). The plan (11-18 ms)
+  split across two threads stays an idea. Earlier list, still valid:
   the render thread's replay (`[GLPROF]` bind 7.0 ms, program 4.5 ms a replay in 242p) and E1 guarded native replacements of the main thread; E5 price the sky pass (`tools/glpass_sum.py` on a capture); post-process volume
   flags only through the code that reads them (build 244's writes into PostEffect instances crashed the game, reverted; progress log
   "Build 244 (reverted)"); crowd at the Wii scale (zone +84 -> +92);

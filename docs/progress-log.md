@@ -3708,3 +3708,43 @@ three places (frames.log turn 0): 140-260 s at 8,483 recorded draws, 280-400 s a
   memo off in all states. Read: frames/s per still block (`tools/still_windows.py`), `[PARALLEL]` turn held per state, `[WALKOFF]`,
   `[CSWAIT]`, `[CHAIN]` idle at post (with the turn relieved the render thread, ~7 ms behind, may become the wall),
   `tools/window_chains.py`.
+
+## Console test 245p-turn analysed: `W` (walk off the turn on core 3) is a loss, -33 %; the CPU at 1785 MHz +27.5 %; three CPU chains tie in the open world (7 December 2026)
+
+Gabriel: "trouxe os logs, pode continuar". Session 572 s, handheld, 4-core forwarder (mask 0xF), CPU 1224 MHz (1785 in `>`
+windows) / GPU 460.8 / memory 1600, key memo off (`LSWTCS_GLKEYMEMO=0`), no crash; 29 windows of 20 s. Still view 160-520 s at
+~5,930 recorded draws (~3,400 GL draws), camera turn 0. Logs: `private/runs/console-turn-build245p` (ELF hardlinked, LZX).
+- **frames/s per window in the still view (`tools/still_windows.py`):** default 17.21, 17.02, 17.05, 17.20 (mean 17.12); `>` 21.48,
+  21.96, 21.93, 21.99, 21.78 (21.83, **+27.5 %**, shown); `W` 11.37, 11.61, 11.60, 11.14 (11.43, **-33 %**, shown); `W>` 15.63,
+  12.23, 15.93, 15.95, 13.80 (14.71: -33 % against `>`). Windows of one state agree within ~1 % (W> within 13 %).
+- **Chains per state (`tools/chain_states.py`, `cswait_states.py`, `tools/window_chains.py`), medians:**
+
+  | State | swap-to-swap | replay (render idle at post) | main's D3D-lock wait | CPU a replay: render / main / sched 1 / sched 7 / Mesa |
+  |---|---|---|---|---|
+  | default | 57.5 ms | 50.5 (60/60) | 19.4 | 35.6 / 34.3 / 17.6 / 33.1 / 28.6 |
+  | `>` | 45.0 | 40.9 (60/60) | 12.9 | 30.1 / 29.0 / 13.5 / 25.9 / 21.4 |
+  | `W` | 85.0 | 45.6 (60/60) | 51.9 | 32.4 / 32.2 / 18.6 / 31.0 / 27.4 |
+  | `W>` | 61.0 | 35.7 (60/60) | 45.1 | 26.1 / 25.5 / 13.8 / 24.2 / 20.6 |
+
+- **Why `W` loses:** the walk is on the serial path: the game's submitting thread (sched 7, holding the D3D lock) waits for ring
+  space, so the walk has to finish before it goes on, wherever it runs. Off the turn it overlaps nothing: the turn is held only
+  ~50 % in windows with `W` (95-98 % without), sched 7 spends 43 % of its samples off the turn, 58.5 % of those blocked, and 6.2 % in
+  `svcSetThreadCoreMask` (moving to core 3 and back, ~600 IBs a second); `[WALKOFF]` 1,600-4,000 IBs and 2.3-3.9 s of each 5 s off
+  the turn. Main's lock wait rises 19.4 -> 51.9 ms. Third loss for this idea (run 232's async walker, gameplay 11's `W` on core 1).
+  `W` stays off.
+- **`>` shortens every CPU chain** (swap 57.5 -> 45.0 ms; CPU a replay x0.75-0.85 for a clock x1.46, the rest memory-bound): the
+  open world here is CPU-bound on all three chains at once. Not the default: Gabriel set handheld to at most 1224 MHz unless the player
+  knows ("não seria legal usar sem o player saber clocks de docked em portátil", 6 December).
+- **Three chains tie at 1224 MHz (default, ~5,930 draws):** the turn sched 7 33.1 + sched 1 17.6 = 50.7 ms; the render thread's
+  replay 50.5 ms of wall for 35.6 of CPU; the main thread 34.3 of CPU + 19.4 waiting for the D3D lock. A cut to one chain alone cannot
+  show; that is why `W` (turn) and the memo / `$` (render) in 245p moved nothing or lost.
+- **The render thread's ~15 ms of waits inside the replay are Mesa's** (hwprof, render, default state, blocked samples by chain):
+  31 % idle between replays (outside the replay), ~33 % `util_queue_add_job` in `_mesa_glthread_flush_batch` (the glthread queue full:
+  the render thread produces faster than Mesa's worker consumes; under BindBufferRange and DrawElements), ~24 % `_mesa_glthread_finish`
+  (a call that needs a sync; its GL caller is cut off the 8-frame stack in 91 % of samples; FenceSync in 8 %). So the render chain is
+  the render thread and Mesa's worker together; with no glthread finishes the replay would approach its CPU (~36 ms).
+- **What is left for 30 frames/s in the open world (33 ms):** all three chains -35 to -40 % at 1224 MHz. At 1785 MHz the same chains
+  sit at ~41-45 ms (21.8 frames/s). Options, none small: (1) the render chain: find and remove the glthread finishes (a per-call census
+  first), or replace Mesa (E6 deko3d, no worker and no finishes); (2) the turn: a cheaper walk and record per draw (sched 1's samples:
+  pm4_extract_ib 21.5 %, of it the NEON register copy and guest loads; the IBs are re-read for predicated tiling), or run guest threads
+  beside the turn (B2); (3) the main thread: its own 34 ms (flat guest code; E1).
