@@ -3483,3 +3483,30 @@ documenta pra fazermos isso amanhã".
     7. The D3D state of each draw as one marker instead of ~14 PM4 packets (less guest D3D work and parsing; needs the D3D layer
        hooked).
 - **Tomorrow's combined test (one build, handheld, open world; Gabriel's request):** see the handoff's first item.
+
+## Build 242: shadows and god rays through the game's own light settings (letters ( ) | #); the post-process volume knobs found (7 December 2026 morning, in progress)
+
+Gabriel: "amanheceu, pode começar aquelas premissas que tu tinha pro lego lotr, vai documentando". No new console logs (the 241p
+foliage test is still on the card, not run yet).
+- **New tool `tools/serializer_fields.py <fn>`:** lists the fields a TT serializer visits (name string, object offset, stream
+  method: 124 byte, 196 float, 180/148 int, 212 vector).
+- **Lights (sub_82460A48, r3 = the light, runs at level load):** m_Enabled u8 +12, m_GodRays u32 +44 (read only for data version
+  >= 34), m_LensFlare u8 +48, m_EffectIntensity +256, m_LensFlareIntensity +260, m_CoronaIntensity +264, m_GodRayIntensity +268,
+  m_GodRayFalloff +272, colours, spot cone, falloff.
+- **Shadow settings (sub_82461DE8, r3 = the object):** m_ShadowMapRangeInGame[0..4] floats +752..+768 (cutscene +772..+788),
+  m_ShadowFallOffStartInGame +832, RangeInGame +848, m_ShadowBiasInGame +816, m_DynamicCascadesCount +896 (start/end +884/+888),
+  m_SoftShadowsEnabled u8 +904, m_SoftShadowsFixedSpread +908, SpreadRatio +916, m_SoftShadowsSampleCount u32 +920, Overlap +924,
+  m_ShadowNoiseEnabled +928, m_CastShadowsFromSpecials +940, FromTerrain +941, m_NumRayTracedShadowRays +296.
+- **Post-process volumes (editor class registered by sub_82721030; instances not reached yet):** `Do Depth Pre Pass` u8 +224,
+  `Do Motion Blur In Split Screen` +225, `Do DoF In Split Screen` +226, `Increased 360 Bloom Range` +227, `Do Motion Blur` +284,
+  `God Rays High Quality` +1876, `DOF Slow HD Mode` / `DOF Blur Method` +1888, `DOF Technique` +1912, SSAO radii +1592..+1608,
+  `Samples Per Frame` +1648, fog near/far +356/+360. The volume's `Type` (+2660) picks one of 29 effects named by sub_824FCEE8
+  (0 God Rays, 1 Bloom, 2 Colour, 3 DOF, 4 Exposure, 5 Tone Mapping, 6 Lighting, 7 Shadows, 8 Soft Shadows, 9 Reflections,
+  10 SSAO, 11 Acc Motion Blur, 12 Speed Blur, 13 Motion Blur, 14 Ring, 15 Lens Filter, 16 Water Dist, 17 Vignette, 18 Fog,
+  19 Soft Particles, 20 Engine Params, 21 Edge AA, 22 GPAA, 23 Rain, 24 After Deferred Geometry, 25 GammaCorrection, 26 Live
+  Reflections, 27 Toon, 28 Exponential Height Fog); the 360's list is the mask 0x8787EB38. Next: find the instances (the class's
+  loader through the property descriptors made by sub_82639920) to switch SSAO, depth pre-pass, motion blur and DOF quality.
+- **Build 242, letters (lotr_detail.inc; hooks of both serializers record the fields, the once-a-frame tick applies them with the
+  last-written check; `[LIGHTS]` lines log every light's god-ray flag and every shadow setting):** `(` soft shadows off, `)` soft
+  shadow samples halved, `|` in-game shadow ranges x0.5, `#` god rays off on every light. `LSWTCS_LIGHTAB=mask` (1 2 4 8) forces
+  them. Whether the renderer reads these fields live after load is unknown: the console's per-state GPU shows it.

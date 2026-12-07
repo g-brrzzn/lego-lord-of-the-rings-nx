@@ -87,6 +87,84 @@ PPC_FUNC(sub_8250A238) {
     }
 }
 
+// Build 242 (7 December 2026, docs/08 E2 and the combined test): shadows and god rays through the game's own settings, found with
+// tools/serializer_fields.py (progress log "Build 242"). Two serializers run when a level's lights load (r3 the object, r4 the
+// stream):
+// - sub_82460A48, every light: m_Enabled u8 +12, m_GodRays u32 +44, m_LensFlare u8 +48, m_GodRayIntensity float +268;
+// - sub_82461DE8, the shadow settings: m_ShadowMapRangeInGame[0..4] floats +752..+768, m_DynamicCascadesCount u32 +896,
+//   m_SoftShadowsEnabled u8 +904, m_SoftShadowsSampleCount u32 +920, m_NumRayTracedShadowRays u32 +296.
+// Letters: '(' soft shadows off, ')' soft shadow samples halved, '|' in-game shadow ranges x0.5, '#' god rays off on every light.
+// Same last-written check as the crowd floats: a value the game changed is taken as the new original, freed memory is never
+// written. LSWTCS_LIGHTAB=mask forces the letters for every state (1 '(', 2 ')', 4 '|', 8 '#').
+namespace {
+enum PatchKind : uint8_t { PK_SOFT_OFF, PK_SAMPLES_HALF, PK_RANGE_HALF, PK_GODRAYS_OFF };
+struct LightPatch { uint32_t addr; uint8_t size; PatchKind kind; uint32_t orig, last; };
+std::vector<LightPatch> g_lpatch;   // guarded by g_crowd_mu
+std::atomic<int> g_light_ab{0};
+int g_light_applied = 0;
+bool g_light_dirty = false;
+unsigned g_light_logged = 0, g_shadow_logged = 0;
+uint32_t lp_load(uint32_t a, uint8_t size, uint8_t* base) {
+    return size == 1 ? PPC_LOAD_U8(a) : PPC_LOAD_U32(a);
+}
+void lp_record(uint32_t addr, uint8_t size, PatchKind kind, uint8_t* base) {
+    const uint32_t v = lp_load(addr, size, base);
+    for (LightPatch& p : g_lpatch)
+        if (p.addr == addr) { if (v != p.last) { p.orig = v; p.last = v; } g_light_dirty = true; return; }
+    g_lpatch.push_back({addr, size, kind, v, v});
+    g_light_dirty = true;
+}
+uint32_t lp_target(const LightPatch& p, int mask) {
+    switch (p.kind) {
+    case PK_SOFT_OFF: return (mask & 1) ? 0u : p.orig;
+    case PK_SAMPLES_HALF: return (mask & 2) && p.orig > 1 ? p.orig / 2 : p.orig;
+    case PK_RANGE_HALF: return (mask & 4) ? f2u(u2f(p.orig) * 0.5f) : p.orig;
+    case PK_GODRAYS_OFF: return (mask & 8) ? 0u : p.orig;
+    }
+    return p.orig;
+}
+}  // namespace
+extern "C" void lsw_light_ab_set(int mask) {
+    static const int env = [] { const char* e = getenv("LSWTCS_LIGHTAB"); return e ? atoi(e) : -1; }();
+    g_light_ab.store(env >= 0 ? env : mask, std::memory_order_relaxed);
+}
+extern "C" PPC_FUNC(__imp__sub_82460A48);
+PPC_FUNC(sub_82460A48) {
+    const uint32_t light = ctx.r3.u32;
+    __imp__sub_82460A48(ctx, base);
+    if (!guest_ptr_ok(light)) return;
+    std::lock_guard<std::mutex> lk(g_crowd_mu);
+    lp_record(light + 44u, 4, PK_GODRAYS_OFF, base);
+    if (g_light_logged < 60) {
+        ++g_light_logged;
+        printf("[LIGHTS] light %08X: enabled %u, god rays %u (intensity %g), lens flare %u\n", light, PPC_LOAD_U8(light + 12u),
+               PPC_LOAD_U32(light + 44u), (double)u2f(PPC_LOAD_U32(light + 268u)), PPC_LOAD_U8(light + 48u));
+        fflush(stdout);
+    }
+}
+extern "C" PPC_FUNC(__imp__sub_82461DE8);
+PPC_FUNC(sub_82461DE8) {
+    const uint32_t s = ctx.r3.u32;
+    __imp__sub_82461DE8(ctx, base);
+    if (!guest_ptr_ok(s)) return;
+    std::lock_guard<std::mutex> lk(g_crowd_mu);
+    lp_record(s + 904u, 1, PK_SOFT_OFF, base);
+    const uint32_t samples = PPC_LOAD_U32(s + 920u);
+    if (samples >= 1 && samples <= 256) lp_record(s + 920u, 4, PK_SAMPLES_HALF, base);
+    for (uint32_t i = 0; i < 5; ++i) {
+        const float r = u2f(PPC_LOAD_U32(s + 752u + 4u * i));
+        if (r > 0.0f && r < 1.0e6f) lp_record(s + 752u + 4u * i, 4, PK_RANGE_HALF, base);
+    }
+    if (g_shadow_logged < 20) {
+        ++g_shadow_logged;
+        printf("[LIGHTS] shadow settings %08X: soft %u, samples %u, ranges %g %g %g %g %g, cascades %u, ray-traced rays %u\n", s,
+               PPC_LOAD_U8(s + 904u), samples, (double)u2f(PPC_LOAD_U32(s + 752u)), (double)u2f(PPC_LOAD_U32(s + 756u)),
+               (double)u2f(PPC_LOAD_U32(s + 760u)), (double)u2f(PPC_LOAD_U32(s + 764u)), (double)u2f(PPC_LOAD_U32(s + 768u)),
+               PPC_LOAD_U32(s + 896u), PPC_LOAD_U32(s + 296u));
+        fflush(stdout);
+    }
+}
+
 extern "C" void lsw_detail_ab_set(int crowd_pct, int far_pct, int special_pct) {
     g_detail_ab_crowd.store(crowd_pct, std::memory_order_relaxed);
     g_detail_ab_far.store(far_pct, std::memory_order_relaxed);
@@ -167,6 +245,24 @@ static void lotr_detail_tick(uint8_t* base) {
                 printf("[DETAIL] grass far clip at %d %% (was %d): %zu written, %zu dropped (changed under us), %zu kept\n", grass,
                        g_grass_applied, written, dropped, g_grass.size());
             g_grass_applied = grass; g_grass_dirty = false;
+        }
+        const int lmask = g_light_ab.load(std::memory_order_relaxed);
+        if (lmask != g_light_applied || g_light_dirty) {
+            size_t written = 0, dropped = 0;
+            for (size_t i = 0; i < g_lpatch.size();) {
+                LightPatch& p = g_lpatch[i];
+                if (lp_load(p.addr, p.size, base) != p.last) { g_lpatch[i] = g_lpatch.back(); g_lpatch.pop_back(); ++dropped; continue; }
+                const uint32_t nv = lp_target(p, lmask);
+                if (nv != p.last) {
+                    if (p.size == 1) PPC_STORE_U8(p.addr, (uint8_t)nv); else PPC_STORE_U32(p.addr, nv);
+                    p.last = nv; ++written;
+                }
+                ++i;
+            }
+            if (lmask != g_light_applied)
+                printf("[LIGHTS] letters mask %d (was %d): %zu written, %zu dropped (changed under us), %zu kept\n", lmask,
+                       g_light_applied, written, dropped, g_lpatch.size());
+            g_light_applied = lmask; g_light_dirty = false;
         }
     }
     const uint32_t lvl = PPC_LOAD_U32(0x83123774u);
