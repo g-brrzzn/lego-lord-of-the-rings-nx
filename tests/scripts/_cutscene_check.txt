@@ -1,0 +1,12 @@
+# Prologue opening cutscene check (7 Dec 2026, not in Git): Start and A only (Y skips cutscenes), stop at the first frames that
+# draw 1000+ after 18 loads (the level's opening cutscene), then two captures 8 s apart.
+log start
+waitframe 150 240
+waitdraws 1000 3000 900 START A LOADS=18
+log in the opening cutscene
+wait 6000
+capture
+wait 8000
+capture
+wait 4000
+done

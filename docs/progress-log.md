@@ -4034,3 +4034,33 @@ cutscenes ("da ultima vez estavam pretas").
   `profiles/lotr-console-cutscenes.env` as env.txt (release settings + play diagnostics + CUTLOG). ELF
   `private/console/keep/lotr-release-0.1.0.elf` (the first zip's ELF: `lotr-release-0.1.0-first.elf`). Handheld or docked.
 - Repository renamed to `g-brrzzn/lego-lord-of-the-rings-nx` (Gabriel: "faltou o nx ali").
+
+## Release test on the console: fans and black areas after the open world loads, black cutscenes; the record-time skips suspected; build 250 (7 December 2026, runs 445-447)
+
+Gabriel ("muitos bugs visuais fora da cutscene e dentro da cutscene tem partes que só ficam inteiras pretas. não tá legal pra
+lançar isso assim"). Two sessions with the 0.1.0 NRO and `lotr-console-cutscenes.env` (`>"|`, CUTLOG on), handheld, 93 s and
+~205 s; logs `private/runs/console-release-build250cut` (ELF hardlinked, LZX). **Release 0.1.0 not published.**
+- **Captures:** large triangles fanning from the screen centre and big black areas in the open world (session 1 replay 3550,
+  session 2 replays 2708 and 3198), as in 249p's first session; a cutscene (replay 5260) all black but its subtitle; replay 5059
+  all black.
+- **Vertex over-reads (`[VFBOUNDS]`, one frame in 300):** session 2: 0 until the open world's load (~2,500), then 2 / 9 / 12 / 216
+  draws reading past their fetch size at frames 2550-3450, every bad buffer "written by memexport copy" (the game's GPU-heap
+  moves: 34,000 copies of mostly 4 KB in the session, in chains page by page, e.g. 0737C000 -> 0737D000 -> 0737E000).
+- **Hypothesis (unverified):** the record-time skips `"` (build 248) and `|` (249) return before the walk's memexport copy
+  (`lotr_memexport_cpu`), so a copy issued inside a skipped pass is dropped (a point list with no colour write passes the shadow
+  skip's "depth only on the 960-pitch surface" test), a buffer is not moved, and later draws read stale bytes. Consistent with: the
+  fans first seen with the skips (249p), persisting across A/B states once there, absent in some sessions. Not shown.
+- **Video:** the one FMV seen is the load screen (`FMVLoadScreen\Fellowship.fmv`, [CUTLOG] fmvpath at frame 3822, opened by sched
+  12); `sub_8256A6A0` (the "NO FILE" name) ran right after, returning 21 (it formats the stream's name: not a missing-file signal).
+- **Build 250:** a draw the skips pick that is a point list is prepared; a memexport copy among them runs (`[SKIPSPARE]`,
+  `LSWTCS_SKIPSPARE=0` off); other point lists stay skipped.
+- **Emulator runs 445-447** (`tests/scripts/_cutscene_check.txt`: Start and A only to the Prologue's opening cutscene, two
+  captures): ~37 one-point lists a frame fall in the shadow skip's window; run 447: 118,001 spared, **0 of them memexport copies**
+  (the Prologue issues its copies outside those passes), so the emulator neither shows nor rules out the hypothesis. 0 over-reads
+  in the Prologue with or without the fix (runs 445/446). The emulator's pictures cannot judge black frames (stale render-target
+  reads without `resolvecpu`). ELFs of 445-447 not kept (rebuilt).
+- **Console test staged (handheld):** setting A (`lotr-console-cutscenes.env`: the release default with build 250) and setting B
+  (`profiles/lotr-console-noskip.env`: no `"`, no `|`), one boot each, the open world and a cutscene in each.
+- **Run 448** (`level --leveldraws 2000`, the final build 250): level at 165 s, 0 crash lines, 192,001 point lists prepared
+  in the skips' windows, 0 memexport copies. Staged: PGO NRO 5dca753b... (ELF `private/console/keep/lotr-build250p.elf`),
+  env.txt = setting A, `env-B-semcortes.txt` = setting B.

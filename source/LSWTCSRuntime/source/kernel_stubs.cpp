@@ -7623,8 +7623,29 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
     if (src == 1) endian = idx32 ? 2u : 1u;
     bool ps_ok = g_ps_addr >= 0x80000000u && g_ps_addr < 0xA0000000u && g_ps_size && g_ps_size < 0x4000;
 #ifdef LSW_GAME_LOTR
-    if (lotr_shadow_skip(edram_mode, ps_ok)) return true;   // build 248, letters " and \ (above)
-    if (lotr_early_skip(edram_mode, prim)) return true;     // build 249, letter | (above)
+    // Build 250 (7 December 2026, Gabriel's release test): the record-time skips returned before the memexport copy below
+    // (lotr_memexport_cpu), so a GPU-heap copy the game issued inside a skipped pass (a point list with no colour write looks
+    // "depth only" while the shadow surface is bound) was dropped: the moved index and vertex buffers kept stale bytes, the
+    // over-reads came back ([VFBOUNDS]: buffers "written by memexport copy") and with them the triangles fanning from the screen
+    // centre (249p session 1, release test sessions 1-2; the cause is a hypothesis, unverified). A point list (the copy's
+    // primitive, prim 1) the skips pick is now prepared, and runs if it is a memexport copy (below); the skips' own bookkeeping
+    // is unchanged. [SKIPSPARE] counts them. LSWTCS_SKIPSPARE=0: the old behaviour.
+    bool lotr_spared = false;   // [SKIPSPARE]: was this draw spared, and was it a memexport copy (counted below, after prepare)?
+    {
+        static const bool spare_on = [] { const char* e = getenv("LSWTCS_SKIPSPARE"); return !(e && e[0] == '0'); }();
+        const bool sh = lotr_shadow_skip(edram_mode, ps_ok);    // build 248, letters " and \ (above)
+        const bool ea = !sh && lotr_early_skip(edram_mode, prim);   // build 249, letter | (above)
+        if (sh || ea) {
+            if (!(spare_on && prim == 1)) return true;
+            lotr_spared = true;
+            static uint64_t spared = 0;
+            if (++spared <= 40 || (spared % 500) == 0) {
+                printf("[SKIPSPARE] point list spared from the %s skip: #%llu, frame %u, %u points, edram mode %u\n", sh ? "shadow" : "early",
+                       (unsigned long long)spared, g_shm_frame, initiator >> 16, edram_mode);
+                fflush(stdout);
+            }
+        }
+    }
 #endif
     static LswGpuDraw d;   // static: lsw_gpu_prepare leaves what did not change since the previous draw in place (one walker at a time)
     uint64_t gp0 = gp_now();
@@ -7637,6 +7658,16 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
                                    ps_ok ? g_ps_size : 0, endian, 1280, 720, &d);
     g_gpuprof[GP_PREPARE] += gp_now() - gp0;
 #ifdef LSW_GAME_LOTR
+    if (lotr_spared) {   // how many spared point lists were memexport copies (the drops that broke buffers before build 250)
+        static uint64_t sp_n = 0, sp_mx = 0; ++sp_n; sp_mx += (!prepared && d.vs_memexport) ? 1 : 0;
+        if ((sp_n % 2000) == 1 || (sp_mx && (sp_mx <= 20))) {
+            static uint64_t last_mx = ~0ull;
+            if (sp_mx != last_mx || (sp_n % 2000) == 1) { last_mx = sp_mx; printf("[SKIPSPARE] spared %llu point lists so far, %llu of them memexport copies (frame %u)\n", (unsigned long long)sp_n, (unsigned long long)sp_mx, g_shm_frame); fflush(stdout); }
+        }
+        // Emulator run 447 (Prologue opening cutscene): ~37 one-point lists a frame fall in the shadow skip's window, none of them a
+        // memexport copy; those stay skipped as before (only prepared). Only a memexport copy goes on.
+        if (!(!prepared && d.vs_memexport)) return true;
+    }
     if (!prepared && d.vs_memexport && lotr_memexport_cpu(initiator, dma_base, dma_size, inline_idx, inline_words, d.vs_memexport, d.vs_memexport_fetch, d.vs_ucode_hash)) return true;
 #endif
     if (!prepared) {
