@@ -3484,7 +3484,7 @@ documenta pra fazermos isso amanhã".
        hooked).
 - **Tomorrow's combined test (one build, handheld, open world; Gabriel's request):** see the handoff's first item.
 
-## Build 242: shadows and god rays through the game's own light settings (letters ( ) | #); the post-process volume knobs found (7 December 2026 morning, in progress)
+## Build 242: shadows and god rays through the game's own light settings (letters ( ) | #); the post-process volume knobs found; combined test staged (7 December 2026 morning, run 423)
 
 Gabriel: "amanheceu, pode começar aquelas premissas que tu tinha pro lego lotr, vai documentando". No new console logs (the 241p
 foliage test is still on the card, not run yet).
@@ -3510,3 +3510,12 @@ foliage test is still on the card, not run yet).
   last-written check; `[LIGHTS]` lines log every light's god-ray flag and every shadow setting):** `(` soft shadows off, `)` soft
   shadow samples halved, `|` in-game shadow ranges x0.5, `#` god rays off on every light. `LSWTCS_LIGHTAB=mask` (1 2 4 8) forces
   them. Whether the renderer reads these fields live after load is unknown: the console's per-state GPU shows it.
+- **Emulator (run 423, `1i375@*6<` / `@*6<()|#`):** script done, level at 208 s, 0 crash lines, swap +1.0 % (noise). Both
+  serializers run on the same objects: every light carries the shadow fields (sub_82461DE8 serializes the shadow part of a light,
+  sub_82460A48 the light part). The Prologue's ~98 lights: soft shadows 0, god rays 0, samples 13, ranges `5 0 0 0 0`, cascades 3;
+  so there `(` and `#` change nothing and `)` `|` write 98 values a switch. The console build logs the first 20 lights, then up to
+  200 more with god rays, a lens flare or soft shadows on.
+- **Combined test staged (242p + `profiles/lotr-console-combined.env`; replaces the unrun 241p foliage test):** eight states every
+  20 s: default, `[`, `]`, `}`, `(`, `)`, `|`, `#`; `LSWTCS_ABTOGGLE` = `]`, `(`, `#`. Handheld, open world by day, 30 min. NRO
+  ffc1a999... (58,484,933 B), env.txt 44cc537f... (24,128 B); ELF `keep/lotr-build242p-combined-r242p.elf`;
+  `private/console/stage-combined242.json`; read-me `keep/LEIA-ME-combined-242p.md`.

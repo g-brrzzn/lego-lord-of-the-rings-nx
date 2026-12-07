@@ -135,7 +135,8 @@ PPC_FUNC(sub_82460A48) {
     if (!guest_ptr_ok(light)) return;
     std::lock_guard<std::mutex> lk(g_crowd_mu);
     lp_record(light + 44u, 4, PK_GODRAYS_OFF, base);
-    if (g_light_logged < 60) {
+    // The first 20 lights, then up to 200 more with god rays or a lens flare (the Prologue's ~100 lights have neither).
+    if (g_light_logged < 20 || ((PPC_LOAD_U32(light + 44u) || PPC_LOAD_U8(light + 48u)) && g_light_logged < 220)) {
         ++g_light_logged;
         printf("[LIGHTS] light %08X: enabled %u, god rays %u (intensity %g), lens flare %u\n", light, PPC_LOAD_U8(light + 12u),
                PPC_LOAD_U32(light + 44u), (double)u2f(PPC_LOAD_U32(light + 268u)), PPC_LOAD_U8(light + 48u));
@@ -155,7 +156,8 @@ PPC_FUNC(sub_82461DE8) {
         const float r = u2f(PPC_LOAD_U32(s + 752u + 4u * i));
         if (r > 0.0f && r < 1.0e6f) lp_record(s + 752u + 4u * i, 4, PK_RANGE_HALF, base);
     }
-    if (g_shadow_logged < 20) {
+    // The first 20, then up to 200 more with soft shadows on.
+    if (g_shadow_logged < 20 || (PPC_LOAD_U8(s + 904u) && g_shadow_logged < 220)) {
         ++g_shadow_logged;
         printf("[LIGHTS] shadow settings %08X: soft %u, samples %u, ranges %g %g %g %g %g, cascades %u, ray-traced rays %u\n", s,
                PPC_LOAD_U8(s + 904u), samples, (double)u2f(PPC_LOAD_U32(s + 752u)), (double)u2f(PPC_LOAD_U32(s + 756u)),

@@ -1,4 +1,4 @@
-# Handoff: where the work stands and where it goes next (7 December 2026, build 241p foliage test staged)
+# Handoff: where the work stands and where it goes next (7 December 2026, build 242p combined test staged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
@@ -11,20 +11,15 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   (Mesa BOs? textures ~186 MB, render targets ~180 MB) and small allocations. Steps: (1) emulator loop compiling and deleting the
   same programs, reading `lsw_heap_free_mb` (does glDeleteProgram free anything, and when?); (2) per-kind big-block counters over a
   session; (3) A/B eviction (`LSWTCS_GLEVICTMB=0`): it rebuilt ~700 programs (compile waits) for no visible memory gain.
-- **TOMORROW (Gabriel, 7 December: "pôr tudo isso num teste só"): one combined build, handheld, open world, then a battle level.**
-  1. Read the 241p foliage test first if Gabriel ran it (`[`/`]` verdict and GPU, `{`/`}` grass lines); a liked `[`/`]` goes in the
-     play default.
-  2. Shadows (GPU, handheld-bound): find the fields behind `Soft Shadows` (sub_824FCEE8, sub_826F8558; `m_SoftShadowsSampleCount`,
-     `m_SoftShadowsEnabled`) and the shadow map ranges (`m_ShadowMapRangeInGame[0..4]`) with `tools/str_xref.py` and
-     `tools/ppcdis.py` (recipe 44), then letters: soft shadows off, sample count halved, ranges x0.5. Also from NFS:MW: skip
-     vegetation (alpha-tested draws) in the shadow passes, a cheaper PCF.
-  3. `God Rays High Quality` (sub_82721030) off as a letter.
-  4. Crowd at the Wii's scale: find the NuMechKrawlieZone instances (the class registered by sub_827F0890; its constructor or
-     property loader), read `Quality Scalar (Wii)` (+84) and scale `Max No. Krawlies` (+92); test in a battle level.
-  5. Price the sky pass (`tools/glpass_sum.py`) for a "sky later" change.
-  6. Then the research's ideas in order: `docs/08-plan-30fps-handheld.md` section E (E1 guarded native replacements of the
-     hottest main-thread functions first; E3 texture cache vs the heap).
-- **On the card now: 241p foliage and grass test** (`profiles/lotr-console-foliage.env`, read-me `keep/LEIA-ME-foliage-241p.md`):
+- **On the card now: 242p combined test** (`profiles/lotr-console-combined.env`, read-me `keep/LEIA-ME-combined-242p.md`; progress
+  log "Build 242"): default, `[` `]` (smoother foliage), `}` (grass far clip x0.25), `(` (soft shadows off), `)` (soft samples
+  halved), `|` (in-game shadow ranges x0.5), `#` (god rays off), every 20 s, handheld, open world. When its logs come: frames/s and
+  `[GLGPU]` per state (draws-matched), `[LIGHTS]` (which open-world lights have god rays / soft shadows), `[DETAIL] grass`, Gabriel's
+  verdict. Measured gains go in the play default with their letters.
+- **Next work while waiting (docs/08 section E):** E5 price the sky pass (`tools/glpass_sum.py` on a capture); post-process volume
+  instances (SSAO, depth pre-pass, motion blur, DOF quality; progress log "Build 242"); crowd at the Wii scale (zone +84 -> +92);
+  E3 texture count vs heap; then E1 guarded native replacements.
+- **Superseded (not run): 241p foliage and grass test** (`profiles/lotr-console-foliage.env`, read-me `keep/LEIA-ME-foliage-241p.md`):
   states default, `[` (alpha-tested textures +1 mip), `]` (+2), `{` (grass far clip x0.5), `}` (x0.25) every 20 s; the A/B toggle
   (L + R + left stick) holds `]` then `[` for Gabriel's look. Read: frames/s and `[GLGPU]` per state in draws-matched windows,
   `[DETAIL] grass` lines (are there patches in Hobbiton, what far clip), Gabriel's verdict on the look. After it, the play env.txt
