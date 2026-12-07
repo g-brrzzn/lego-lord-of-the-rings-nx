@@ -933,9 +933,23 @@ GLuint program_build(uint64_t ckey, const ProgSources& s) {
         for (GLuint e : extra) if (e) glDeleteProgram(e);
         glFinish();
         const double m4 = used_mb();
+        // Third round, fresh sources again: rpmalloc keeps what is freed in its caches (never back to newlib, so "in use" cannot
+        // fall); if it reuses it, this round grows less than the second.
+        extra.clear();
+        for (int i = 0; i < leak_n; ++i) {
+            ProgSources u = s;
+            u.vs += "// leaktest b" + std::to_string(i) + "\n";
+            u.ps += "// leaktest b" + std::to_string(i) + "\n";
+            extra.push_back(program_build(ckey, u));
+        }
+        glFinish();
+        const double m5 = used_mb();
+        for (GLuint e : extra) if (e) glDeleteProgram(e);
+        glFinish();
         printf("[LEAKTEST] %d programs at replay %llu: links only +%.1f MB, after deleting them %+.1f MB (kept %.0f KB each); "
-               "compile + link +%.1f MB, after deleting them %+.1f MB (kept %.0f KB each)\n", leak_n, (unsigned long long)g_replays,
-               m1 - m0, m2 - m1, (m2 - m0) * 1024.0 / leak_n, m3 - m2, m4 - m3, (m4 - m2) * 1024.0 / leak_n);
+               "compile + link +%.1f MB, after deleting them %+.1f MB (kept %.0f KB each); again after the deletes +%.1f MB "
+               "(less than the round before = freed memory reused)\n", leak_n, (unsigned long long)g_replays,
+               m1 - m0, m2 - m1, (m2 - m0) * 1024.0 / leak_n, m3 - m2, m4 - m3, (m4 - m2) * 1024.0 / leak_n, m5 - m4);
         fflush(stdout);
     }
     return prog;

@@ -3545,4 +3545,10 @@ foliage test is still on the card, not run yet).
 - **Build 243 (diagnostic only): `LSWTCS_GLLEAKTEST=N`** builds the first program after replay 1500 N more times (links only,
   stages shared), deletes them, then N times with fresh shader objects (compile + link), deletes them, and prints the heap after
   each step (`[LEAKTEST]`): separates link from compile and shows whether deleting returns anything. Run 424 (emulator) runs it.
+- **Run 424 (`LSWTCS_GLLEAKTEST=100`):** stalled the game (the test runs inside a program the frame waits for; 200 builds took
+  longer than the run): timeout, level not reached, 0 crash lines. **Run 425 (`=20`):** `[LEAKTEST] 20 programs at replay 1990: links
+  only +9.8 MB, after deleting them +0.0 MB (kept 502 KB each); compile + link +79.1 MB, after deleting them +0.0 MB (kept 4052 KB
+  each)`. Deleting returns nothing to newlib. Caveat: rpmalloc (every small allocation, `rpmalloc_switch.c`) keeps freed memory in
+  its per-thread and global caches and never hands it back, so newlib's "in use" cannot fall either way. Build 243b adds a third
+  round (fresh compiles after the deletes): if rpmalloc reuses the freed memory it grows less than the second round (run 426).
 
