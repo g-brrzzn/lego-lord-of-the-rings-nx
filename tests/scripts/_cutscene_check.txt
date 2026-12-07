@@ -1,4 +1,4 @@
-# Prologue opening cutscene check (7 Dec 2026, not in Git): Start and A only (Y skips cutscenes), stop at the first frames that
+# Prologue opening cutscene check (7 Dec 2026, emulator runs 445-447): Start and A only (Y skips cutscenes), stop at the first frames that
 # draw 1000+ after 18 loads (the level's opening cutscene), then two captures 8 s apart.
 log start
 waitframe 150 240
