@@ -4557,7 +4557,8 @@ void ab_cycle_tick() {
     lsw_gpu_mem_set(has('7'));     // 7 (build 217): with the default v, the handheld configuration 0x92220007 (memory 1600 MHz; hw_monitor.cpp)
     lsw_cpu_clock_set(has('>') ? 1785u : has('<') ? 1224u : 0u);   // < > (build 234): CPU 1224 / 1785 MHz (hw_monitor.cpp), off by default
 #ifdef LSW_GAME_LOTR
-    lsw_detail_ab_set(has('-') ? 50 : 100, has('/') ? 50 : 100, has(':') ? 50 : 100);   // - / : (build 237): crowd LOD distances, farclip, special_draw_distance x0.5 (lotr_detail.inc)
+    lsw_detail_ab_set(has('_') ? 25 : has('-') ? 50 : 100, has('?') ? -400 : has('.') ? -800 : has('/') ? 50 : 100, has(':') ? 50 : 100);
+    // build 240: _ crowd LOD distances x0.25; . farclip capped at 800 units, ? at 400 (lotr_detail.inc)   // - / : (build 237): crowd LOD distances, farclip, special_draw_distance x0.5 (lotr_detail.inc)
 #endif
     lsw_gpu_boost_set(has('v'));   // v (log92): handheld GPU at 460.8 MHz, the official configuration 0x92220008 (hw_monitor.cpp)
     lsw_shm_age_set(has('E'));

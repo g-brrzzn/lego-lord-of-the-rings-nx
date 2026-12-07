@@ -3338,3 +3338,26 @@ loading; ours runs 1224 in both, `[CLOCK]` cpu=1224.0 op=docked; the GPU is 768 
   boot, fewer waits on revisits (expected, unmeasured).
 - **Play build restaged:** 239p NRO d56833cb... (58,476,741 B), env.txt 56c04d39... (23,196 B); ELF `keep/lotr-build239p-play-r239p.elf`;
   `private/console/stage-play239.json`; read-me `keep/LEIA-ME-play-239p.md`.
+
+## Build 240: fewer objects, three ways (fixed farclip, stronger crowd LOD, crowd size searched); per-object cost split; open-world detail test staged (7 December 2026, runs 419-420)
+
+Gabriel: "tenta fazer essas 3 coisas que vc disse sobre os objetos, vamos testar".
+- **Per-object cost, ours or the game's (`tools/hwprof_classes.py`, play session 1, main thread, 126,026 samples):** guest code 58.9 %
+  + guest wrappers 5.4 %, blocked 29.3 %, runtime/native 6.4 % (top: lotr_memexport_cpu 0.9 %, memcpy sub_82C858A0 0.9 %, free 0.7 %,
+  cs_get 0.6 %). The ~10 ms per 1000 draws is mostly the game's own translated code; XenonRecomp's locals options are all on
+  already (lotr_locals.toml). Fewer objects is the lever; cheaper objects on our side is worth little.
+- **Fixed farclip caps (lotr_detail.inc):** `.` caps the level struct's farclip at 800 units, `?` at 400 (`far < 0` in
+  lsw_detail_ab_set = a cap). **Crowd LOD:** `_` = distances x0.25 (`-` stays x0.5).
+- **Crowd size:** `Max No. Krawlies` (0x82160318) is a level-editor property registered by sub_827F0890 (field offset 92 of the
+  Krawlie Spawner object; sub_827E7D68 registers it at 152 on another class, likely the Krawlie Group). Reaching the live spawner
+  objects needs their instance list: not done. `draw_krawlies` (cutscene key, handler sub_828D2650) sets bit 0x80 at
+  `[[0x83122B64] + 324]`: a cutscene flag, not a density.
+- **Emulator:** run 419 (perf `1i375@*6<` / `@*6<?_`): the script lost the level (a window under 3000 draws, then it toggled the
+  pause screen, 412 draws), first seen in the default state: script flakiness, not the build; run 420 (the capped state first):
+  level at 194 s, script done, 0 crash lines; `[DETAIL] farclip 40000 -> 400` per switch; **draws in the Prologue's still view
+  unchanged** (3720 capped against 3640): the cap may act only in the open world, or the farclip may not cull on the CPU at all.
+- **Open-world detail test staged (240p + `profiles/lotr-console-detail.env`):** the play profile with five states every 20 s:
+  `1i375@*6<`, `.`, `?`, `_`, `?_`; free play in the open world, handheld. NRO 772fd5a2... (58,476,741 B), env.txt 154d7787...
+  (23,703 B); ELF `keep/lotr-build240p-detail-r240p.elf`; `private/console/stage-detail240.json`; read-me
+  `keep/LEIA-ME-detail-240p.md`. Read: draws and frames/s per state in draws-matched windows (free play is not load-matched),
+  `[DETAIL]` values per area, captures.

@@ -1,10 +1,13 @@
-# Handoff: where the work stands and where it goes next (7 December 2026, build 239p play build staged)
+# Handoff: where the work stands and where it goes next (7 December 2026, build 240p open-world detail test staged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **On the card: 240p open-world detail test (progress log "Build 240"):** states default, `.` (farclip cap 800), `?` (400), `_`
+  (crowd LOD x0.25), `?_` every 20 s in free play. In the emulator's Prologue the cap did not cut draws. After it, Gabriel needs the
+  play env.txt back (`profiles/lotr-console-play.env`). Crowd size (Max No. Krawlies, spawner +92) not reachable yet.
 - **On the card: 239p play build (progress log "Build 239"):** 238's eviction + unused preloaded programs evicted too, preload floor
   back to 512 MB, `[SPLIT]` (1 <-> 2 views) and `[PADS] player 2 pressed Start` lines, frames.log `# views N`. Split screen in
   session 1: 18.5 against 33 frames/s (draws doubled). Read per view count next time.

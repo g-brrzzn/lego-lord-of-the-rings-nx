@@ -130,7 +130,8 @@ static void lotr_detail_tick(uint8_t* base) {
         g_lvl.lvl = lvl; g_lvl.last_far = cur_far; g_lvl.last_sp = cur_sp; g_lvl.valid = true; fresh = true;
     }
     if (!fresh && far == g_far_applied && sp == g_sp_applied) return;
-    int nf = g_lvl.orig_far * far / 100; if (nf < 10) nf = 10; if (nf > 40000) nf = 40000;
+    // Build 240: far < 0 = a fixed cap of -far units ('.' 800, '?' 400; the Prologue's 40000 is no clip at all, so x0.5 did nothing).
+    int nf = far < 0 ? std::min<int>(g_lvl.orig_far, -far) : g_lvl.orig_far * far / 100; if (nf < 10) nf = 10; if (nf > 40000) nf = 40000;
     const int ns = g_lvl.orig_sp * sp / 100;
     if ((uint16_t)nf != cur_far) PPC_STORE_U16(lvl + 8, (uint16_t)nf);
     if ((uint8_t)ns != cur_sp) PPC_STORE_U8(lvl + 92, (uint8_t)ns);
