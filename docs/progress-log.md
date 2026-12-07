@@ -3273,3 +3273,25 @@ crashes". Archived: `private/runs/console-play-build237p` (2026-12-06_23-01-16: 
   +0x29A0CBC = `__imp__sub_82769D30` (ppc_recomp.95.cpp:6854) called from sub_82774120; far 0x678E8A9180 = guest 0x4B2A9180
   (x2 = 0x4B2A9174). Not triaged; the next attempt (gameplay 26) ran 680 s clean.
 - **Visual bugs (other than black cutscenes):** no details yet; the session-1 captures (shot_30006, shot_36846 and res_*) not looked at.
+
+## Build 238: idle GL programs evicted under memory pressure (the long-session crash); play build restaged (7 December 2026, runs 415-416)
+
+Gabriel: "Sim, conserta" (the host-heap crash of play sessions 1-2).
+- **Checked first:** the shaders are already detached and deleted after a link (gl_backend.cpp program_build), so the ~495 KB a
+  link keeps is Mesa's linked program (no simple knob). A program's GLuint is held only by `g_programs` (shader-pointer set ->
+  SettledProg), `g_prog_ckeys`, `g_prog_entries` (content key -> state) and the state cache's bound program (`g_sc.prog`);
+  `program()` runs per draw (variants early/epilogue/prepass go through it too), so nothing else keeps a program name.
+- **`evict_programs()` (render thread, beside evict_textures):** every 60 replays, while `lsw_heap_free_mb()` < `LSWTCS_GLEVICTMB`
+  (default 400; 0 = off), deletes the programs not looked up for `LSWTCS_GLEVICTIDLE` replays (default 1800, ~1 min), oldest
+  first, at most 256 per check: erased from the three maps (entries only when not queued), `glDeleteProgram`, `g_sc.prog = ~0u`.
+  `SettledProg.used` = g_replays at each lookup. The next draw that needs one hashes its GLSL again and queues it as new (a
+  compile wait instead of a crash). `[GLEVICT]` lines report each check. GLKEEPMB (512 default, 1200 in the play profile) stays
+  above the floor so the boot preload and eviction do not fight.
+- **Emulator, eviction forced (`LSWTCS_GLEVICTMB=99999 LSWTCS_GLEVICTIDLE=240`):** run 415 (play, 90 s of moves): 632 programs
+  deleted and rebuilt as needed (991 compiled for 354 known), script done, 0 crash lines; run 416 (picture): 688 deleted, the
+  composite (`dumpps_*_1B9B267C`) shows the scene (orcs, characters) without wrong colours, but blurred; no clean emulator reference
+  at hand to say whether the blur is the emulator's. Not a console check: the console session decides.
+- **Play build restaged (238p + `lotr-console-play.env`, unchanged env.txt bfb151e7...):** NRO 57c24bd6... (58,472,645 B); ELF
+  `keep/lotr-build238p-play-r238p.elf`; `private/console/stage-play238.json`; read-me `keep/LEIA-ME-play-238p.md`. To read from
+  its logs: `[GLEVICT]` (when, how many, heap after), `[HEAP]` over time, `[GLWAIT]`/`[HITCH]` program holds after evictions,
+  whether a long open-world session survives.

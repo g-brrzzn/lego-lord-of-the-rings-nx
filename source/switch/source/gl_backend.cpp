@@ -1221,7 +1221,7 @@ struct ProgKeyHash {
     }
 };
 // Render thread: settled programs; level = g_level_seq_cur when last noted for the level lists (log78).
-struct SettledProg { GLuint prog = 0; uint32_t level = 0; uint64_t ckey = 0; };
+struct SettledProg { GLuint prog = 0; uint32_t level = 0; uint64_t ckey = 0; uint64_t used = 0; };   // used: g_replays at the last lookup (build 238, evict_programs)
 std::unordered_map<ProgKey, SettledProg, ProgKeyHash> g_programs;
 std::unordered_map<ProgKey, uint64_t, ProgKeyHash> g_prog_ckeys;   // render thread: content key per shader set
 
@@ -1257,6 +1257,7 @@ GLuint program(const LswGlShader* vs, const LswGlShader* ps, const LswGlShader* 
     auto it = g_programs.find(key);
     if (it != g_programs.end()) {
         if (it->second.level != g_level_seq_cur) { it->second.level = g_level_seq_cur; note_level_use(it->second.ckey); }
+        it->second.used = g_replays;
         return it->second.prog;
     }
     // Content key (hashing ~100 KB of GLSL once per shader set, not per draw).
@@ -1276,7 +1277,7 @@ GLuint program(const LswGlShader* vs, const LswGlShader* ps, const LswGlShader* 
             std::lock_guard<std::mutex> lk(g_prog_mtx);
             ++g_prog_compiled;
             g_prog_compile_ns += gp_now() - t0;
-            g_programs.emplace(key, SettledProg{prog, g_level_seq_cur, ckey});
+            g_programs.emplace(key, SettledProg{prog, g_level_seq_cur, ckey, g_replays});
             return prog;
         }
         // Off this thread: in run 10 the file work of a rewritten list was about 20 % of the render thread's samples in freezes. A full queue only means
@@ -1310,7 +1311,7 @@ GLuint program(const LswGlShader* vs, const LswGlShader* ps, const LswGlShader* 
         g_frame_wait.push_back(ckey);
         return 0;
     }
-    g_programs.emplace(key, SettledProg{e.prog, g_level_seq_cur, ckey});   // ready or failed: settled
+    g_programs.emplace(key, SettledProg{e.prog, g_level_seq_cur, ckey, g_replays});   // ready or failed: settled
     note_level_use(ckey);
     return e.prog;
 }
@@ -2969,6 +2970,66 @@ struct GlStateCache {
     }
 };
 GlStateCache g_sc;
+
+// Build 238 (7 December 2026): linked programs evicted under memory pressure. Play sessions 1-2 (docked, open world) aborted when the
+// heap ran out: each linked program keeps ~495 KB ([HEAPGL] "heap kept per link"), ~870 MB for the ~1750 programs of the open world.
+// Every 60 replays, while the heap has less than LSWTCS_GLEVICTMB free (default 400; 0 = off), the programs not looked up for
+// LSWTCS_GLEVICTIDLE replays (default 1800, about a minute) are deleted, oldest first, at most 256 per check. A program is held only
+// by g_programs (per shader-pointer set), g_prog_ckeys, g_prog_entries and the state cache's bound program; all four forget it, so
+// the next draw that needs it hashes its GLSL again and queues it like a new program (a compile wait instead of a crash). Saved
+// programs not yet asked for are not built below LSWTCS_GLKEEPMB (default 512, above this floor, so the two do not fight).
+uint32_t g_prog_evicted = 0, g_prog_evict_checks = 0;
+void evict_programs() {
+    static const uint32_t floor_mb = [] { const char* e = getenv("LSWTCS_GLEVICTMB"); return e ? uint32_t(atoi(e)) : 400u; }();
+    static const uint64_t idle = [] { const char* e = getenv("LSWTCS_GLEVICTIDLE"); return e ? uint64_t(atoll(e)) : 1800ull; }();
+    static uint64_t next = 0;
+    if (!floor_mb || g_replays < next) return;
+    next = g_replays + 60;
+    const uint32_t free_mb = lsw_heap_free_mb();
+    if (free_mb >= floor_mb) return;
+    ++g_prog_evict_checks;
+    std::unordered_map<uint64_t, std::pair<uint64_t, GLuint>> by_ckey;   // content key -> (latest lookup, program)
+    for (const auto& kv : g_programs) {
+        if (!kv.second.prog) continue;
+        auto& b = by_ckey[kv.second.ckey];
+        b.first = std::max(b.first, kv.second.used);
+        b.second = kv.second.prog;
+    }
+    std::vector<std::pair<uint64_t, uint64_t>> old;   // (latest lookup, content key)
+    for (const auto& kv : by_ckey)
+        if (kv.second.first + idle < g_replays) old.emplace_back(kv.second.first, kv.first);
+    if (old.empty()) {
+        static uint32_t told = 0;
+        if (told++ < 20) { printf("[GLEVICT] replay %llu: heap %u MB free (floor %u), nothing idle for %llu replays among %zu programs\n",
+                                  (unsigned long long)g_replays, free_mb, floor_mb, (unsigned long long)idle, by_ckey.size()); fflush(stdout); }
+        return;
+    }
+    std::sort(old.begin(), old.end());
+    if (old.size() > 256) old.resize(256);
+    std::unordered_set<uint64_t> victims;
+    for (const auto& o : old) victims.insert(o.second);
+    for (auto it = g_programs.begin(); it != g_programs.end();)
+        it = victims.count(it->second.ckey) ? g_programs.erase(it) : std::next(it);
+    for (auto it = g_prog_ckeys.begin(); it != g_prog_ckeys.end();)
+        it = victims.count(it->second) ? g_prog_ckeys.erase(it) : std::next(it);
+    uint32_t n = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_prog_mtx);
+        for (uint64_t ck : victims) {
+            const GLuint prog = by_ckey[ck].second;
+            auto e = g_prog_entries.find(ck);
+            if (e != g_prog_entries.end() && e->second.state != kProgQueued) g_prog_entries.erase(e);
+            glDeleteProgram(prog);
+            ++n;
+        }
+    }
+    g_sc.prog = ~0u;   // a deleted program's name may come back for a new one: bind again on the next draw
+    g_prog_evicted += n;
+    printf("[GLEVICT] replay %llu: heap %u MB free (floor %u): %u programs idle since replay %llu..%llu deleted (%u so far), %zu left; "
+           "heap now %u MB free\n", (unsigned long long)g_replays, free_mb, floor_mb, n, (unsigned long long)old.front().first,
+           (unsigned long long)old.back().first, g_prog_evicted, g_programs.size(), lsw_heap_free_mb());
+    fflush(stdout);
+}
 
 // ---- EDRAM depth restore (LOTR, 30 Nov 2026; LSWTCS_GLDEPTHRESTORE=0: off) --------------------------------------------------
 // The grey band between sky and ground (console gameplay 5-7). Emulator runs 238-240 (LSWTCS_GLRESOLVECPU=1): the scene is right after
@@ -7064,7 +7125,7 @@ void render_thread_main() {
         shown = gpu_bench(shown);
         shown = untile_check(shown);
         shown = exact_check(shown);
-        { RpScope rp(RP_EVICT); evict_textures(); }
+        { RpScope rp(RP_EVICT); evict_textures(); evict_programs(); }
         if (g_glpipe) {   // present blit recorded here; GPU-queue cap, swap and fence run on the worker (swap_job)
             { RpScope rp(RP_PRESENT); present_frame(shown); }
             gpu_prof_finish();
