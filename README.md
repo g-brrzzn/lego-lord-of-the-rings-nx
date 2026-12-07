@@ -18,13 +18,14 @@ An honest summary, as measured on a real Switch (December 2026):
 
 - **It plays:** the game boots, loads, plays the Prologue level and the open world, with sound, saves and two-player
   local co-op.
-- **It is not yet 30 frames/s.** In handheld mode, the Prologue ran at about 25 frames/s and the open world at 12-19
-  frames/s, depending on how much is on screen (CPU at 1224 MHz). The current build raises the handheld CPU to 1785 MHz
-  (the docked clock) and draws no sun shadows, which measured +28 % and +12 % in the open world; the open world is
-  expected around 20-24 frames/s with both, not yet confirmed on the console. 30 frames/s everywhere is the goal, not
-  reached.
+- **It is not yet 30 frames/s.** Handheld, the open world standing still, with the current build: about **20 frames/s**
+  (12-17 in its busiest views in earlier builds). The current build runs the handheld CPU at 1785 MHz (the docked clock;
+  +30 % against 1224 MHz in the same view) and draws no sun shadows (+16 %). A faster GPU clock gave nothing there: the
+  open world is limited by the CPU. The Prologue level ran at about 25 frames/s in an earlier build, before both changes.
+  30 frames/s is the goal, not reached.
 - **Not played end to end.** Most story levels have not been tried yet.
-- **Long sessions can run out of memory** and close the game (see [Known issues](#known-issues)).
+- **Long sessions can run out of memory** and close the game, and one session showed large broken triangles across the
+  picture after loading the open world (see [Known issues](#known-issues)).
 
 Every run and measurement is in [docs/progress-log.md](docs/progress-log.md); the performance plan is
 [docs/08-plan-30fps-handheld.md](docs/08-plan-30fps-handheld.md).
@@ -108,6 +109,8 @@ The game shows Xbox 360 button icons. The buttons keep the Xbox 360 positions: t
 - **No sun shadows:** they are turned off on purpose, for speed (+12 % in the open world).
 - **Long sessions can close the game when memory runs out**, most likely in long docked co-op sessions. Unused shader
   programs are freed under pressure, but memory still grows over a session.
+- **Large translucent triangles fanning from the centre of the screen** appeared in one test session after the open world
+  loaded, and not in the next one. The cause is not found yet.
 - **Some cutscenes can show black.**
 - **The picture is drawn at 3/4 resolution** and scaled up, so foliage and capes look jagged.
 - **Short stutters on the first visit to a place**, while its shaders are prepared. They are saved on the SD card, so

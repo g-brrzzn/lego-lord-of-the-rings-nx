@@ -3985,3 +3985,21 @@ log). No open-world still part. 5 captures (ZL + ZR + right stick). Logs: `priva
 - **Next:** which level and whether the open world was clean (asked); reach that level in the emulator (Gabriel's save on the
   emulated card), then `LSWTCS_VFBOUNDS_EVERY=1` and a capture to tie the fans to the over-reading draws; candidate fix: track each
   vertex range past its size (pages up to the indices' reach).
+
+## Console 249p, second session: no visual faults; the open world with the new default 20.1 frames/s; correction to the first session (7 December 2026)
+
+Gabriel: "é a fase do mundo aberto, igual eu sempre testo nela. trouxe logs de uma nova gameplay, não houveram esses bugs visuais
+dessa vez." **Correction to "Console test 249p-reflect":** the first session's place was the open world (its 112-172 MB loads are
+the open world's, as in this session), not a story level. Its faults (fans from the screen centre, `[VFBOUNDS]` over-reads after
+the load) did not come back here: intermittent, cause unknown; earlier sessions never showed them. Open problem.
+
+Session 385 s, handheld, same 249p build and test env.txt, 0 crash lines, 0 vertex over-reads in any checked frame, SoC ~42 C (no
+thermal fallback). Logs: `private/runs/console-final2-build249p` (ELF hardlinked, LZX). Frames/s (`tools/still_windows.py`, camera
+still 140-340 s, 2-3 windows a state):
+- default (`>"`: no shadows, CPU 1785) 20.16 / 20.09 / 19.29 (5,620 draws);
+- `<"` (CPU 1224) 15.44 / 15.41: **the overclock +30 %**;
+- `>"'` (GPU 768) 20.19 / 20.29 / 20.09: nothing (the open world is CPU-bound);
+- `>"|` (no reflection render) 21.20 / 21.30 (4,943 draws): **+5.7 %**;
+- `>` (shadows on) 17.25 / 17.37 (7,943 draws): **no shadows +16 %**.
+No state reaches 30; the best (`>"|`) is 21.3 at this spot. Draws and frames/s at the same spot as 248p differ (5,620 against 4,823
+recorded in `"`): camera not the same.

@@ -5,11 +5,10 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 
 ## Where it stands
 
-- **FIRST: visual faults in a story level (progress log "Console test 249p-reflect").** 249p's session went straight into a
-  level (probably in the Shire; name asked): translucent triangles fan from the screen's centre in every state, and `[VFBOUNDS]`
-  shows 7-24 draws a frame reading vertices past their fetch size there (0 in every earlier session). Candidate: pages past a
-  range are never tracked, so the replay reads zeros. Reach the level in the emulator with Gabriel's save, then fix. The README's
-  publication waits on this. Level numbers: `>"` 21.1 frames/s, `<"` 16.5 (overclock +28 %), `'` nothing, `|` +6 %.
+- **Open problem: intermittent visual faults (progress log "Console 249p, second session").** 249p's first session (open world,
+  not a story level) showed triangles fanning from the screen centre after the area load, with `[VFBOUNDS]` over-reads (0 in every
+  other session); the second session had neither. Candidate: pages past a vertex range never tracked. Open world with the new
+  default 20.1 frames/s (`<"` 15.4: overclock +30 %; `'` nothing; `|` +5.7 %; shadows on 17.3).
 - **PRIORITY, the heap (progress log "Console open-world detail test analysed"):** long sessions still risk running out of host
   heap. Program eviction deletes programs but heap free does not rise (2395 deleted; free 796 -> 186 MB in 615 s handheld, then a
   plateau; no crash this time). The "495 KB per link" estimate was wrong. Find what grows: `[HEAPGL]` big blocks 1630 -> 2367 MB
