@@ -3201,3 +3201,22 @@ not run; it is restaged with 237p.
   (1020 MHz), `1i375@*6<-`, `1i375@*6</`, `1i375@*6<:`, `1i375@*6<-/:`; captures of `1i375@*6<` and `1i375@*6<-/:`. NRO 405a6d85...
   (58,464,453 B), env.txt 7a36be32... (21,775 B); ELF `keep/lotr-build237p-r237p.elf`; `private/console/stage-pgo237.json`;
   read-me `keep/LEIA-ME-gameplay26-237p.md`. The 236p staging (keep/LEIA-ME-gameplay26-236p.md) was replaced before it ran.
+
+## Console gameplay 26 analysed (237p, handheld, 4-core forwarder, ~680 s, 0 crash lines; 6 December 2026)
+
+Logs archived in `private/runs/console-gameplay26-build237p` (folder 2026-12-06_21-26-19 + ELF hardlink). Windows from 330 s (after
+the script), `tools/ab_windows.py --from 330`; 3-5 windows a state.
+- **`<` (CPU 1224 MHz, the default since 237):** default `1i375@*6<` 24.98 frames/s against `1i375@*6` (1020 MHz) 21.92: the 1020
+  state -12.2 % (90 %: -15.1 to -9.3, shown), i.e. 1224 = +14 %. Main thread's CPU 37.2 -> 32.7 ms a replay (median `[THREADCPU]`
+  guest_00000000/0; -12 % for +20 % clock), game span (`tools/chain_states.py`) 42.4 -> 38.7 ms. `[CLOCK]` cpu=1224.0 held all
+  session, SoC at most ~41 C (charger connected).
+- **Who holds the frame now:** the main thread. Game span 38.7 ms; render replay 28.3, GPU 30.1 ms p50 (`[GLGPU]`, 3/4 scale;
+  `tools/glgpu_parts.py` 31.1), present 0.6. The main thread's own CPU is 32.7 ms of its 38.7 ms span: ~6 ms a frame of waits
+  (turn, locks; not split yet). 30 frames/s needs the span at 33.3 ms: -5.4 ms.
+- **Draw-distance letters: no effect in the Prologue, as its values leave nothing to cut:** `[DETAIL]`: the level struct there has
+  farclip 40000 (the clamp's top, i.e. no far clip) and special_draw_distance 0 (x0.5 = 0); farclip 40000 -> 20000 changed nothing
+  measurable; the crowd LOD list held only 2 floats (one set: High 3.5, Med 9), rescaled at each change. Frames/s against the
+  default: `-` +0.2 %, `/` -1.1 %, `:` +1.0 %, all three +1.5 % (none shown); main CPU 32.8-33.0 ms (unchanged); GPU -0.3 to -1.8
+  ms (none shown). They stay off; their place is the open world (D4), where the level files may set real distances.
+- **Not looked at yet:** the two captures (`end_present_*.png` of `@*6<` and `@*6<-/:`; little can differ given the values above),
+  audio empties, hwprof.txt of the main thread at 1224.

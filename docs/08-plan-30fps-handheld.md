@@ -235,5 +235,9 @@ The one picture cut that can also shorten the main thread: fewer detailed charac
 in gameplay 26. Unexplored handlers listed in the progress log ("Build 237"). The CPU at 1224 MHz (`<`) is in the default by
 Gabriel's choice (handheld up to 1224; never 1785 behind the player's back).
 
+**Gameplay 26 (237p):** no effect in the Prologue: its farclip is 40000 (no clip), special_draw_distance 0, and only 2 crowd LOD
+floats are set; frames/s +0.2 to +1.5 %, none shown. Off; retest in the open world (D4). With 1224 MHz the frame is the main
+thread's (span 38.7 ms, CPU 32.7, GPU 30): the plan's next target is its span (-5.4 ms for 30 frames/s).
+
 **Other ideas from the research (unpriced):** shadow maps at lower resolution or fewer cascades (the passes ~3.7 ms, partly vertex
 work); the additive effect PS 4AC0A42C (2.6-3.9 ms, fill) at lower resolution or off; post chain (bloom/blur) at lower resolution.

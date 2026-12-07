@@ -1,16 +1,18 @@
-# Handoff: where the work stands and where it goes next (6 December 2026, build 237p, gameplay 26 staged)
+# Handoff: where the work stands and where it goes next (6 December 2026, build 237p, gameplay 26 analysed)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
-- **Gameplay 26 staged (237p, handheld, 4-core forwarder; Gabriel runs it next):** the new default `1i375@*6<` (CPU 1224 MHz,
-  Gabriel's choice), `@*6` (1020 MHz), and the draw-distance letters of build 237 on the default: `@*6<-` (crowd LOD x0.5),
-  `@*6</` (farclip x0.5), `@*6<:` (special_draw_distance x0.5), `@*6<-/:`; captures of `@*6<` and `@*6<-/:`. To read: frames/s per
-  state (`tools/ab_windows.py`), `[CHAIN]` (`tools/chain_states.py`), main CPU (`tools/state_metrics.py`), `tools/glgpu_parts.py`
-  (GPU), the `[DETAIL]` lines (did the values change, did the game rewrite them), `[CLOCK]`/`[CPUCLK]` (1224 held? temperature),
-  and the two captures (what x0.5 removes from the picture; Gabriel judges). Anything that measures better goes in the default.
+- **Gameplay 26 analysed (237p, progress log "Console gameplay 26 analysed"):** the default `1i375@*6<` makes 24.98 frames/s after
+  the script (1020 MHz: 21.92; 1224 = +14 %, shown). **The main thread holds the frame:** game span 38.7 ms, its own CPU 32.7, so
+  ~6 ms of waits; GPU 30 ms and render replay 28 ms have room. 30 frames/s needs -5.4 ms of the main thread's span. The draw-
+  distance letters did nothing in the Prologue (farclip there is 40000 = no clip, special 0, crowd LOD 2 floats): off; for the open
+  world. **Nothing is staged now.** Best next steps, in order: (1) split the main thread's 6 ms of non-CPU time in its span at 1224
+  (turn waits, the D3D lock, VdSwap; `[CHAIN]`, `[CSWAIT]` with `tools/cswait_states.py`, recipe 27) and cut the largest;
+  (2) the main thread's CPU (32.7 ms; flat guest code, recipe 41): hwprof.txt of this session at 1224; (3) D4, a session in the
+  open world (hub) with `-` `/` `:` to price distances there.
 - **Next after gameplay 26 (docs/08 section D):** if a letter helps, try other scales (x0.7, x0.3) and follow the unexplored keys
   (`global_farclip` handler 0x8293B410, `Resolution LOD` sub_827EF6F8, `LOD Cross Fade Distance Factor` sub_82721030,
   `GadgetClipDistance` sub_82753718, `Use Override LOD Distances` sub_825BA468); D4: a session in the open world (the hub after the
