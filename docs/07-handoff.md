@@ -12,6 +12,10 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   same programs, reading `lsw_heap_free_mb` (done, runs 424-426: deleted programs' memory IS reused by rpmalloc, a fresh compile
   after the deletes costs ~0.5 MB net instead of ~3.3 MB; the residue of ~0.5 MB per fresh program remains); (2) per-kind big-block
   counters over a session; (3) A/B eviction (`LSWTCS_GLEVICTMB=0`): it rebuilt ~700 programs (compile waits) for no visible memory gain.
+- **On the card next: 245p render-thread test** (`profiles/lotr-console-render.env`, read-me `keep/LEIA-ME-render-245p.md`): open
+  world, handheld, ~5 min still then free play; states default, `` ` `` (plan_untile key memo off), `$` (glthread pipeline), `` $` ``.
+  When its logs come: `[CHAIN]` replay and swap-to-swap per state (tools/chain_states.py), `[GLPROF]` plan, frames/s
+  (tools/ab_windows.py), `[KEYMEMO]` hits. The open world's frame is the render thread's replay (47.5 ms of 55; plan 12.5 ms).
 - **242p combined test analysed (progress log "Console combined test 242p analysed"):** in the open world soft shadows and god rays
   are already off, so `(` `)` `#` had nothing to cut; no letter changed draws or passes; GPU per state is noise (2-5 windows); the
   frame (55 ms) is held by the render thread (~35 ms CPU a replay) and Mesa's worker (~25), not the GPU (29-50 ms). Gabriel saw no

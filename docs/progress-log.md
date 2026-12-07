@@ -3615,3 +3615,37 @@ hardlinked, LZX).
 - **Gabriel's verdict on `[` / `]` (7 December 2026): "não vi diferença na folhagem".** Neither goes in the play default; the jagged
   foliage is not helped by a mip bias (its cause is the alpha test's edge, not texture detail; alpha-to-coverage or a wider alpha
   edge would be the next idea, untested).
+
+## The CPU-side plan after 242p: what is left for 30 frames/s (7 December 2026, in progress)
+
+Gabriel: "então estamos ferrados? ... o que sobra?" then "é, tenta fazer essas coisas que sobram" and "vai documentando isso".
+Where we are (console, handheld): Prologue level ~26 frames/s (38.7 ms; 30 needs -15 %), open world ~18 (55 ms; needs -40 %). In
+the open world each frame costs (CPU a replay, 242p): render thread ~35 ms, main ~31, ring walk (sched 7) ~32, Mesa worker ~25; the
+GPU 29-50 ms. Ranked work (estimates, nothing measured yet):
+1. **Fewer GL calls a draw (our render thread and Mesa's worker both pay per call).** The constants are already one arena uploaded
+   once a frame; what repeats is the binding: each draw rebinds up to 7 ranges of the arena (gl_backend.cpp draw loop, step 4:
+   blocks 0 sys, 5 clip planes, 1 VS floats, 2 PS floats, 3 bools, 4 fetch, 6 fetch-derived), skipping only identical ones
+   (`g_sc.bind_ubo`). 242p `[GLPROF]`: ubo changes 9,811, textures 754, programs 519 a replay over ~3,300 draws; RP_BIND (program +
+   ranges + texture units) 7.0 ms of the render thread's 49 ms replay. Ideas: fewer blocks (sys + clip + bool + fetch + derived are
+   fixed-size: one range instead of five if the record lays them out together), then measure RP_BIND and Mesa's CPU.
+2. **The threads wait on each other:** swap-to-swap 55 ms while no thread spends more than ~35 ms CPU; find which wait is on the
+   frame's path (`[CHAIN]`, recipe 37) and overlap it.
+3. **E1 guarded native replacements** of the hottest main-thread functions (NFS:MW +4 % average, long frames -70 %).
+4. **E6 deko3d** in place of Mesa (removes Mesa's worker and shader compiles; weeks of work; NFS:MW 30-35 frames/s handheld).
+- **The frame's path in the open world is our render thread's replay** (242p `[CHAIN]`: game 54.7 ms = swap-to-swap, replay 47.5 ms
+  wall in every state; waitprev 0). `[GLPROF]` parts of the 47.5 ms: **plan 12.5**, bind 6.5-7.0, resolve 4.7, units 4.4, program
+  4.3, loop 2.7, state 2.1, sampler 2.1, draw 1.9, rt 1.5. hwprof (render thread, 60,299 samples): plan_untile 15.5 % (self 35 % of
+  it; XXH3_hashLong 29 %, lsw_gl_tile_system_key 19 %, XXH3 64 8 %, XXH3 129-240 6 %), plan_dead_work ~4.6 % (draw_color_targets
+  21 % of it, hash-set lookups). plan_untile builds a key per draw (draw_base_key + draw_tile_key) by hashing its VS and PS float
+  blocks (up to 8 KB each), bools, fetch constants, index data and vertex ranges: ~3,300 draws a frame.
+- **Build 245: plan_untile's key memo** (gl_backend.cpp before draw_base_key): one XXH3 per distinct arena range (offset, size >= 128)
+  and per system block a frame, kept in a 16k-entry table cleared by generation when the frame's serial changes; a draw's key mixes
+  the 64-bit hash instead of the bytes (keys are compared only within one frame). `LSWTCS_GLKEYMEMO=0` or state letter `` ` `` turns
+  it off. `[KEYMEMO]` every 600 replays: lookups, hits, MB not hashed again. Emulator run 429 (A/B memo on / off) is running.
+- **Run 429 (build 245, emulator, `perf` D and D`` ` `` every 15 s; `private/runs/run429-build245`):** level at 184 s, 0 crash lines,
+  swap p50 27.3 / 27.5 ms (same). `[KEYMEMO]`: 59-66 % of the lookups hit, ~0.8 MB a replay not hashed again (e.g. 489.6 MB over 600
+  replays). The emulator's RP_PLAN is 2.4-3.4 ms in both states (its host hashes fast; Prologue, not the open world), so the console
+  decides; expected 1-3 ms of the render thread, small. Default on (`` ` `` or `LSWTCS_GLKEYMEMO=0` off).
+- **Console test 245p staged next (open world, handheld):** default, `` ` `` (memo off), `$` (glthread pipeline: two frames in flight;
+  gameplay 25 in the Prologue +3.8 %, not shown, when the GPU held the frame; in the open world the render thread holds it, so it may
+  pay more), `` $` ``. Profile `profiles/lotr-console-render.env`.

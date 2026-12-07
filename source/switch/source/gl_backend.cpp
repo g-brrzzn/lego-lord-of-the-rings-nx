@@ -3702,6 +3702,44 @@ uint32_t draw_color_targets(const LswGpuDrawRec& r) {
 // Zero means uncheckable and must never authorize a merge.
 // Split in two for the plan: a walk-time copy (tile_repeat) differs from its source only in the tile part, so the base
 // of its source stands for its own and its constants and geometry are not hashed again (run 6: up to 8 ms per replay).
+// Build 245 (7 December 2026): plan_untile hashed every draw's constant blocks, index data and vertex ranges anew. Console 242p
+// (open world, handheld): RP_PLAN 12.5 ms of the render thread's 47.5 ms replay; hwprof: plan_untile 15.5 % of the render thread's
+// samples, 55 % of that in XXH3 and lsw_gl_tile_system_key. A taken frame's arena does not change, and the recorder shares one copy
+// between draws whose data matched, so one hash per distinct (offset, size) a frame serves every draw that points there; the draw's
+// key mixes that 64-bit hash instead of the bytes (keys are only compared within the frame). LSWTCS_GLKEYMEMO=0: the old keys.
+// [KEYMEMO] every 600 replays: lookups, hits, bytes not hashed again. State letter '`' turns it off for an A/B.
+namespace {
+struct KeyMemoEnt { uint64_t key; uint64_t h; uint32_t gen; };
+constexpr uint32_t kKeyMemoSize = 1u << 14;
+KeyMemoEnt g_km[kKeyMemoSize];
+uint32_t g_km_gen = 1;
+uint64_t g_km_serial = ~0ull, g_km_lookups = 0, g_km_hits = 0, g_km_saved = 0;
+bool g_km_ab_off = false;   // state letter '`' (A/B): the old keys
+bool key_memo_on() {
+    static const bool on = [] { const char* e = getenv("LSWTCS_GLKEYMEMO"); return !(e && e[0] == '0'); }();
+    return on && !g_km_ab_off;
+}
+void key_memo_frame(const LswGpuFrame& f) {
+    if (f.serial == g_km_serial) return;
+    g_km_serial = f.serial;
+    if (++g_km_gen == 0) { memset(g_km, 0, sizeof g_km); g_km_gen = 1; }
+    static uint64_t last = 0;
+    if (g_replays - last >= 600 && g_km_lookups) {
+        last = g_replays;
+        printf("[KEYMEMO] replay %llu: %llu lookups, %llu hits (%.1f %%), %.1f MB not hashed again\n", (unsigned long long)g_replays,
+               (unsigned long long)g_km_lookups, (unsigned long long)g_km_hits, 100.0 * g_km_hits / g_km_lookups, g_km_saved / 1048576.0);
+        g_km_lookups = g_km_hits = g_km_saved = 0;
+    }
+}
+// key: the range (offset, size) or, for the system block, its offset with a tag bit; make() hashes on a miss.
+template <class Make> uint64_t key_memo(uint64_t key, uint64_t bytes, Make make) {
+    ++g_km_lookups;
+    KeyMemoEnt& e = g_km[(key * 0x9E3779B97F4A7C15ull) >> 50];
+    if (e.gen == g_km_gen && e.key == key) { ++g_km_hits; g_km_saved += bytes; return e.h; }
+    e.key = key; e.gen = g_km_gen; e.h = make();
+    return e.h;
+}
+}  // namespace
 uint64_t draw_base_key(const LswGpuFrame& f, const LswGpuDrawRec& r, bool range_data = true) {
     if (uint64_t(r.first_range) + r.range_count > f.ranges.size() ||
         r.ps_tex_count > 32 || r.vs_tex_count > 32 || r.ps_smp_count > 32 || r.vs_smp_count > 32) return 0;
@@ -3717,9 +3755,17 @@ uint64_t draw_base_key(const LswGpuFrame& f, const LswGpuDrawRec& r, bool range_
     k = XXH3_64bits_withSeed(shaders, sizeof shaders, k);
     k = XXH3_64bits_withSeed(r.color_info_mrt, sizeof r.color_info_mrt, k);
     k = XXH3_64bits_withSeed(r.blend_mrt, sizeof r.blend_mrt, k);
+    const bool memo = key_memo_on();
+    if (memo) key_memo_frame(f);
     auto arena_hash = [&](uint32_t off, uint64_t size) {
         if (uint64_t(off) + size > f.arena.size()) return false;
-        if (size) k = XXH3_64bits_withSeed(f.arena.data() + off, size_t(size), k);
+        if (memo && size >= 128 && size < (1ull << 31)) {
+            const uint8_t* p = f.arena.data() + off;
+            const uint64_t h = key_memo((uint64_t(size) << 32) | off, size, [&] { return XXH3_64bits(p, size_t(size)); });
+            k = XXH3_64bits_withSeed(&h, sizeof h, k);
+        } else if (size) {
+            k = XXH3_64bits_withSeed(f.arena.data() + off, size_t(size), k);
+        }
         return true;
     };
     if (!arena_hash(r.cb_vsf_off, r.cb_vsf_size) || !arena_hash(r.cb_psf_off, r.cb_psf_size) ||
@@ -3748,6 +3794,13 @@ uint64_t draw_tile_key(const LswGpuFrame& f, const LswGpuDrawRec& r, uint64_t ba
     uint64_t k = XXH3_64bits_withSeed(r.viewport, sizeof(float), base);
     k = XXH3_64bits_withSeed(r.viewport + 2, sizeof(float), k);
     k = XXH3_64bits_withSeed(r.viewport + 4, 2 * sizeof(float), k);
+    if (key_memo_on()) {
+        key_memo_frame(f);
+        const bool points = r.gs_type == 1;
+        const uint64_t h = key_memo((1ull << 63) | (uint64_t(points) << 62) | (uint64_t(r.cb_sys_size) << 32) | r.cb_sys_off, r.cb_sys_size,
+                                    [&] { return lsw_gl_tile_system_key(f.arena.data() + r.cb_sys_off, r.cb_sys_size, points, 0); });
+        return h ? XXH3_64bits_withSeed(&h, sizeof h, k) : 0;
+    }
     return lsw_gl_tile_system_key(f.arena.data() + r.cb_sys_off, r.cb_sys_size, r.gs_type == 1, k);
 }
 uint64_t draw_content_key(const LswGpuFrame& f, const LswGpuDrawRec& r) { return draw_tile_key(f, r, draw_base_key(f, r)); }
@@ -4527,6 +4580,7 @@ void ab_cycle_tick() {
     }
     const auto has =[](char c) { return g_ab_state.find(c) != std::string::npos; };
     g_ut_off_ab = !has('M');
+    g_km_ab_off = has('`');     // ` (build 245): plan_untile's key memo off (old keys, every draw's data hashed)
     g_ut_align_ab = has('u');   // u (29 November 2026): later tiles matched by their world draws when the clear quad counts differ (plan_untile aligned_tile)
     lsw_sched_ab_set(has('A'), has('W'));
     lsw_walk_ab_set(has('Y'), has('D'));
