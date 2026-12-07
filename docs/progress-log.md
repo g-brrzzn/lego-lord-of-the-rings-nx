@@ -3649,3 +3649,62 @@ GPU 29-50 ms. Ranked work (estimates, nothing measured yet):
 - **Console test 245p staged next (open world, handheld):** default, `` ` `` (memo off), `$` (glthread pipeline: two frames in flight;
   gameplay 25 in the Prologue +3.8 %, not shown, when the GPU held the frame; in the open world the render thread holds it, so it may
   pay more), `` $` ``. Profile `profiles/lotr-console-render.env`.
+
+## Console test 245p analysed: the open world's frame is the guest turn, not the render thread; the key memo and the glthread pipeline gave nothing (7 December 2026)
+
+Gabriel: "trouxe os logs do novo teste proposto". Session 570 s, handheld, 4-core forwarder, CPU 1224 / GPU 460.8 / memory 1600
+MHz, no crash, no hitch in the still parts; 29 A/B windows of 20 s (the four states in shuffled order). The camera stood still in
+three places (frames.log turn 0): 140-260 s at 8,483 recorded draws, 280-400 s at 8,907, 440-520 s at 11,160 (heavier spots than
+242p's 3,300). Logs: `private/runs/console-render-build245p` (ELF hardlinked, LZX).
+- **frames/s per still block (one number per 20 s window):**
+
+  | Block (draws) | default | `` ` `` (memo off) | `$` (pipeline) | `` $` `` |
+  |---|---|---|---|---|
+  | 8,483 | 13.51, 13.62 | 13.63 | 13.61, 13.55 | 13.61 |
+  | 8,907 | 13.07 | 13.08, 13.12 | 13.06 | 13.13, 13.10 |
+  | 11,160 | 10.49, 10.48 | 10.51 | (camera moving) | 10.53 |
+
+  Windows of one block agree within +-0.4 %: no state moves frames/s. The frame costs ~8.6 ms per 1000 recorded draws (73.5 ms at
+  8,483, 95.4 at 11,160).
+- **The memo cut nothing.** RP_PLAN with / without it, same block: 18.41, 18.41, 18.52, 18.51 against 18.27, 18.22 ms (8,483 draws);
+  19.09 against 19.12 (means, 8,907); 24.35, 24.40 against 24.12, 24.02, 24.10 (11,160). `[KEYMEMO]` 52 % of lookups hit, ~3 MB a
+  replay not hashed again, yet hashing stayed ~10.5 % of the render thread's hwprof samples (memo on: XXH3 7.9 % + key_memo 2.7 %;
+  off: XXH3 10.4 %): the memo's own lookups took what the saved hashes gave. **Off by default from build 246** (`LSWTCS_GLKEYMEMO=1`
+  or letter `` ` `` turns it on; the letter's meaning flipped).
+- **The pipeline `$` cut nothing:** frames/s equal; the render thread's CPU -1 ms, Mesa's worker +7-8 ms CPU a replay (32.9 -> 40.8),
+  `fence` 0.9 -> 0 ms. Stays off (it also adds a frame of input latency).
+- **Why: the render thread is not on the frame's path; 242p's reading was wrong.** `[CHAIN]` at 8,483 draws: swap-to-swap 73 ms, game
+  (posted..next swap) 73, replay 66, and the render thread idle at 60 of 60 posts in every state: it finishes ~7 ms before the game
+  posts the next frame (recipe 37). 242p showed the same (replay 47.5 of 55 ms, idle 60/60) and was read as "the frame's path is the
+  render thread's replay"; build 245's memo and the `$` test were built on that reading.
+- **The frame is the guest turn (the guest threads that run one at a time).** `[PARALLEL]`, heavy ticks: the turn held 95-98 % of the
+  time, 3+ threads waiting for it 29-36 %, sched 7 waiting 37-43 %. CPU a replay at 8,483 draws (`[THREADCPU]`, default): sched 7 (the
+  game's render job, entry 8244C688) 39.4 ms and sched 1 (D3D's thread 82D1CB50) 26.3 ms: ~66 of the 73 ms is turn work. The main
+  thread (free, 30.3 ms of CPU) waits 39.7 ms a replay on the game's D3D lock CS 83010AB4, held by sched 7 at 824EB12C (`[CSWAIT]`):
+  it waits for the render job, which waits for the turn. At 11,160 draws: sched 7 49.0 + sched 1 37.4 = 86.4 of 95 ms; main 36.7 of
+  CPU and ~55 waiting.
+- **What the turn does (hwprof, heavy band, default state):** sched 1 is almost all our walk and record at the ring-space waits
+  (pm4_extract_ib 21.5 %, gpu_record_draw_impl 11.8 %, gpu_shm_track 8.7 %, memmove 8.6 %, fill_fetch_derived 5.6 %, prepare_full
+  5.1 %, pack_floats 4.4 %, get_shader 3.2 % of its turn samples). sched 7 (`tools/hwprof_classes.py --sched 7`): guest code 53 % of
+  its samples, our runtime 28.6 % (pm4_extract_ib 4.5, gpu_record_draw_impl 3.8, memmove 2.7, gpu_shm_track 1.9, prepare_full 1.9),
+  blocked 18 %. So ~39 ms of the ~66 ms turn is our walk and record (~4.6 us a recorded draw) and ~27 ms the game's own submission.
+- **The other chains:** the render thread 51.6 ms of CPU in a 66 ms replay (plan 18.4, bind 8.3, units 6.8, program 6.5, resolve 4.7,
+  loop 4.1, sampler 3.5); the GPU draws..present 45.7 ms with a 30.3 ms idle gap (`[GLSPAN]`); Mesa's worker 33 ms. Cores
+  (`[THREADS]`): core 0 the turn ~89 %, core 1 render 70 % + main 41 %, core 2 Mesa 48 % + arena copy 7 %, core 3 XAudio 12 %
+  (~88 % idle).
+- **Heap:** 360 MB free at the end (2,210 programs compiled, 578 in use, textures 83 MB). One GPU submit took 7.7 s at the scene
+  load (replay ~3,720).
+- **For 30 frames/s:** at these spots three chains sit together (turn ~66-70 ms, render replay ~66, main 30 + its wait); 30 frames/s
+  needs each under ~30 ms, about -55 % on the turn and on the render thread at once. Cuts of a few ms do not show; the turn needs its
+  walk and record off it (core 3 is idle), and the render thread a cheaper plan.
+- **Build 246 (source only, not built):** the key memo off by default (`gl_backend.cpp`; `LSWTCS_GLKEYMEMO=1` or `` ` `` on).
+- **Run 430 (build 245, emulator, `perf` default against `W` every 15 s, `LSWTCS_WALKOFF_MIN=256`, `LSWTCS_WALKOFF_CORE=1`;
+  `private/runs/run430-build245`):** `W` still works on today's code (off since build 212): level at 204 s, done at 294 s, 0 crash
+  lines; `[WALKOFF]` 4,400-6,600 IBs off the turn per 5 s, 2.2-3.3 s of each 5 s off it, rejoin 0.01 ms on average. Swap p50 28.9
+  against 29.1 ms (the Prologue in the emulator, where the turn is not the wall): no speed verdict here.
+- **Console test 245p-turn staged (same NRO 19585e75...; env.txt 22da085e..., 24,756 B; `profiles/lotr-console-turn.env`, read-me
+  `private/console/keep/LEIA-ME-turn-245p.md`):** open world, handheld, 4-core forwarder, ~5 min still then ~5 min free; states
+  default, `W` (walk off the turn on core 3, `LSWTCS_WALKOFF_CORE=3`), `>` (CPU 1785 MHz, to price the CPU chains), `W>`; the key
+  memo off in all states. Read: frames/s per still block (`tools/still_windows.py`), `[PARALLEL]` turn held per state, `[WALKOFF]`,
+  `[CSWAIT]`, `[CHAIN]` idle at post (with the turn relieved the render thread, ~7 ms behind, may become the wall),
+  `tools/window_chains.py`.

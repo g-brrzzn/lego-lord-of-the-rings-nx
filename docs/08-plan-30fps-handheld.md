@@ -4,6 +4,20 @@ Gabriel's goal: **at least 30 frames/s, stable, in handheld**, with the GPU at n
 Stable means every frame within 33.3 ms in the heavy scenes, paced by a 30 frames/s lock (`LSWTCS_FPS_CAP=30`; the port's
 limiter defaults to 60). So each serial chain below needs a median of ~28 ms, leaving room for spikes.
 
+## The open world (console 245p, 7 December 2026, handheld, still views at 8,483 / 8,907 / 11,160 recorded draws)
+
+| Chain | ms a frame at 8,483 draws (73 ms frame, 13.6 frames/s) | Note |
+|---|---|---|
+| **The guest turn: sched 7 39.4 + sched 1 26.3** | **~66 of 73; held 95-98 %** (`[PARALLEL]`) | the wall; ~39 ms of it our walk and record, ~27 the game's submission |
+| Main thread (free) | 30.3 CPU + 39.7 waiting on the D3D lock (held by sched 7) | waits for the turn's render job |
+| Render thread replay | 66 wall, 51.6 CPU; idle at every post | ~7 ms of slack; plan 18.4 ms |
+| GPU draws..present | 45.7, idle gap 30.3 | not the limit |
+| Mesa's worker | 33 CPU | core 2 |
+
+30 frames/s there needs the turn and the render replay both under ~30 ms (-55 %). The levers: the walk and record off the turn
+(`W` exists: ring-level IBs of 256+ dwords walked off the turn; core 3 is ~88 % idle), then a cheaper plan on the render thread.
+Letters on the render thread alone (key memo, `$`) moved nothing (progress log "Console test 245p analysed").
+
 ## Where each chain stands now (gameplay 24, 233p, handheld, full scale, still view after the script: 21.2 frames/s, 45 ms)
 
 | Chain | Now, ms a frame | Target | Route | Source |

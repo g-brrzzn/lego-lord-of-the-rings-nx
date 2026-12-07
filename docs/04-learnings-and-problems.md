@@ -153,6 +153,10 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
   hook and a vtable check: the game crashed before the level (run 427); without the writes it did not (run 428). The logged values
   were garbage, so the offsets did not describe those objects at that time, and a vtable word survives a free. Read a field's
   values first (log-only build) and write only where they make sense, or decide inside the code that reads the field.
+- 242p's notes read `[CHAIN]`'s replay (47.5 of 55 ms) as the open world's frame path, and build 245 (plan_untile's key memo) and the
+  `$` test were built on it. The same line said the render thread was idle at 60 of 60 posts, which (recipe 37) means the game side
+  sets the frame; `[PARALLEL]` showed the guest turn held 95-98 %. Console 245p: neither letter moved frames/s. Before naming the
+  limiting chain, read idle-at-post, the turn's held share and the main thread's lock wait together (recipe 47).
 
 ## Open problems
 0a. **Page hashing replaced by write marks (build 189, state `b`, emulator only so far):** guest stores clear a per-page byte

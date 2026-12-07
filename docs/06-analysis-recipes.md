@@ -495,6 +495,18 @@ what it showed, and why it works.
 - Then ask whether the GPU holds the frame at all (`tools/span_states.py`: swap-to-swap against GPU and each thread's CPU a replay);
   242p: swap 55 ms, GPU 29-50, render thread 35 ms CPU: a GPU cut could not show in frames/s.
 
+## 47. No thread's CPU reaches the frame: read the turn's held share and who waits for whom (245p)
+
+- **Read together, per state, in a still view:** `[CHAIN]`'s "render idle when posted" (60/60 = the render thread is not on the
+  path, however close its replay is to the frame), `[PARALLEL]` "turn held N %" in the heavy ticks and which threads wait for it,
+  `[CSWAIT]` (the main thread's lock wait and its holder), `[THREADCPU]` of the turn threads (sched 7 + sched 1 + others).
+- **What it found (245p, open world, 8,483 draws, 73 ms frame):** the render thread's replay was 66 ms but idle at every post; the
+  turn was held 95-98 %, sched 7 waited for it ~40 % of the time; sched 7 + sched 1 = ~66 ms of turn CPU; the main thread (30 ms of
+  CPU) waited ~40 ms on the D3D lock that sched 7 holds. The frame is the turn. Letters on the render thread (key memo, glthread
+  pipeline) moved nothing, as this predicts.
+- **Then split the turn** with `tools/hwprof_classes.py --sched N` per turn thread: guest code against our runtime (walk, record).
+  245p: ~39 ms of the 66 were our walk and record.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -524,4 +536,6 @@ what it showed, and why it works.
 | `tools/glpass_sum.py` | GPU ms per pass (draws and resolves) averaged over a run's logged replays, by pass index or target signature (recipe 42) |
 | `tools/glgpu_windows.py` | `[GLGPU]` per A/B window in time order (GPU ms, draws, ms per 1000 draws) and a per-state mean of ms per 1000 draws against `--base` (recipe 46) |
 | `tools/glgpu_parts.py` | `[GLGPU]` frame parts (GPU total, plain draws, clear rectangles, resolves) per A/B state from window medians, with a rough 90 % interval against `--base` |
+| `tools/still_windows.py` | A/B windows in time order from frames.log (state, frames/s, draws, replay, camera turn/move): the still blocks to compare states in (recipe 47) |
+| `tools/window_chains.py` | Per A/B window in time order: `[GLPROF]` stages, `[THREADCPU]` of render/main/sched 1/sched 7/Mesa, `[GLSPAN]` GPU and idle gap (recipe 47) |
 | `tools/str_xref.py` | A string of the image: its address, big-endian pointers to it (with the next word, a handler in key tables) and the generated functions that build it with lis + addi (recipe 44) |

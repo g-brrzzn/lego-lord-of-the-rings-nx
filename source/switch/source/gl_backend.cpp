@@ -3706,18 +3706,22 @@ uint32_t draw_color_targets(const LswGpuDrawRec& r) {
 // (open world, handheld): RP_PLAN 12.5 ms of the render thread's 47.5 ms replay; hwprof: plan_untile 15.5 % of the render thread's
 // samples, 55 % of that in XXH3 and lsw_gl_tile_system_key. A taken frame's arena does not change, and the recorder shares one copy
 // between draws whose data matched, so one hash per distinct (offset, size) a frame serves every draw that points there; the draw's
-// key mixes that 64-bit hash instead of the bytes (keys are only compared within the frame). LSWTCS_GLKEYMEMO=0: the old keys.
-// [KEYMEMO] every 600 replays: lookups, hits, bytes not hashed again. State letter '`' turns it off for an A/B.
+// key mixes that 64-bit hash instead of the bytes (keys are only compared within the frame).
+// [KEYMEMO] every 600 replays: lookups, hits, bytes not hashed again.
+// Build 246: OFF by default. Console 245p (open world, handheld, 8,500-11,000 draws): 52 % of lookups hit, yet RP_PLAN was the
+// same with and without it (18.4 against 18.3 ms at 8,483 draws, 24.4 against 24.1 at 11,160) and hashing stayed ~10.5 % of the
+// render thread's samples in both (the memo's own lookups took what the hashes saved). LSWTCS_GLKEYMEMO=1 or state letter '`'
+// turns it on (before build 246 the letter turned it off).
 namespace {
 struct KeyMemoEnt { uint64_t key; uint64_t h; uint32_t gen; };
 constexpr uint32_t kKeyMemoSize = 1u << 14;
 KeyMemoEnt g_km[kKeyMemoSize];
 uint32_t g_km_gen = 1;
 uint64_t g_km_serial = ~0ull, g_km_lookups = 0, g_km_hits = 0, g_km_saved = 0;
-bool g_km_ab_off = false;   // state letter '`' (A/B): the old keys
+bool g_km_ab_on = false;   // state letter '`' (A/B, build 246): the memo on
 bool key_memo_on() {
-    static const bool on = [] { const char* e = getenv("LSWTCS_GLKEYMEMO"); return !(e && e[0] == '0'); }();
-    return on && !g_km_ab_off;
+    static const bool on = [] { const char* e = getenv("LSWTCS_GLKEYMEMO"); return e && e[0] == '1'; }();
+    return on || g_km_ab_on;
 }
 void key_memo_frame(const LswGpuFrame& f) {
     if (f.serial == g_km_serial) return;
@@ -4580,7 +4584,7 @@ void ab_cycle_tick() {
     }
     const auto has =[](char c) { return g_ab_state.find(c) != std::string::npos; };
     g_ut_off_ab = !has('M');
-    g_km_ab_off = has('`');     // ` (build 245): plan_untile's key memo off (old keys, every draw's data hashed)
+    g_km_ab_on = has('`');      // ` (build 246): plan_untile's key memo on (off by default; in build 245 the letter turned it off)
     g_ut_align_ab = has('u');   // u (29 November 2026): later tiles matched by their world draws when the clear quad counts differ (plan_untile aligned_tile)
     lsw_sched_ab_set(has('A'), has('W'));
     lsw_walk_ab_set(has('Y'), has('D'));

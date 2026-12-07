@@ -1,4 +1,4 @@
-# Handoff: where the work stands and where it goes next (7 December 2026, build 242p combined test staged)
+# Handoff: where the work stands and where it goes next (7 December 2026, 245p analysed; 245p-turn test staged)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
@@ -12,18 +12,30 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   same programs, reading `lsw_heap_free_mb` (done, runs 424-426: deleted programs' memory IS reused by rpmalloc, a fresh compile
   after the deletes costs ~0.5 MB net instead of ~3.3 MB; the residue of ~0.5 MB per fresh program remains); (2) per-kind big-block
   counters over a session; (3) A/B eviction (`LSWTCS_GLEVICTMB=0`): it rebuilt ~700 programs (compile waits) for no visible memory gain.
-- **Staged for the card: 245p render-thread test** (NRO 19585e75..., 58,497,221 B; env.txt a5f7bdea..., 24,233 B; ELF
-  `keep/lotr-build245p-render-r245p.elf`) (`profiles/lotr-console-render.env`, read-me `keep/LEIA-ME-render-245p.md`): open
-  world, handheld, ~5 min still then free play; states default, `` ` `` (plan_untile key memo off), `$` (glthread pipeline), `` $` ``.
-  When its logs come: `[CHAIN]` replay and swap-to-swap per state (tools/chain_states.py), `[GLPROF]` plan, frames/s
-  (tools/ab_windows.py), `[KEYMEMO]` hits. The open world's frame is the render thread's replay (47.5 ms of 55; plan 12.5 ms).
+- **245p analysed (progress log "Console test 245p analysed"): the open world's frame is the guest turn.** Still views at 8,483 /
+  8,907 / 11,160 recorded draws: 13.6 / 13.1 / 10.5 frames/s in every state (windows agree within 0.4 %). The key memo cut no plan
+  time (off by default from build 246, source changed, not built yet); `$` nothing. The render thread is idle at every post (~7 ms
+  of slack); the turn is held 95-98 % (`[PARALLEL]`): sched 7 39.4 + sched 1 26.3 ms CPU of the 73 ms frame, ~39 ms of it our walk
+  and record; the main thread (30 ms CPU) waits ~40 ms on the D3D lock sched 7 holds. 242p's "render thread is the path" was wrong
+  (docs/04 Mistakes, recipe 47).
+- **Staged for the card: 245p-turn test** (same 245p NRO as before; new env.txt from `profiles/lotr-console-turn.env`, read-me
+  `private/console/LEIA-ME-turn-245p.md`; manifest `stage-turn245.json`): open world, handheld, 4-core forwarder, ~5 min still
+  then ~5 min free; states default, `W` (ring-level IBs of 256+ dwords walked off the turn, `LSWTCS_WALKOFF_CORE=3`), `>` (CPU
+  1785 MHz, to price the CPU chains), `W>`; key memo off everywhere. When its logs come: frames/s per still block (my
+  `winlist`-style table: per window state, fps, draws, turn), `[PARALLEL]` turn held per state, `[WALKOFF]` IBs and ms off the turn,
+  `[CSWAIT]` main's lock wait, `[CHAIN]` idle at post (does the render thread become the wall with `W`?), `[THREADCPU]`.
 - **242p combined test analysed (progress log "Console combined test 242p analysed"):** in the open world soft shadows and god rays
   are already off, so `(` `)` `#` had nothing to cut; no letter changed draws or passes; GPU per state is noise (2-5 windows); the
   frame (55 ms) is held by the render thread (~35 ms CPU a replay) and Mesa's worker (~25), not the GPU (29-50 ms). Gabriel saw no
   difference with `[` / `]` (not adopted); the card still has 242p and its env.txt (restore the play env.txt,
   hash 56c04d39..., before free play).
-- **Next work (docs/08 section E; E2 closed for the open world by 242p):** CPU side first: the render thread's replay (`[GLPROF]`
-  bind 7.0 ms, program 4.5 ms a replay) and E1 guarded native replacements of the main thread; E5 price the sky pass (`tools/glpass_sum.py` on a capture); post-process volume
+- **Emulator run 430:** `W` still works on build 245's code (0 crash lines, ~6,600 IBs off the turn per 5 s); no speed verdict in
+  the Prologue. Build 246 (key memo off by default) is in the source, not built; build it with the next code change.
+- **Next work, open world (docs/08 "The open world"):** (1) the turn: read the 245p-turn test (`W`, `>`); then cut the walk and
+  record per draw on the turn (B1: pm4_extract_ib, gpu_record_draw_impl, gpu_shm_track, prepare_full, pack_floats; ~4.6 us a
+  recorded draw) or move more of it off the turn (B2); (2) the render thread right behind (~7 ms of slack): the plan (18.4 ms at
+  8,483 draws) split across two threads (per-draw keys are independent), then bind/units/program. Earlier list, still valid:
+  the render thread's replay (`[GLPROF]` bind 7.0 ms, program 4.5 ms a replay in 242p) and E1 guarded native replacements of the main thread; E5 price the sky pass (`tools/glpass_sum.py` on a capture); post-process volume
   flags only through the code that reads them (build 244's writes into PostEffect instances crashed the game, reverted; progress log
   "Build 244 (reverted)"); crowd at the Wii scale (zone +84 -> +92);
   E3 texture count vs heap; then E1 guarded native replacements.
