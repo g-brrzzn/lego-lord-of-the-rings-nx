@@ -1,20 +1,178 @@
-# lotr360-nx
+<p align="center">
+  <img src="assets/game-logo.png" width="460" alt="LEGO The Lord of the Rings">
+</p>
 
-Work in progress: a native Nintendo Switch port of the Xbox 360 version of *LEGO The Lord of the Rings* (TT Games,
-2012). It is built the way our *LEGO Star Wars: The Complete Saga* port is (lswtcs-nx):
-- XenonRecomp static recompilation;
-- a Switch runtime for the Xbox 360's services;
-- OpenGL on Mesa/Nouveau.
+<h1 align="center">LEGO The Lord of the Rings for Nintendo Switch</h1>
 
-**Status (28 November 2026):** in the Ryubing emulator the game boots, loads and draws its first screen (the legal
-screen, still cropped). The first console run crashed at start-up (a timer register the Switch does not allow; fix in
-progress). Details and every run: `docs/progress-log.md`; plan: `docs/03-plan.md`.
+<p align="center">
+  <img src="assets/cover.jpg" width="320" alt="LEGO The Lord of the Rings, Xbox 360 cover">
+</p>
 
-The repository holds no game data. Players will need their own copy of the game:
-- Xbox 360, World release, title ID and media ID: see `docs/00-feasibility.md`;
-- disc files `default.xex` and `GAME.DAT` to `GAME4.DAT`.
+Play the Xbox 360 version of *LEGO The Lord of the Rings* (TT Games, 2012) on your Nintendo Switch, as homebrew. It is
+not an emulator. The game's own code was converted to run directly on the Switch's processor, so it runs as a native app.
 
-For Claude sessions: start with `CLAUDE.md`.
+Under the hood: the game's PowerPC code is recompiled ahead of time to ARM64 with XenonRecomp, and a runtime written for
+the Switch provides the Xbox 360's services (memory, threads, files, saves, input, audio, and graphics through OpenGL on
+Mesa/Nouveau). The runtime is the one of our *LEGO Star Wars: The Complete Saga* port
+([lswtcs-nx](https://github.com/lswtcs-nx/lswtcs-nx)).
+
+## Status: work in progress
+
+An honest summary, as measured on a real Switch (December 2026):
+
+- **It plays:** the game boots, loads, plays the Prologue level and the open world, with sound, saves and two-player
+  local co-op.
+- **It is not yet 30 frames/s.** In handheld mode, the Prologue ran at about 25 frames/s and the open world at 12-19
+  frames/s, depending on how much is on screen (CPU at 1224 MHz). The current build raises the handheld CPU to 1785 MHz
+  (the docked clock) and draws no sun shadows, which measured +28 % and +12 % in the open world; the open world is
+  expected around 20-24 frames/s with both, not yet confirmed on the console. 30 frames/s everywhere is the goal, not
+  reached.
+- **Not played end to end.** Most story levels have not been tried yet.
+- **Long sessions can run out of memory** and close the game (see [Known issues](#known-issues)).
+
+Every run and measurement is in [docs/progress-log.md](docs/progress-log.md); the performance plan is
+[docs/08-plan-30fps-handheld.md](docs/08-plan-30fps-handheld.md).
+
+## Requirements
+
+- **A Switch that runs homebrew** (custom firmware such as Atmosphère), with
+  [sphaira](https://github.com/ITotalJustice/sphaira) to make a HOME-menu forwarder.
+- **About 6.2 GB free on the SD card:** the game's data (about 6 GB) plus the app.
+- **Your own copy of the Xbox 360 game**, this exact release:
+  - *LEGO The Lord of the Rings*, Xbox 360, **World** release, one disc;
+  - title ID **5752081D**, media ID **5AC0DB15** (Xbox 360 ISO tools and game databases show both).
+
+  The game checks your `default.xex` and data files when it starts and tells you on screen if one is missing or from
+  another version.
+
+## How to install
+
+`sdmc:/` below is the root of your SD card.
+
+1. **Get the app:** `lotr.nro` from the [latest release](../../releases/latest), copied to
+   `sdmc:/switch/lotr/lotr.nro`.
+2. **Copy the game's files** to `sdmc:/lotr/`: `default.xex`, `GAME.DAT`, `GAME0.DAT`, `GAME1.DAT`, `GAME2.DAT`,
+   `GAME3.DAT` and `GAME4.DAT`. They are at the root of your disc. If you have a backup of your disc as an ISO file, see
+   [Taking the files from an ISO](#taking-the-files-from-an-iso).
+3. **Make a forwarder** in sphaira, so the game gets all four CPU cores: in sphaira's list of homebrew apps, highlight
+   the game, press **X**, choose **Install Forwarder**, set **CPU Cores** to **4** and **Address Space** to **39-bit**,
+   then choose **Create Forwarder**.
+4. **Start the game** from its new icon on the HOME menu.
+
+The game also starts from the Homebrew Menu without a forwarder, but there it gets only three CPU cores and runs
+slower. The settings for play are built in, so no settings file is needed.
+
+The finished SD card:
+
+```text
+sdmc:/
+  switch/lotr/lotr.nro
+  lotr/
+    default.xex  GAME.DAT  GAME0.DAT  GAME1.DAT  GAME2.DAT  GAME3.DAT  GAME4.DAT
+```
+
+**Updating:** replace `sdmc:/switch/lotr/lotr.nro` with the new one. The forwarder starts the new version without being
+made again, and the saves and game files are kept.
+
+**Uninstalling:** deleting the forwarder removes only the shortcut. To remove the game, delete `sdmc:/switch/lotr/` and
+`sdmc:/lotr/`. Saves stay in the console's save storage.
+
+### Taking the files from an ISO
+
+[extract-xiso](https://github.com/XboxDev/extract-xiso) unpacks Xbox 360 ISOs. On Windows:
+
+1. Download `extract-xiso-Win64_Release.zip` from
+   [extract-xiso's latest release](https://github.com/XboxDev/extract-xiso/releases/latest) and unzip it.
+2. Put your ISO in the same folder as `extract-xiso.exe` and rename it to `game.iso`.
+3. Click the folder's address bar in File Explorer, type `cmd` and press Enter. In the window that opens, type this and
+   press Enter:
+   ```
+   extract-xiso -s -d game game.iso
+   ```
+   (`-s` skips the disc's system update folder, which the game does not need.)
+4. A `game` folder appears next to the ISO. Copy `default.xex` and the six `GAME*.DAT` files from it to `sdmc:/lotr/`.
+
+On macOS or Linux, use `extract-xiso_macOS.zip` or `extract-xiso_Linux.zip` from the same page, and run
+`./extract-xiso -s -d game game.iso` in a terminal opened in that folder.
+
+## Controls
+
+The game shows Xbox 360 button icons. The buttons keep the Xbox 360 positions: the bottom button (B on the Switch) is the
+360's A.
+- **Plus** pauses (the 360's Start), **Minus** is the 360's Back.
+- **L / R** and **ZL / ZR** are the 360's bumpers and triggers.
+- **L + R + Minus** switches how the face buttons are read: by position (as on the 360), by letter (as on the Switch),
+  or both.
+- **The right stick's vertical axis is not inverted** (the 360 game's default was).
+- **Player 2:** press **Plus** on a second controller.
+
+## Known issues
+
+- **Below 30 frames/s**, most in the open world (see [Status](#status-work-in-progress)).
+- **No sun shadows:** they are turned off on purpose, for speed (+12 % in the open world).
+- **Long sessions can close the game when memory runs out**, most likely in long docked co-op sessions. Unused shader
+  programs are freed under pressure, but memory still grows over a session.
+- **Some cutscenes can show black.**
+- **The picture is drawn at 3/4 resolution** and scaled up, so foliage and capes look jagged.
+- **Short stutters on the first visit to a place**, while its shaders are prepared. They are saved on the SD card, so
+  later visits are smoother.
+- A white disc can appear beside the "Press B to grow a plant" prompt.
+
+## Reporting a problem
+
+The game can write detailed logs that show us what happened:
+
+1. **Turn the logs on:** save [this file](profiles/lotr-console-play.env) as `sdmc:/lotr/env.txt`.
+2. **Play** until the problem happens.
+3. **Close the game** from the HOME menu.
+4. **Zip the newest folder** in `sdmc:/lotr/logs/`.
+5. **Open an issue** in this repository, say where in the game it happened, handheld or docked, what you saw or heard,
+   and attach the zip.
+6. **Turn the logs off:** delete `sdmc:/lotr/env.txt`. The logs take space on the card.
+
+Never send the game's files, saves or keys.
+
+## Performance
+
+What the port does to run on the Switch. Every change was measured on a real Switch; its session and evidence are in
+[docs/progress-log.md](docs/progress-log.md). Much of it comes from the LEGO Star Wars port's runtime.
+
+**Game code (CPU)**
+- Guest memory accessed without `volatile`, with compiler barriers only at guest sync instructions and loop headers.
+- Profile-guided optimisation (GCC), with counts from a play session on an instrumented build.
+- The game's memory copy and some hot functions run as native code.
+
+**Threads**
+- The game's main thread and its audio thread run beside its other threads on separate cores instead of one at a
+  time; with four cores, core 3 takes audio and background work.
+- In handheld the CPU runs at 1785 MHz (the docked clock; it drops back above 70 °C) and memory at 1600 MHz.
+
+**Rendering (OpenGL on Mesa/Nouveau)**
+- The world is drawn once per frame, not once per EDRAM tile; resolves go straight into the stitched target.
+- A draw's preparation is reused while no register changed; unchanged guest pages are not hashed again.
+- The scene is drawn at 3/4 resolution in each direction and scaled up at the end.
+- The sun's shadow cascades are not drawn (about a third of the open world's draws).
+- Every shader program the game used is saved on the SD card and prepared again in the background on later boots.
+
+**Next:** fewer draws, the draw recording moved off the game's threads, and possibly a move from OpenGL to deko3d, the
+Switch's native graphics library.
+
+## Building from source
+
+Only needed to change the code. The build makes Switch code out of your copy of the game. Tested on Windows with
+devkitPro (devkitA64, libnx), CMake and Python 3. In outline:
+
+1. **Generate the game code** from your `default.xex` with XenonRecomp, using [`recomp/`](recomp/)'s configuration.
+2. **Build Mesa for the Switch** with the LEGO Star Wars port's changes (see lswtcs-nx's `docs/BUILDING.md`).
+3. **Build the NRO**: `sh tools/build_switch.sh lotr_nro` (CMake project in `source/switch`).
+
+## How to collaborate
+
+- **Test and bring logs:** see [Reporting a problem](#reporting-a-problem).
+- **Change the code:** the end of [docs/progress-log.md](docs/progress-log.md) has the newest state,
+  [docs/07-handoff.md](docs/07-handoff.md) where the work stands, and [docs/04-learnings-and-problems.md](docs/04-learnings-and-problems.md)
+  what worked and what did not.
+- **Coding assistants** start with [CLAUDE.md](CLAUDE.md).
 
 ## Credits and licence
 
@@ -25,6 +183,10 @@ port ([lswtcs-nx](https://github.com/lswtcs-nx/lswtcs-nx), by Tnes and Gabriel B
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 **Disclaimer.** This is a fan project, not affiliated with or endorsed by the LEGO Group, Warner Bros., New Line Cinema,
-Middle-earth Enterprises, TT Games, Microsoft or Nintendo. *LEGO The Lord of the Rings* and its content belong to their
-owners. The repository contains none of the game's data. Use your own legally obtained copy.
+Middle-earth Enterprises, TT Games, Microsoft or Nintendo. *LEGO The Lord of the Rings*, its logo, its cover art and its
+content belong to their owners. The repository contains none of the game's data. Use your own legally obtained copy. Made
+by fans, for fans. Thanks for playing.
 
+<br>
+
+<p align="center"><em>One does not simply walk into Mordor.</em></p>
