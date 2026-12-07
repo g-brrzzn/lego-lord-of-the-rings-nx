@@ -555,6 +555,9 @@ what it showed, and why it works.
   first counts replays, which can repeat a frame), the slowest 1 s slot and the median draws. With no level names in the log,
   the draw count separates areas: LOTR's open world ~3,200-3,600 draws, a story level ~2,100-2,500 (`--from/--to` gives one
   stretch's mean). Windows with p10 of 1-5 are loads or first visits (shader builds): report them apart, not in the mean.
+- **Comparing sessions in different places:** `tools/fps_by_draws.py a/frames.log b/frames.log` gives frames/s per 500-draw band;
+  same band, same speed means a "faster" session was a lighter place, not a faster build. Check the pad (`[PADREC]` logs only
+  changes: no lines = standing still) before reading a fast stretch as play.
 - **Say what is unproven:** which area a stretch is, unless a capture, `[LOADEP]` or the player's notes name it.
 
 ## Tools added for these
@@ -591,5 +594,6 @@ what it showed, and why it works.
 | `tools/glsync_states.py` | `[GLSYNC]` (LSWTCS_GLSYNCLOG=1) per A/B state: glthread finishes per GL call, count and ms a replay, first line after each switch dropped (recipe 48) |
 | `tools/glpass_kinds.py` | GL draws per replay by pass kind from `[GLPASS]` (shadow cascades, pre-pass, G-buffer, early scene render, other) and median shares (recipe 49) |
 | `tools/hwprof_lines.py` | Runtime hot lines of one or more threads (`--sched 1,7`), named by the real function's line (inlines folded), and library leaves (memmove, memcmp, memset, memchr) by calling line; `--fn` narrows to one function |
+| `tools/fps_by_draws.py` | Game frames/s per 500-draw band for one or more sessions, loads left out (recipe 51) |
 | `tools/fps_stretches.py` | Game frames/s from frames.log in time windows (frame serials), the slowest 1 s slot and median draws; `--from/--to` for one stretch (recipe 51) |
 | `tools/str_xref.py` | A string of the image: its address, big-endian pointers to it (with the next word, a handler in key tables) and the generated functions that build it with lis + addi (recipe 44) |

@@ -4123,3 +4123,20 @@ Logs `private/runs/console-play-build251p` (ELF hardlinked, LZX).
   (`lotr-console-cutscenes.env`, 97438b5d...); read-me `private/console/LEIA-ME.md` (251p's in `keep/LEIA-ME-251p.md`).
 - `tools/fps_stretches.py` and recipe 51 (frames/s from frame serials; areas by draw count). README and CHANGELOG speed and known
   issues updated from this session. Release 0.1.0 still held; its zip needs rebuilding with the final NRO.
+
+## Console session of build 252p: Hobbiton, no crash; the speed is the place, not the build (7 December 2026)
+
+Gabriel walked around the hobbits' village for 477 s, handheld, no story level and no cutscene ("acho que o fps no geral
+melhorou"). Same settings as the 251p play session (`>"|`, CPU 1785, GPU 460.8, memory 1600). Closed normally, no crash.
+Logs `private/runs/console-hobbiton-build252p` (ELF hardlinked, LZX).
+- **Frames/s (30 s windows):** 45 at ~1,900 draws from 240 to 390 s, but `[PADREC]` shows no input then (standing still); while
+  moving 21-31 at 2,300-4,500 draws (60-210 s) and 35-41 at 1,600-1,900 (420-477 s).
+- **By draw band against the 251p session (`tools/fps_by_draws.py`, loads left out):** 3,000-3,499 draws 28.2 vs 29.5; 3,500-3,999
+  26.2 vs 26.2; 4,000-4,499 21.2 vs 22.0; 5,000+ 19.3 vs 19.1. Equal within noise: build 252 has the same code path as 251 (only
+  crash context added), so the higher frames/s come from a lighter place (and standing still), not a faster build.
+- **Health:** `[VFBOUNDS]` 0 over-reads in 58 checked frames (third session without fans); `[SKIPSPARE]` 21,830 memexport copies
+  spared; heap free 364 MB at the end (348-429 from replay 3,000 on).
+- **"1088 not compiled (low memory)" in `[HEAP]`:** saved programs from earlier sessions that the game had not asked for,
+  skipped from the warm-up below `LSWTCS_GLKEEPMB`; a later request compiles them. Not a missing draw (the 251p session showed 0
+  because its memory fell below the floor after the warm-up had finished).
+- Not reached: the texture-upload crash (no new areas loaded), cutscenes.
