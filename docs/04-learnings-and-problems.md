@@ -221,3 +221,7 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 6. **State word 0x83114BE4 stays 12** while the game runs on; 12 is also the value through the level in run 177, so it is a normal in-game state, not a stall (written by `sub_8274AEC0`).
 7. ~~The 7e3 HDR target as R11F_G11F_B10F breaks the composite~~ (build 229, state `^`): **not shown.** Runs 388 and 390 (with `^`) were noisy and 387, 389 clean, but build 230's runs 396-398 were noisy without `^` too (5 noisy of 7 at `--warm 90`): the emulator's composite noise (problem 2). The console judges `^` (gameplay 22).
 7. XGTile low-pointer diagnostics (`[XGTILEBAD]`, skip off by default) and `[LOTRALLOCBAD]` are kept as diagnostics.
+
+## Open problem (7 December 2026): the host heap fills in long sessions
+
+Linked GL programs keep ~495 KB each ([HEAPGL] "heap kept per link"); the open world brings ~1750 programs (~870 MB) and the heap (3090 MB) runs out after ~23 min docked: std::bad_alloc in the ring walk -> abort. GLPROGLIST's boot preload makes it come sooner. Not fixed: needs program eviction under memory pressure or a smaller per-program footprint. Shader compile waits are also the largest stutter (play session 1: 161 s of program hold in 23 min).

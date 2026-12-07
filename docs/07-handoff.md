@@ -1,10 +1,15 @@
-# Handoff: where the work stands and where it goes next (6 December 2026, build 237p, play build staged)
+# Handoff: where the work stands and where it goes next (7 December 2026, build 237p, play sessions analysed)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **PRIORITY (play sessions 1-2, progress log "Play sessions 1-2 analysed"): long sessions crash when the host heap runs out**
+  (~23 min docked in the open world; 4.5 min when every saved program was compiled at boot). Linked GL programs keep ~495 KB each
+  (~870 MB for 1750). Build program eviction under memory pressure (and/or cut the 495 KB a link keeps); then the stutters: shader
+  compile waits are the largest (161 s of 23 min). Black cutscenes not located yet (need a time stamp or capture; then A/B `6`, `*`
+  off). Co-op works (player 2 read). Docked co-op 19-30 frames/s. Mitigation on the card: `LSWTCS_GLKEEPMB=1200` in the play profile.
 - **On the card now: a build to play (237p + `profiles/lotr-console-play.env`, progress log "A build to play"):** the default
   state alone, no script, no automatic captures, logs on, local co-op on (untested in LOTR). When Gabriel brings its logs: frames/s
   by part of the game (open world!), handheld vs docked, co-op/split screen, audio, hitches, crashes.

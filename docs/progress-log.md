@@ -3239,3 +3239,37 @@ local também".
 - **What to read from its logs:** frames/s by part of the game (`frames.log`; open world against the Prologue), handheld against
   docked (`[CLOCK]` op=), co-op (`[PADS] the game reads player 2's controller`, split-screen frames), audio empties, hitches
   (`[HITCH]`), crashes. Its open-world part prices D4 without a scripted session.
+
+## Play sessions 1-2 analysed (237p + play profile, docked, local co-op; 7 December 2026)
+
+Gabriel: long sessions docked and in co-op; "teve bugs visuais, algumas cutscenes ficam totalmente pretas, bastante stutters e
+crashes". Archived: `private/runs/console-play-build237p` (2026-12-06_23-01-16: 1396 s; 2026-12-06_23-24-51: 267 s) and
+`private/runs/console-gameplay26-crash-build237p` (2026-12-06_21-23-11, a first gameplay 26 attempt), each with the 237p ELF.
+- **Co-op works:** `[PADS] player 1: controller 1 (two Joy-Cons); player 2: controller 2 (Pro Controller)`, `the game reads player
+  2's controller`. Docked (`[CLOCK]` op=docked, cpu 1224).
+- **Frames/s docked, co-op (frames.log per 2 min, session 1):** 19-30 in play (24.7, 24.3, 19.3, 26.2, 23.1, 29.5, 24.9, 36.0 in a
+  light area, 26.4, 24.5), then 9.1 in the last 2 min as memory ran out. Same ballpark as handheld at 3/4: docked is CPU-bound.
+- **Both play crashes = the host heap ran out** (`[HEAP] C++ allocation failed: heap 3090 MB, in use 3034 MB`; then std::bad_alloc
+  in `pm4_process_ring_flat_impl` (kernel_stubs.cpp:9980, the ring walk on guest thread sub_82D1CB50) -> terminate -> abort at
+  +0x30BCA8C; addr2line on the 237p ELF). The capture's `[RESDUMP]` also met bad_alloc but caught it ("skipped: out of memory").
+  **What fills the heap:** `[HEAPGL]` "heap kept per link 495 KB (1753)" = ~870 MB for 1753 linked GL programs, + 47 KB per stage
+  compile; textures 150-190 MB, render targets 182 MB. In use: 1727 MB at boot, 2351 at replay 2850, 2650 at 11850, 2995 at 36900
+  (session 1; programs 1029 -> 1753 as the open world brought new shaders). Session 2 compiled every saved program at boot
+  (GLPROGLIST: 1747 known -> 1759 compiled by replay 2850, free still above the 512 MB LSWTCS_GLKEEPMB floor) and died at 267 s.
+  **Mitigation now (profile only):** `LSWTCS_GLKEEPMB=1200` in `lotr-console-play.env` (saved programs not yet asked for are built
+  only while 1200 MB stay free); env.txt bfb151e7... (22,881 B). **The real fix, not built:** evict linked programs unused for a
+  while when the heap falls below a floor (glDeleteProgram; rebuilt from the saved GLSL on request; every cache that holds a GLuint
+  of a program must drop it), and/or find why a link keeps 495 KB (Mesa keeping NIR/IR per program; glDetachShader/glDeleteShader
+  after link; nouveau variants).
+- **Stutters (`[HITCH]`, frames 100 ms+ late; session 1, 501 of them):** by largest part: program hold (waiting for shader
+  compiles) 85 hitches, 161 s in all (single waits up to ~0.9 s: "program 486.4 ... compile_0 422" at 621 s); gpuwait 98 (33 s);
+  plan 122 (32 s); resolve 143 (28 s); fence 24 (6 s). Session 2: fence 51 (9 s), program hold 37 (27 s). New shaders in the open
+  world are the main stutter, and the program cache that would prevent it is what fills memory: eviction + saved programs must be
+  balanced (or a binary cache: nouveau reports no binary formats; TCS's log141 single-file shader store is related, handoff 4b).
+- **Black cutscenes: not located.** No movie (FMV) log lines; LOTR's cutscenes may be in-engine. Suspects (unverified): the 3/4
+  scale (`6`) or the region hand-over (`*`) on a cutscene's render path (cutscenes may use other targets/letterbox), or a missing
+  resolve. Needs Gabriel's time stamps or captures of a black cutscene, then an A/B with `6` and `*` off in that cutscene.
+- **Crash in the first gameplay 26 attempt (2026-12-06_21-23-11, handheld, script, 169 s):** guest code fault, desc 0x101 pc
+  +0x29A0CBC = `__imp__sub_82769D30` (ppc_recomp.95.cpp:6854) called from sub_82774120; far 0x678E8A9180 = guest 0x4B2A9180
+  (x2 = 0x4B2A9174). Not triaged; the next attempt (gameplay 26) ran 680 s clean.
+- **Visual bugs (other than black cutscenes):** no details yet; the session-1 captures (shot_30006, shot_36846 and res_*) not looked at.
