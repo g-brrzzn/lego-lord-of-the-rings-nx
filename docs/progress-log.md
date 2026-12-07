@@ -3584,3 +3584,31 @@ Gabriel ran the 242p combined test on the console meanwhile ("vai procurando iss
 - **Crowd zone (for the Wii scale):** `Krawlie Zone` / `Crawlie Zone` are registered by sub_827F0890 with no factory address (unlike
   PostEffect), so the zone is likely a member struct (`m_NuMechKrawlieZone`) inside another object, not a class with its own
   constructor; `MechKrawlieManager` has a vtable-like table just before its name at 0x82013380. Instances not reached.
+
+## Console combined test 242p analysed: the open world already has soft shadows and god rays off; no letter measurable; the chain, not the GPU, holds the frame (7 December 2026)
+
+Gabriel: "trouxe os logs daquela sessão" (no visual verdict given, no `[ABTOGGLE]` presses). Session 656 s, handheld, CPU 1224 /
+GPU 460.8 / memory 1600 MHz the whole time, SoC 29 -> 38 C; 33 A/B windows of 20 s (3-5 per state); the camera stood still from
+replay ~3800 to ~10000 (`[CAMPROBE]` matrices equal), which gives load-matched windows. No crash; heap at the end 2801 of 3090 MB in
+use, free 288 MB (2293 programs compiled, 637 in use, textures 133 MB). Logs: `private/runs/console-combined-build242p` (ELF
+hardlinked, LZX).
+- **The letters had nothing to cut in the open world:** all 20 shadow settings logged read `soft 0, samples 13, ranges 5 0 0 0 0,
+  cascades 3` and all 20 lights `god rays 0, lens flare 0` (and no light with god rays, lens flare or soft shadows on appeared, which
+  would have been logged beyond the 20). So `(` and `#` wrote nothing, `)` halved the sample count of disabled soft shadows, `|`
+  halved cascade 0's range 5 -> 2.5. `[LIGHTS] letters mask 0 (was 4): 5 written, 182 dropped (changed under us)`: the game rewrites
+  these fields (streaming), so a letter's values do not last anyway. Grass patches log `far clip 5`; `}` changed no draw count.
+- **Draws and passes are the same in every state** (still view: 3305-3312 plain draws, 2.09-2.11 M vertices, 17 clear rectangles,
+  11 quads, 45 resolves). frames/s 17.9-18.0 in most windows whatever the state.
+- **GPU time is noise here:** inside one state at the still view the frame's GPU jumps 28.7 -> 36 ms with the same draws (default
+  window at replay 5827); program CA401B6251137308's time ranges 2.0-9.5 ms a frame across windows. `tools/glgpu_parts.py` made
+  every letter look 7-17 ms "worse" than the default, whose 3 windows happened to be the low ones (29.2, 29.0, 29.7 ms). New tool
+  `tools/glgpu_windows.py` (recipe 46) prints windows in time order with GPU ms per 1000 draws; with 2-5 windows a state nothing is
+  shown.
+- **Who holds the frame:** swap-to-swap ~55 ms at ~3,310 draws; per replay CPU (`[THREADCPU]` medians) render thread ~35 ms, main
+  (guest 0) ~31, ring walk (sched 7) ~32, Mesa worker ~25; GPU 29-50 ms. The open world is held by the chain from the game's frame to
+  the GPU (render thread + Mesa), as in docked, not by the GPU; GPU cuts cannot raise frames/s here. State `[` showed lower CPU on
+  every thread (render 23.1, main 27.0, sched 7 24.8, Mesa 18.0) but over 4 windows that include the turn and the scene change; not
+  shown.
+- **Conclusion for docs/08:** E2 (shadow and god-ray cuts through the game's settings) is closed for the open world: those effects are
+  already off. The ceiling is CPU-side: render-thread replay work, Mesa's worker and the guest main thread (E1 guarded native
+  replacements; the render thread's bind 7.0 ms and program 4.5 ms a replay in `[GLPROF]`).

@@ -12,12 +12,13 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   same programs, reading `lsw_heap_free_mb` (done, runs 424-426: deleted programs' memory IS reused by rpmalloc, a fresh compile
   after the deletes costs ~0.5 MB net instead of ~3.3 MB; the residue of ~0.5 MB per fresh program remains); (2) per-kind big-block
   counters over a session; (3) A/B eviction (`LSWTCS_GLEVICTMB=0`): it rebuilt ~700 programs (compile waits) for no visible memory gain.
-- **On the card now: 242p combined test** (`profiles/lotr-console-combined.env`, read-me `keep/LEIA-ME-combined-242p.md`; progress
-  log "Build 242"): default, `[` `]` (smoother foliage), `}` (grass far clip x0.25), `(` (soft shadows off), `)` (soft samples
-  halved), `|` (in-game shadow ranges x0.5), `#` (god rays off), every 20 s, handheld, open world. When its logs come: frames/s and
-  `[GLGPU]` per state (draws-matched), `[LIGHTS]` (which open-world lights have god rays / soft shadows), `[DETAIL] grass`, Gabriel's
-  verdict. Measured gains go in the play default with their letters.
-- **Next work while waiting (docs/08 section E):** E5 price the sky pass (`tools/glpass_sum.py` on a capture); post-process volume
+- **242p combined test analysed (progress log "Console combined test 242p analysed"):** in the open world soft shadows and god rays
+  are already off, so `(` `)` `#` had nothing to cut; no letter changed draws or passes; GPU per state is noise (2-5 windows); the
+  frame (55 ms) is held by the render thread (~35 ms CPU a replay) and Mesa's worker (~25), not the GPU (29-50 ms). Still owed:
+  Gabriel's visual verdict on `[` / `]` (smoother foliage); the card still has 242p and its env.txt (restore the play env.txt,
+  hash 56c04d39..., before free play).
+- **Next work (docs/08 section E; E2 closed for the open world by 242p):** CPU side first: the render thread's replay (`[GLPROF]`
+  bind 7.0 ms, program 4.5 ms a replay) and E1 guarded native replacements of the main thread; E5 price the sky pass (`tools/glpass_sum.py` on a capture); post-process volume
   flags only through the code that reads them (build 244's writes into PostEffect instances crashed the game, reverted; progress log
   "Build 244 (reverted)"); crowd at the Wii scale (zone +84 -> +92);
   E3 texture count vs heap; then E1 guarded native replacements.

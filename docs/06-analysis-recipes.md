@@ -485,6 +485,16 @@ what it showed, and why it works.
 - A visual bug in a capture: look up the A/B state at the capture's replay (`[ABCYCLE] state ... from replay N`) first. The "black
   circle in the sky" was taken in the farclip-800 state: the test's own letter, not a renderer bug.
 
+## 46. A GPU A/B in free play: same draws, different scene time; read windows in order and GPU per draw (242p)
+
+- Free play mixes scenes of very different GPU weight, and even a still view varies: in 242p the GPU went 28.7 -> 36 ms inside one
+  default window with the same 3,300 draws. A state with 3 windows that happen to be light ones makes every other state look worse.
+- Do: `tools/glgpu_windows.py <stdout.log> --base STATE` (windows in time order: GPU ms, draws, ms per 1000 draws; per-state mean of
+  ms per 1000 draws with a 90 % interval). Check first that the letter can act at all: read what it writes (242p: soft shadows and
+  god rays were already off, so `(` and `#` wrote nothing) and whether draws or passes change per state.
+- Then ask whether the GPU holds the frame at all (`tools/span_states.py`: swap-to-swap against GPU and each thread's CPU a replay);
+  242p: swap 55 ms, GPU 29-50, render thread 35 ms CPU: a GPU cut could not show in frames/s.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -512,5 +522,6 @@ what it showed, and why it works.
 | `tools/cswait_states.py` | `[CSWAIT]` per A/B state: one waiter's contended critical-section ms a replay, per window and median; `--build231` rescales that build's lines (recipe 39) |
 | `tools/hwprof_classes.py` | One thread's hwprof samples by class (blocked, runtime, guest code), guest code by place and leaf-instruction kind, and loads/stores by base register (recipe 41) |
 | `tools/glpass_sum.py` | GPU ms per pass (draws and resolves) averaged over a run's logged replays, by pass index or target signature (recipe 42) |
+| `tools/glgpu_windows.py` | `[GLGPU]` per A/B window in time order (GPU ms, draws, ms per 1000 draws) and a per-state mean of ms per 1000 draws against `--base` (recipe 46) |
 | `tools/glgpu_parts.py` | `[GLGPU]` frame parts (GPU total, plain draws, clear rectangles, resolves) per A/B state from window medians, with a rough 90 % interval against `--base` |
 | `tools/str_xref.py` | A string of the image: its address, big-endian pointers to it (with the next word, a handler in key tables) and the generated functions that build it with lis + addi (recipe 44) |
