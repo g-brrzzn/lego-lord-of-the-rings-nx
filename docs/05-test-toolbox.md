@@ -22,6 +22,8 @@ stdout carries a line only your build or env prints.
 
 Common options: `--env KEY=VALUE` (repeatable), `--nro`, `--timeout`. `picture --dumpps H,H` dumps other pixel shaders'
 outputs (16-hex keys from `[GLDRAWCAP]`); `perf --secs N --cycle S` sets the still view's length and the state windows.
+`--leveldraws N` (build 248, default 3000): the draws a frame that mean "in the level". Use 2000 when a state skips draws (the
+shadow letters `"` and `\`: the level draws ~2,500 there); with 3000 the script kept pressing Start into the pause menu (run 437).
 
 What each does:
 - Writes its script to `tests/scripts/_quick_<kind>.txt` (generated, not in Git) and runs `tools/emu_run.py` with

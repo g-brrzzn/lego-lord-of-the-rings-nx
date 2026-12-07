@@ -521,6 +521,21 @@ what it showed, and why it works.
   `fbo_log_now`: add its `nm` address, then `addr2line`). Run 432: the same two 1280x720 RGBA8 views got a new framebuffer on
   alternate replays, with no texture freed: a cache entry dropped (`forget_fbos_of`) for an object that lives on.
 
+## 49. Every chain scales with draws: split the frame's draws by pass kind before cutting per-draw cost (246p-sync, build 248)
+
+- **When:** the turn, the render replay and the main thread all grow ~10 ms per 1000 draws and no single runtime function is large
+  (246p-sync: the biggest, pm4_extract_ib, ~9 ms of a 75 ms turn). Per-draw micro-cuts then give a few percent each; fewer draws
+  cut every chain at once.
+- **How:** `tools/glpass_kinds.py <run>` on a run with `[GLPASS]` (LSWTCS_GLDIAG=1): GL draws per replay by pass kind (shadow
+  cascades, depth pre-pass, G-buffer, early scene render, other) and the median shares. 246p-sync's open world (~3,460 GL draws):
+  shadows 36 %, pre-pass 17 %, G-buffer 25 %, a 512x512 scene render with a mip chain 17 % (probably the water reflection); the
+  emulator's Prologue level: shadows 54 % (1,034 of 1,796). The pass list (`grep "[GLPASS] replay N "`) shows the resolve targets
+  (the cascades land in a 960-wide atlas; the early render in 512x512 then 256 / 128 / 64).
+- **Price before searching the game's knob:** skipping a kind's draws at record (build 248's `"` and `\` for the cascades) gives the
+  price of our side (record, prepare, replay) in one console session; the game still issues them, so a cut through the game's own
+  settings saves more (its code and our walk too). A knob in the serialized data can be a default that no instance overrides
+  (242p's in-game shadow ranges `5 0 0 0 0` on every light desc), so check the logged values before building a letter on it.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -553,5 +568,6 @@ what it showed, and why it works.
 | `tools/still_windows.py` | A/B windows in time order from frames.log (state, frames/s, draws, replay, camera turn/move): the still blocks to compare states in (recipe 47) |
 | `tools/window_chains.py` | Per A/B window in time order: `[GLPROF]` stages, `[THREADCPU]` of render/main/sched 1/sched 7/Mesa, `[GLSPAN]` GPU and idle gap (recipe 47) |
 | `tools/glsync_states.py` | `[GLSYNC]` (LSWTCS_GLSYNCLOG=1) per A/B state: glthread finishes per GL call, count and ms a replay, first line after each switch dropped (recipe 48) |
+| `tools/glpass_kinds.py` | GL draws per replay by pass kind from `[GLPASS]` (shadow cascades, pre-pass, G-buffer, early scene render, other) and median shares (recipe 49) |
 | `tools/hwprof_lines.py` | Runtime hot lines of one or more threads (`--sched 1,7`), named by the real function's line (inlines folded), and library leaves (memmove, memcmp, memset, memchr) by calling line; `--fn` narrows to one function |
 | `tools/str_xref.py` | A string of the image: its address, big-endian pointers to it (with the next word, a handler in key tables) and the generated functions that build it with lis + addi (recipe 44) |

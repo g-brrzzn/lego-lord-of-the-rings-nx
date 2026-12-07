@@ -3842,3 +3842,57 @@ memory 1600, 0 crash lines; 23 windows of 20 s. Logs: `private/runs/console-sync
   staged** (`profiles/lotr-console-clocks.env`, `private/console/stage-clocks247.json`, read-me `keep/LEIA-ME-clocks-247p.md`;
   env.txt f06a3776): handheld, the open world still ~4 min at the 245p spot, then a story level still ~4 min and ~4 min of free
   play; states default, `>`, `'`, `>'` every 20 s; `[GPUWALK]` on. The question: does any state reach 30 frames/s, and where.
+
+## Build 248: the shadow cascades skipped at record as letters `"` and `\`; the frame's draws by pass kind; test 248p-shadows staged (7 December 2026, runs 437-438)
+
+Gabriel: "mas só isso? só uma sessão pra overclock? não tem nada mais que tu queira cortar ou testar que realmente acha que vá nos
+dar um up na performance além do overclock?". The staged 247p-clocks (not run) is replaced by 248p-shadows, which keeps its clock
+states and adds the shadow letters.
+- **Why draws, not per-draw cost:** in the open world every CPU chain grows ~10 ms per 1000 draws, and the turn's runtime part is
+  spread thin (`tools/hwprof_lines.py` on 246p-sync's default state, sched 1 + 7: the largest line is pm4_extract_ib's register block
+  copy, 3.1 % of samples and already a NEON copy; gpu_shm_track already has the clean-page fast path). Per-draw micro-cuts would give
+  a few percent each; fewer draws cut the turn, the render replay and the main thread's lock waits at once (recipe 49).
+- **The frame's draws by pass kind (`tools/glpass_kinds.py`, new):** 246p-sync's open world (48 logged replays at ~3,460 GL draws):
+  shadow cascades 36.3 % (316 + 502 + 438 a frame), depth pre-pass 17.3 %, G-buffer 24.6 %, an early 1280-pitch pass 16.5 %
+  (573 draws, resolved to 512x512 then 256 / 128 / 64: a scene render with a mip chain, probably the water reflection; the image has
+  `Live Reflections`, `ReflectionZone` strings; not followed yet), other 5.3 %. The emulator's Prologue level (run 431): shadows
+  54.3 % (1,034 of ~1,800), no early pass. So the cascades are the largest kind in both places.
+- **The game's own shadow settings (not usable yet):** NuLightDescNextGen's serializer sub_82461DE8 (field names from the image,
+  r29 the object): m_ShadowMapRangeInGame[0..4] floats +752..+768, Cutscene +772..+788, m_OccluderPixelThreshold[0..3] floats
+  +732..+744, m_EnableDynamicCascadeSizes u8 +883, m_DynamicCascadesStartDistance / EndDistance / EndFactor floats +884 / +888 /
+  +892, m_DynamicCascadesCount u32 +896, m_CastShadowsFromSpecials / FromTerrain / m_OnlyCastShadowsIfPlayerIsInVolume u8 +940 /
+  +941 / +942, m_SoftShadowsEnabled +904. sub_82461B60 copies the whole desc (called by the copy constructors sub_824F3638 and
+  sub_82467AD8). 242p logged only defaults on every instance (ranges 5 0 0 0 0, 3 cascades), and most recorded instances changed
+  after load; which instance the renderer reads each frame is not found (searching the generated code for loads at +896 / +888
+  finds many unrelated classes). Next: find it at run time (e.g. log the copies' destinations and the cascade count where the
+  shadow passes are built).
+- **Letters `"` and `\` (kernel_stubs.cpp `lotr_shadow_skip`, LOTR only):** a draw on a surface of pitch 960 without MSAA and
+  without colour writes (edram mode 5, or mode 4 with no pixel shader or RT0's colour mask 0) is a cascade draw; consecutive ones
+  form a group, counted per frame. `"` skips every cascade draw before the prepare (not prepared, recorded nor replayed; the walk
+  still parses it and the game still issues it); `\` keeps the frame's first group (taken to be the nearest: the smallest, 159-174
+  draws in the Prologue level against 480-555 and 440-513) and skips the later ones, so distant shadows go. Clears and resolves
+  still run: a skipped cascade's slot holds the cleared depth (unshadowed). `[SHADOWSKIP]` every 300 frames: groups, draws per
+  group, skipped, mode. `LSWTCS_SHADOWSKIP=1` / `2` forces it. A skipped draw returns "recorded" (as the offscreen drop does), so
+  `GP_DRAWS` still counts it, while the frame's recorded draws and the GL draws fall.
+- **Run 437 (build 248, emulator, `perf` with default / `"` / `\` every 15 s, `LSWTCS_GLDIAG=1`): failed to reach the level.**
+  The script's "in the level" test (3000+ draws for 8 s) never held: in `"` and `\` the level draws ~2,500, so it kept pressing
+  Start into the pause menu (~410 draws), also in the default windows; a PGO build ran beside it (3.2 GB free). `[SHADOWSKIP]` still
+  showed the letters acting: mode 1 skipped 1,101-1,219 draws a frame, mode 2 kept the first group and skipped ~1,008.
+  `tools/quick_test.py --leveldraws N` (new, default 3000) lowers the test.
+- **Run 438 (same, `--leveldraws 2000`):** in the level at 192 s, 0 crash lines; `[GLDRAW]` with no errors (0 no program, 0 no RT)
+  in every state: 824-1,009 GL draws a replay in the skip states against ~1,800 in the default (run 431). `[SHADOWSKIP]`: groups
+  159-168 / 485-542 / 440-513; mode 1 skipped 1,088-1,208, mode 2 991-1,041. Emulator times are not evidence (swap p50 default 39.8,
+  `"` 37.0, `\` 41.6 ms, 6-19 windows). The picture is not checked here (the emulator's captures are unusable since 5 December): the
+  console shows it. Both archived (`private/runs/run437-build248`, `run438-build248`; ELF hardlinked, LZX).
+- **What it can give (estimate, unverified):** on our side only. At the open world's light spot ~36 % of the GL draws go; the
+  turn keeps the game's code (~29 ms) and the walk's parse, so the turn falls perhaps 6-8 ms of ~51 (245p-turn) and the render replay
+  15-20 ms; +5-15 % frames/s if the turn then still holds. A cut through the game's settings would also save the game's code and
+  our walk for those draws (+20-30 % estimated). With `>` (+27.5 % at the light spot in 245p-turn), the light spot could come near
+  27-28 frames/s; the heavy spot (11.7 frames/s) stays far from 30.
+- **Build 248p (PGO, NACP 0.0.1-r248p; NRO c1ca8e1c, 58,517,701 B; ELF `keep/lotr-build248p-shadows-r248p.elf` b7a37505) and test
+  248p-shadows staged** (`profiles/lotr-console-shadows.env`, made from the clocks profile; `private/console/stage-shadows248.json`;
+  read-me `keep/LEIA-ME-shadows-248p.md`; request `keep/TEST_REQUEST_r248p.md`; env.txt bcee425d, 26,005 B): handheld, the open
+  world still ~5 min at the 245p spot, a story level still ~5 min, then ~4 min free play; states every 20 s: default, `>`, `>'`,
+  `"`, `\`, `>'\`; the A/B toggle holds `\` then `"` (free play only, for Gabriel's look); `[GPUWALK]` on. Questions: frames/s per
+  state per place (does any reach 30?), the cascades' price per chain, whether the first group is the nearest (his character's
+  shadow stays in `\`), and whether distant shadows going is acceptable to him.

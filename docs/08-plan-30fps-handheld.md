@@ -34,6 +34,13 @@ code ~29, our walk / record / prepare ~46), render 56 CPU + Mesa 36, main 39: 30
 Gabriel (7 December): a higher clock is acceptable only if it reaches 30. Test 247p-clocks measures CPU 1785 and GPU 768 (the
 docked clocks) in a level, where the Prologue was at 24.98 frames/s with the main thread's span 38.7 ms and the GPU 30.1 ms.
 
+**Build 248 (fewer draws, every chain at once):** the frame's GL draws by pass kind (`tools/glpass_kinds.py`): open world shadow
+cascades 36 %, depth pre-pass 17 %, G-buffer 25 %, a 512x512 scene render with mips 17 %; the Prologue level shadows 54 %.
+Letters `"` (every cascade skipped at record) and `\` (all but the nearest) price the shadows on our side; test 248p-shadows
+(replaces 247p-clocks, keeps `>` and `>'`) measures them in the open world and a level. If the price is large, the next step is
+cutting cascades through the game's own settings (NuLightDescNextGen; the renderer's instance not found yet), which also saves the
+game's code and our walk for those draws; then the 512x512 render.
+
 ## Where each chain stands now (gameplay 24, 233p, handheld, full scale, still view after the script: 21.2 frames/s, 45 ms)
 
 | Chain | Now, ms a frame | Target | Route | Source |

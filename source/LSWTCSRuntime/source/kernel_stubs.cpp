@@ -7507,6 +7507,42 @@ static void lotr_vsstale_check(const LswGpuDraw& d) {
     fflush(stdout);
 }
 #endif
+#ifdef LSW_GAME_LOTR
+// Build 248 (7 December 2026): the shadow cascades' price on our side. In the open world (246p-sync [GLPASS], ~3,460 GL draws a frame)
+// the sun's three cascades are depth-only passes at surface pitch 960 without MSAA: 316 + 502 + 438 = 1,256 draws (36 %); in the
+// Prologue level 1,034 of 1,796 (54 %, emulator run 431; tools/glpass_kinds.py). A skipped cascade draw is neither prepared, recorded nor replayed (the walk still parses it and the game
+// still issues it); the cascade's clear and resolve still run, so its slot of the shadow atlas holds the cleared depth and nothing in its
+// range is shadowed. Letter '"': every cascade (the whole price); letter '\': the frame's first cascade kept (taken to be the nearest:
+// 316 draws against 502 and 438), the later ones skipped, so distant shadows go. [SHADOWSKIP] lines: cascade groups and draws of a
+// frame. LSWTCS_SHADOWSKIP=1 (all) / 2 (all but the first) forces it for every state. Returns true (skip) for a draw of a skipped cascade.
+static std::atomic<int> g_shadow_skip_ab{0};   // 0 off, 1 every cascade, 2 every cascade but the first
+extern "C" void lsw_shadow_skip_set(int mode) {
+    static const int env = [] { const char* e = getenv("LSWTCS_SHADOWSKIP"); return e ? atoi(e) : -1; }();
+    g_shadow_skip_ab.store(env >= 0 ? env : mode, std::memory_order_relaxed);
+}
+static bool lotr_shadow_skip(uint32_t edram_mode, bool ps_ok) {   // the walk only (one walker at a time)
+    static uint32_t frame = 0, group = 0, groups_draws[4] = {}, skipped = 0, frames = 0;
+    static bool in_group = false;
+    const int mode = g_shadow_skip_ab.load(std::memory_order_relaxed);
+    if (frame != g_shm_frame) {
+        if (group && (++frames % 300) == 1) {
+            printf("[SHADOWSKIP] frame %u: %u cascade groups, draws %u %u %u %u, skipped %u (mode %d)\n", frame, group, groups_draws[0],
+                   groups_draws[1], groups_draws[2], groups_draws[3], skipped, mode);
+            fflush(stdout);
+        }
+        frame = g_shm_frame; group = 0; skipped = 0; in_group = false;
+        for (uint32_t& g : groups_draws) g = 0;
+    }
+    const uint32_t si = g_xe_regs[0x2000];   // RB_SURFACE_INFO: pitch bits 0-13, MSAA bits 16-17
+    const bool depth_only = edram_mode == 5 || (edram_mode == 4 && (!ps_ok || (g_xe_regs[0x2104] & 0xFu) == 0));
+    if ((si & 0x3FFFu) != 960u || ((si >> 16) & 3u) != 0 || !depth_only) { in_group = false; return false; }
+    if (!in_group) { in_group = true; ++group; }
+    if (group <= 4) ++groups_draws[group - 1];
+    const bool skip = mode == 1 || (mode == 2 && group > 1);
+    skipped += skip;
+    return skip;
+}
+#endif
 static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t dma_size,
                                  const uint8_t* inline_idx, uint32_t inline_words, uint32_t edram_mode) {
     if (!gpudraw_on()) return false;
@@ -7544,6 +7580,9 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
     uint32_t endian = (src == 0 || src == 1) ? (dma_size >> 30) : 0;
     if (src == 1) endian = idx32 ? 2u : 1u;
     bool ps_ok = g_ps_addr >= 0x80000000u && g_ps_addr < 0xA0000000u && g_ps_size && g_ps_size < 0x4000;
+#ifdef LSW_GAME_LOTR
+    if (lotr_shadow_skip(edram_mode, ps_ok)) return true;   // build 248, letters " and \ (above)
+#endif
     static LswGpuDraw d;   // static: lsw_gpu_prepare leaves what did not change since the previous draw in place (one walker at a time)
     uint64_t gp0 = gp_now();
 #ifdef LSW_DEKO_BACKEND
