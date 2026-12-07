@@ -803,6 +803,7 @@ void release_stage(uint64_t h) {
     evict_stages_locked();
 }
 
+extern uint64_t g_replays;   // defined with the texture cache below (build 243's leak test reads it)
 GLuint program_build(uint64_t ckey, const ProgSources& s) {
     auto compile_new = [&](GLenum type, const std::string& src) -> GLuint {
         GLuint sh = glCreateShader(type);
@@ -902,6 +903,39 @@ GLuint program_build(uint64_t ckey, const ProgSources& s) {
         printf("[GLPROGT] %016llX: compile %llu ms, link %llu ms (VS %zu KB, PS %zu KB, GS %zu KB)\n", (unsigned long long)ckey,
                (unsigned long long)((t_link - t_compile) / 1000000), (unsigned long long)((gp_now() - t_link) / 1000000),
                s.vs.size() / 1024, s.ps.size() / 1024, s.gs.size() / 1024);
+        fflush(stdout);
+    }
+    // Build 243 diagnostic (LSWTCS_GLLEAKTEST=N, off by default): once, on the first program built after replay 1500, build the same
+    // program N more times (its stages are shared, so these are links only), then delete them all, then N times with fresh shader
+    // objects (stage reuse bypassed by a comment appended to the source: compile + link), then delete those. Heap in use is read
+    // after each step: does glDeleteProgram give the memory back, and is the cost in compiling or linking? [LEAKTEST] lines.
+    static const int leak_n = [] { const char* e = getenv("LSWTCS_GLLEAKTEST"); return e ? atoi(e) : 0; }();
+    static std::atomic<bool> leak_done{false};
+    if (leak_n > 0 && prog && g_replays >= 1500 && !leak_done.exchange(true)) {
+        auto used_mb = [] { return double(heap_in_use()) / 1048576.0; };
+        std::vector<GLuint> extra;
+        const double m0 = used_mb();
+        for (int i = 0; i < leak_n; ++i) extra.push_back(program_build(ckey, s));
+        glFinish();
+        const double m1 = used_mb();
+        for (GLuint e : extra) if (e) glDeleteProgram(e);
+        glFinish();
+        const double m2 = used_mb();
+        extra.clear();
+        for (int i = 0; i < leak_n; ++i) {
+            ProgSources u = s;
+            u.vs += "// leaktest " + std::to_string(i) + "\n";
+            u.ps += "// leaktest " + std::to_string(i) + "\n";
+            extra.push_back(program_build(ckey, u));
+        }
+        glFinish();
+        const double m3 = used_mb();
+        for (GLuint e : extra) if (e) glDeleteProgram(e);
+        glFinish();
+        const double m4 = used_mb();
+        printf("[LEAKTEST] %d programs at replay %llu: links only +%.1f MB, after deleting them %+.1f MB (kept %.0f KB each); "
+               "compile + link +%.1f MB, after deleting them %+.1f MB (kept %.0f KB each)\n", leak_n, (unsigned long long)g_replays,
+               m1 - m0, m2 - m1, (m2 - m0) * 1024.0 / leak_n, m3 - m2, m4 - m3, (m4 - m2) * 1024.0 / leak_n);
         fflush(stdout);
     }
     return prog;

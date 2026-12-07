@@ -3537,4 +3537,12 @@ foliage test is still on the card, not run yet).
   sub_826491a0 inside sub_82721030 (called from the class registration list sub_82777680). No direct reader of +1876 (God Rays HQ)
   in the generated code; sub_82AB74F8 copies +1888.. (DOF) of an object at `[r29]` to +912: maybe the renderer's blended
   settings. Instances still not reached.
+- **Emulator runs 415-416 re-read (build 238, eviction forced at every check):** heap in use grows with programs *compiled*, not
+  with programs alive: run 416 went 1776 -> 2681 MB in use while compiled programs went 30 -> 1025 and live ones stayed ~150-500,
+  so ~0.9 MB stays behind per compiled program after glDeleteProgram; "heap now" after each eviction equals the figure before it.
+  Our side deletes its shader objects (evict_stages_locked, program_build) and the freed memory would show as "inside" free space,
+  which stays small: the memory is held, not fragmented. Holder unknown (Mesa's per-program state, glthread, or a cache of ours).
+- **Build 243 (diagnostic only): `LSWTCS_GLLEAKTEST=N`** builds the first program after replay 1500 N more times (links only,
+  stages shared), deletes them, then N times with fresh shader objects (compile + link), deletes them, and prints the heap after
+  each step (`[LEAKTEST]`): separates link from compile and shows whether deleting returns anything. Run 424 (emulator) runs it.
 
