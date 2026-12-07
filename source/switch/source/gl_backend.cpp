@@ -2093,7 +2093,7 @@ GlTex create_texture(const LswGpuTexDesc& d) {
     GLenum internal, format = 0, type = 0; bool compressed;
     if (!gl_format(d.dxgi, internal, format, type, compressed)) return t;
     const bool cube = d.dim == 2 && d.layers == 6;
-    t.target = cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D_ARRAY;
+    t.target = cube ? GL_TEXTURE_CUBE_MAP : d.dim == 3 ? GL_TEXTURE_3D : GL_TEXTURE_2D_ARRAY;   // build 251: volumes (the cutscenes' colour LUT)
     const GLsizei mips = GLsizei(d.mips ? d.mips : 1);
     ++g_gl_epoch;   // binds on the active unit
     glGenTextures(1, &t.tex);
@@ -2115,9 +2115,20 @@ GlTex create_texture(const LswGpuTexDesc& d) {
             }
         }
     t.bytes = d.layer_bytes * d.layers;
+    if (d.dim == 3) {   // build 251: each new volume texture (the cutscenes' colour LUT), with the average of its first slice's texels
+        static uint32_t n3d = 0;
+        if (++n3d <= 30) {
+            uint64_t sum[4] = {0, 0, 0, 0}; const uint32_t px = d.bpb == 4 ? d.layer_bytes / 4 : 0;
+            for (uint32_t i = 0; i < px; ++i) for (int c = 0; c < 4; ++c) sum[c] += d.data[i * 4 + c];
+            printf("[GLTEX3D] #%u %ux%ux%u dxgi %u bpb %u, slice 0 bytes avg %llu %llu %llu %llu (err 0x%X)\n", n3d, d.width, d.height,
+                   d.layers, d.dxgi, d.bpb, px ? (unsigned long long)(sum[0] / px) : 0ull, px ? (unsigned long long)(sum[1] / px) : 0ull,
+                   px ? (unsigned long long)(sum[2] / px) : 0ull, px ? (unsigned long long)(sum[3] / px) : 0ull, glGetError());
+            fflush(stdout);
+        }
+    }
     if (++g_tex_created <= 40) {
         printf("[GL] texture #%u %ux%u x%u mips %u dxgi %u %s (err 0x%X)\n", g_tex_created, d.width, d.height, d.layers,
-               d.mips, d.dxgi, cube ? "cube" : "2d-array", glGetError());
+               d.mips, d.dxgi, cube ? "cube" : d.dim == 3 ? "3d" : "2d-array", glGetError());
         fflush(stdout);
     }
     return t;

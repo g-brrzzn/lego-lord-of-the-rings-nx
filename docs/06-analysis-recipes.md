@@ -536,6 +536,18 @@ what it showed, and why it works.
   settings saves more (its code and our walk too). A knob in the serialized data can be a default that no instance overrides
   (242p's in-game shadow ranges `5 0 0 0 0` on every light desc), so check the logged values before building a letter on it.
 
+## 50. A black (or wrong) frame on the console: diff its pixel shaders against a good frame's, then read the odd draw's units (build 251)
+
+- **When:** a capture (ZL + ZR + right stick) shows the frame black or wrong but the frame still draws (`frames.log` draws normal).
+  Resolve dumps (`res_*`) are raw tiled memory: no use for this.
+- **How:** parse `[GLDRAWCAP] ==== replay N` blocks of each capture (draw index, vs=, ps=), take a good capture of a similar
+  place, and list the composite chain's pixel shaders in both (LOTR: 1B9B267C composite, 5E91DF66 far blur, 4236C21C, 651C7D6C).
+  A shader present in every bad frame and no good one, at the same slot (same targets, the same resolve after it), is the
+  suspect; its record's unit list (`u0:f6 fmt6 256x256 dim1/1 ... RESOLVED|DUMMY|DIM-MISMATCH|NOT-TEXTURE`) says what it read.
+  `DUMMY` = the decoder gave no texture (zeros). Build 251: the cutscenes' composite 23948A51 read a 3D LUT as `DUMMY` (the
+  decoder refused `k3D`), so every such cutscene was black.
+- **Before guessing a subsystem** (video, lighting): the `[CUTLOG]` hooks showed the FMV player opened only the load screen's movie.
+
 ## Tools added for these
 
 | Tool | What it does |

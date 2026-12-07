@@ -12,24 +12,30 @@ extern "C" int lsw_gpu_plan_texture(const uint32_t* fetch6, LswGpuTextureLayout*
   HostFormat hf;
   if (!host_format(fetch.format, hf)) return 0;
   auto dim = fetch.dimension;
-  if (dim == xenos::DataDimension::k3D || dim == xenos::DataDimension::k1D) return 0;
+  // LOTR build 251 (7 December 2026): 3D textures were refused here, so the cutscenes' colour-grading composite (PS 23948A51,
+  // a 64x32x16 k_8_8_8_8 volume at u4) sampled the zero dummy and every such cutscene came out black (release test sessions,
+  // 7 December). Volumes decode now (base level only); LSWTCS_TEX3D=0 refuses them as before.
+  static const bool tex3d=[] { const char* e=getenv("LSWTCS_TEX3D"); return !(e && e[0]=='0'); }();
+  const bool is3d=dim==xenos::DataDimension::k3D;
+  if ((is3d && !tex3d) || dim == xenos::DataDimension::k1D) return 0;
   uint32_t w1, h1, d1, base_page, mip_page, mip_min, mip_max;
   texture_util::GetSubresourcesFromFetchConstant(fetch, &w1, &h1, &d1, &base_page, &mip_page,
                                                 &mip_min, &mip_max);
   uint32_t width=w1+1, height=h1+1, layers=d1+1;
-  if (!base_page || width>8192 || height>8192 || layers>64) return 0;
+  if (!base_page || width>8192 || height>8192 || layers>(is3d?256u:64u)) return 0;
   const auto* fi=FormatInfo::Get(uint32_t(fetch.format));
   uint32_t bw=fi->block_width, bh=fi->block_height, bpb=fi->bytes_per_block();
   if (bpb!=hf.bpb || bw!=hf.block || bh!=hf.block) return 0;
   static const bool nomips=[] {
     const char* e=getenv("LSWTCS_GPUDRAW_NOMIPS"); return e && e[0]=='1';
   }();
-  uint32_t max_level=(mip_page && !nomips)?std::min<uint32_t>(mip_max,15):0;
+  uint32_t max_level=(mip_page && !nomips && !is3d)?std::min<uint32_t>(mip_max,15):0;   // 3D: base level only (mips halve the depth too)
   auto guest=texture_util::GetGuestTextureLayout(dim,fetch.pitch,width,height,layers,
       fetch.tiled,fetch.format,fetch.packed_mips,true,max_level);
   auto& image=out->image;
   image.dxgi=hf.dxgi; image.width=width; image.height=height; image.layers=layers;
-  image.dim=(dim==xenos::DataDimension::kCube)?2:0;
+  image.dim=(dim==xenos::DataDimension::kCube)?2:is3d?3:0;
+  out->is3d=is3d;
   image.block=hf.block; image.bpb=bpb; image.mips=max_level+1;
   image.component_mapping=component_mapping(fetch,hf)|(1u<<12);
   uint64_t layer_bytes=0;
@@ -66,6 +72,8 @@ extern "C" int lsw_gpu_plan_texture(const uint32_t* fetch6, LswGpuTextureLayout*
     if (fetch.tiled) level.pitch_blocks=xe::align(level.pitch_blocks,xenos::kTextureTileWidthHeight);
     level.slice_stride=packed_base?guest.base.array_slice_stride_bytes:storage.array_slice_stride_bytes;
     level.width_blocks=(wm+bw-1)/bw; level.height_blocks=(hm+bh-1)/bh;
+    level.z_rows=storage.z_slice_stride_block_rows;
+    if (is3d && fetch.tiled) level.z_rows=xe::align(level.z_rows,xenos::kTextureTileWidthHeight);
   }
   image.layer_bytes=uint32_t(layer_bytes); image.data_size=uint32_t(layer_bytes*layers);
   image.row_bytes=image.mip_row_bytes[0]; image.rows=image.mip_rows[0]; image.ok=1;
@@ -82,12 +90,18 @@ extern "C" int lsw_gpu_visit_texture_blocks(const LswGpuTextureLayout* layout,
     const auto& level=layout->levels[m];
     for (uint32_t z=0;z<image.layers;++z) for (uint32_t y=0;y<level.height_blocks;++y)
       for (uint32_t x=0;x<level.width_blocks;++x) {
-        int64_t relative=layout->tiled?
+        int64_t relative;
+        if (layout->is3d)   // LOTR build 251: a volume's Z is part of the tiling (Tiled3D), or slices z_rows block rows apart
+          relative=layout->tiled?
+            texture_address::Tiled3D(int32_t(x+level.offset_x),int32_t(y+level.offset_y),int32_t(z),
+                                    level.pitch_blocks,level.z_rows,layout->block_bytes_log2):
+            (int64_t(z)*level.z_rows+int64_t(y+level.offset_y))*level.row_pitch+int64_t(x+level.offset_x)*image.bpb;
+        else relative=layout->tiled?
             texture_address::Tiled2D(int32_t(x+level.offset_x),int32_t(y+level.offset_y),
                                     level.pitch_blocks,layout->block_bytes_log2):
             int64_t(y+level.offset_y)*level.row_pitch+int64_t(x+level.offset_x)*image.bpb;
         if (relative<0) return 0;
-        uint64_t physical=uint64_t(level.base)+uint64_t(z)*level.slice_stride+uint64_t(relative);
+        uint64_t physical=uint64_t(level.base)+(layout->is3d?0:uint64_t(z)*level.slice_stride)+uint64_t(relative);
         if (physical>=0x20000000ull || physical+image.bpb>0x20000000ull) return 0;
         // For R8/RG8, endian swaps can move a whole texel to a neighbouring
         // position in its 32-bit word. Swapping only inside that texel loses it.

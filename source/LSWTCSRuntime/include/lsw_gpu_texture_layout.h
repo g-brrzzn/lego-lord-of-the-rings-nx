@@ -9,11 +9,13 @@
 struct LswGpuTextureLevel {
   uint32_t base, row_pitch, slice_stride, pitch_blocks;
   uint32_t offset_x, offset_y, width_blocks, height_blocks;
+  uint32_t z_rows;   // LOTR build 251: 3D textures, block rows between Z slices (tiled: the aligned height Tiled3D takes)
 };
 struct LswGpuTextureLayout {
   LswGpuTexDesc image; // owned metadata only; data remains null
   LswGpuTextureLevel levels[16];
   uint32_t tiled, endian_xor, block_bytes_log2;
+  uint32_t is3d;     // LOTR build 251: a volume texture (layers = depth)
 };
 struct LswGpuTextureBlock {
   uint32_t physical, decoded_offset, bytes, byte_xor;

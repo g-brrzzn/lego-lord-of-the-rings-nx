@@ -4064,3 +4064,28 @@ lançar isso assim"). Two sessions with the 0.1.0 NRO and `lotr-console-cutscene
 - **Run 448** (`level --leveldraws 2000`, the final build 250): level at 165 s, 0 crash lines, 192,001 point lists prepared
   in the skips' windows, 0 memexport copies. Staged: PGO NRO 5dca753b... (ELF `private/console/keep/lotr-build250p.elf`),
   env.txt = setting A, `env-B-semcortes.txt` = setting B.
+
+## Console A/B (build 250p): fans gone in A, the black cutscenes in both; cause found: 3D textures were refused (the cutscenes' colour LUT); build 251 (7 December 2026, runs 449-452)
+
+Gabriel: "em ambos parte das cutscenes ficam pretas, isso é um problema que ocorre desde sempre nesse recomp" (his guess: video
+decoding, as TCS's attract movie). Sessions (handheld): A = `>"|` with build 250's memexport fix, 311 s; B = `>` (no skips), 141 s.
+Logs `private/runs/console-ab-build250p` (ELF hardlinked, LZX).
+- **Fans / over-reads:** A: `[SKIPSPARE]` 532,001 point lists prepared in the skips' windows, **52,056 of them memexport copies**
+  (each one dropped before build 250); `[VFBOUNDS]` 0 over-reads in all 30 checked frames (the release test session had 2-216 from
+  the open world's load on); Gabriel reported no fans this time. One session: suggestive, consistent with the hypothesis.
+- **Black cutscenes: not video.** The game's FMV player opened only the load screen's movie in both sessions. The black frames
+  (A 6585, the Ringwraith cutscene; earlier 5059 and 5260; B 4385/4388/4428) draw their scene (G-buffer ~180 draws) and the post
+  chain, but where a good frame (console 2708/3198; the Prologue's opening cutscene in emulator run 449) runs the composite
+  PS 1B9B267C, every black frame runs PS 23948A51 (VS BF831D8E), which samples a **3D texture** at u4 (fetch dim 2: 64x32x16
+  k_8_8_8_8), bound as `DUMMY` (zeros). The decoder (`lsw_gpu_texture_layout.inc`, from TCS) refused `k3D` fetches outright, so
+  the colour LUT read black and the whole picture went black: "since always", with or without the skips.
+- **Build 251:** volumes decode (base level; Xenia's `Tiled3D` addressing, or z_rows block rows a slice when linear) and upload as
+  `GL_TEXTURE_3D`; `[GLTEX3D]` logs the first 30 (`LSWTCS_TEX3D=0`: refused as before).
+- **Run 450** (`level`): level at 172 s, 0 crash lines; the LUT is created already in the Prologue, 64x32x16, GL error 0, slice 0's
+  texels averaging B 0 / G 125 / R 125 / A 255 (a colour ramp, as a LUT's first slice should; before: zeros). It is re-created as
+  its content changes (30 by 172 s). The Prologue's level does not run PS 23948A51 (no picture change expected there).
+- **Runs 451/452** (`picture`, TEX3D on / off): the composite came out as the emulator's known warm-up noise in both (same pattern):
+  the change is neutral there. Run 449: the Prologue's opening cutscene (PS 1B9B267C) correct with `resolvecpu`.
+- Staged (handheld): PGO NRO a3f58275... (ELF `private/console/keep/lotr-build251p.elf`), env.txt = `lotr-console-cutscenes.env`
+  (the release default + diagnostics + CUTLOG). Run 449's ELF (build 250 emulator) not kept.
+- Not verified: the black cutscenes on the console with build 251.

@@ -85,7 +85,7 @@ struct LswGpuTexDesc {
   uint32_t ok;
   uint32_t dxgi;                 // DXGI_FORMAT
   uint32_t width, height, layers;
-  uint32_t dim;                  // 0 = 2D / 2D array (stacked), 2 = cube (layers = 6)
+  uint32_t dim;                  // 0 = 2D / 2D array (stacked), 2 = cube (layers = 6), 3 = 3D (layers = depth; LOTR build 251)
   uint32_t block, bpb;           // block size in texels (1 or 4), bytes per block
   uint32_t row_bytes, rows;      // mip 0, per layer, tightly packed
   // Mip chain: data is [layer][mip] — layer l, mip m at l * layer_bytes + mip_offset[m].

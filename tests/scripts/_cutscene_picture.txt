@@ -1,0 +1,13 @@
+# Prologue opening cutscene, true picture (7 Dec 2026): Start and A only to the cutscene (Y skips it), then the CPU resolve copies
+# (the emulator's GPU-side render-target reads are stale without them), 40 s to warm up, one full capture with the pixel-shader dumps.
+log start
+waitframe 150 240
+waitdraws 1000 3000 900 START A LOADS=18
+log in the opening cutscene
+resolvecpu on
+wait 40000
+log capture
+capturefull
+wait 8000
+resolvecpu off
+done
