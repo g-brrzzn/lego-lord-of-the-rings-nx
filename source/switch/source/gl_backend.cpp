@@ -4468,7 +4468,9 @@ void ab_cycle_tick() {
     // > instead of < from build 249 (Gabriel, 7 December 2026: "eu aceito o overclock alto agora"): the CPU at 1785 MHz in handheld,
     // 248p +27.7 % frames/s in the open world (shown); back to the configuration's clock above 70 C (LSWTCS_CPUCLK_MAXC).
     // LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6<" = the 1224 MHz default of builds 237-248.
-    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1i375@*6>\"");
+    // | in the default from release 0.1.0 (Gabriel: "use a release com o maximo de performance"): console 249p second session +5.7 %
+    // (21.2 / 21.3 against 20.1 frames/s, open world still); the water loses its reflection.
+    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1i375@*6>\"|");
 #else
     static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MA,M,A");
 #endif

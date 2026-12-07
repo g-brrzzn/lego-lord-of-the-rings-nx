@@ -46,8 +46,9 @@ Every run and measurement is in [docs/progress-log.md](docs/progress-log.md); th
 
 `sdmc:/` below is the root of your SD card.
 
-1. **Get the app:** `lotr.nro` from the [latest release](../../releases/latest), copied to
-   `sdmc:/switch/lotr/lotr.nro`.
+1. **Download the app:** `lotr-vX.Y.Z.zip` from the [latest release](../../releases/latest), and extract it to the root of
+   your SD card. It puts the app at `sdmc:/switch/lotr/lotr.nro` and makes the `sdmc:/lotr/` folder with the game's
+   settings (`env.txt`) and `env-testing.txt`.
 2. **Copy the game's files** to `sdmc:/lotr/`: `default.xex`, `GAME.DAT`, `GAME0.DAT`, `GAME1.DAT`, `GAME2.DAT`,
    `GAME3.DAT` and `GAME4.DAT`. They are at the root of your disc. If you have a backup of your disc as an ISO file, see
    [Taking the files from an ISO](#taking-the-files-from-an-iso).
@@ -57,7 +58,7 @@ Every run and measurement is in [docs/progress-log.md](docs/progress-log.md); th
 4. **Start the game** from its new icon on the HOME menu.
 
 The game also starts from the Homebrew Menu without a forwarder, but there it gets only three CPU cores and runs
-slower. The settings for play are built in, so no settings file is needed.
+slower. Keep `sdmc:/lotr/env.txt`: it holds the settings every test on the console ran with.
 
 The finished SD card:
 
@@ -66,10 +67,12 @@ sdmc:/
   switch/lotr/lotr.nro
   lotr/
     default.xex  GAME.DAT  GAME0.DAT  GAME1.DAT  GAME2.DAT  GAME3.DAT  GAME4.DAT
+    env.txt  env-testing.txt
 ```
 
-**Updating:** replace `sdmc:/switch/lotr/lotr.nro` with the new one. The forwarder starts the new version without being
-made again, and the saves and game files are kept.
+**Updating:** extract the new release's zip again (or replace `sdmc:/switch/lotr/lotr.nro` and `sdmc:/lotr/env.txt`). The
+forwarder starts the new version without being made again, and the saves and game files are kept.
+[CHANGELOG.md](CHANGELOG.md) lists what each version changes.
 
 **Uninstalling:** deleting the forwarder removes only the shortcut. To remove the game, delete `sdmc:/switch/lotr/` and
 `sdmc:/lotr/`. Saves stay in the console's save storage.
@@ -106,7 +109,7 @@ The game shows Xbox 360 button icons. The buttons keep the Xbox 360 positions: t
 ## Known issues
 
 - **Below 30 frames/s**, most in the open world (see [Status](#status-work-in-progress)).
-- **No sun shadows:** they are turned off on purpose, for speed (+12 % in the open world).
+- **No sun shadows and no water reflections:** turned off on purpose, for speed (+16 % and +6 % in the open world).
 - **Long sessions can close the game when memory runs out**, most likely in long docked co-op sessions. Unused shader
   programs are freed under pressure, but memory still grows over a session.
 - **Large translucent triangles fanning from the centre of the screen** appeared in one test session after the open world
@@ -121,13 +124,15 @@ The game shows Xbox 360 button icons. The buttons keep the Xbox 360 positions: t
 
 The game can write detailed logs that show us what happened:
 
-1. **Turn the logs on:** save [this file](profiles/lotr-console-play.env) as `sdmc:/lotr/env.txt`.
+1. **Turn the logs on:** rename `sdmc:/lotr/env.txt` to `env-play.txt`, then `env-testing.txt` to `env.txt`. You can do it on
+   the Switch, in sphaira's file browser, or on a PC. (On Windows, check the name does not end up as `env.txt.txt`.)
 2. **Play** until the problem happens.
 3. **Close the game** from the HOME menu.
 4. **Zip the newest folder** in `sdmc:/lotr/logs/`.
-5. **Open an issue** in this repository, say where in the game it happened, handheld or docked, what you saw or heard,
-   and attach the zip.
-6. **Turn the logs off:** delete `sdmc:/lotr/env.txt`. The logs take space on the card.
+5. **Open a [bug report](../../issues/new?template=bug_report.yml)**, fill in the form (handheld or docked, where in the
+   game, what you saw or heard) and attach the zip.
+6. **Turn the logs off:** rename `env.txt` back to `env-testing.txt` and `env-play.txt` back to `env.txt`. The logs take
+   space on the card.
 
 Never send the game's files, saves or keys.
 
@@ -150,7 +155,8 @@ What the port does to run on the Switch. Every change was measured on a real Swi
 - The world is drawn once per frame, not once per EDRAM tile; resolves go straight into the stitched target.
 - A draw's preparation is reused while no register changed; unchanged guest pages are not hashed again.
 - The scene is drawn at 3/4 resolution in each direction and scaled up at the end.
-- The sun's shadow cascades are not drawn (about a third of the open world's draws).
+- The sun's shadow cascades are not drawn (about a third of the open world's draws), nor the open world's water
+  reflection render (a smaller second view of the scene each frame).
 - Every shader program the game used is saved on the SD card and prepared again in the background on later boots.
 
 **Next:** fewer draws, the draw recording moved off the game's threads, and possibly a move from OpenGL to deko3d, the
@@ -161,9 +167,12 @@ Switch's native graphics library.
 Only needed to change the code. The build makes Switch code out of your copy of the game. Tested on Windows with
 devkitPro (devkitA64, libnx), CMake and Python 3. In outline:
 
-1. **Generate the game code** from your `default.xex` with XenonRecomp, using [`recomp/`](recomp/)'s configuration.
-2. **Build Mesa for the Switch** with the LEGO Star Wars port's changes (see lswtcs-nx's `docs/BUILDING.md`).
+1. **Generate the game code** from your `default.xex` with XenonRecomp, using [`recomp/`](recomp/)'s configuration, and run
+   the port's passes on it.
+2. **Build Mesa for the Switch** with the LEGO Star Wars port's changes.
 3. **Build the NRO**: `sh tools/build_switch.sh lotr_nro` (CMake project in `source/switch`).
+
+The steps in full: [docs/BUILDING.md](docs/BUILDING.md).
 
 ## How to collaborate
 

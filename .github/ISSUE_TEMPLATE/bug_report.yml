@@ -1,0 +1,61 @@
+name: Bug report
+description: Something looks, sounds or runs wrong in the game.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing. Never attach game files, saves or keys.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown under the game's name in sphaira or the HOME menu's data management (for example 0.1.0).
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options: [Handheld, Docked, Both]
+    validations:
+      required: true
+  - type: dropdown
+    id: launch
+    attributes:
+      label: How the game was started
+      options:
+        - Forwarder with 4 CPU cores
+        - Forwarder with 3 CPU cores
+        - Homebrew Menu
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where in the game
+      description: Level, open world area, menu or cutscene.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw or heard, and what you expected. Say whether it happens every time.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Rename `sdmc:/lotr/env.txt` to `env-play.txt` and `sdmc:/lotr/env-testing.txt` to `env.txt`, play until the
+        problem happens, close the game from the HOME menu, then zip the newest folder in `sdmc:/lotr/logs/` and attach it.
+        Rename both files back afterwards.
+  - type: checkboxes
+    id: copy
+    attributes:
+      label: Game copy
+      options:
+        - label: I use my own copy of the World release (title ID 5752081D).
+          required: true
