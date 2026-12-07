@@ -3434,3 +3434,52 @@ beside the prompt is right (Gabriel), not a bug.
   20 s and `LSWTCS_ABTOGGLE` = `]`, `[` (hold L + R, click the left stick) for Gabriel's side-by-side look. NRO fccd300c...
   (58,480,837 B), env.txt 1cd556a8... (23,910 B); ELF `keep/lotr-build241p-foliage-r241p.elf`; `private/console/stage-foliage241.json`;
   read-me `keep/LEIA-ME-foliage-241p.md`.
+
+## Other Xbox 360 -> Switch recomps researched for ideas; Wii graphics and a PC-version recomp ruled out; one combined test planned for tomorrow (7 December 2026)
+
+Gabriel asked whether the Wii version's settings could be switched on in the code, whether recompiling the PC version would be
+better, and to research other Xbox 360 recomps on the Switch for performance ideas; "daria pra pôr tudo isso num teste só,
+documenta pra fazermos isso amanhã".
+- **Wii graphics: no as a whole.** Platform code is compiled per platform; the 360 executable carries the `Quality Scalar (Wii/PS3)`
+  names only because the level data is shared (the reflection system must parse the field). The Wii's lighter models and textures
+  live on the Wii disc in Wii formats. What can be done: read per-object values the 360 data carries (the crowd zone's Wii scalar at
+  +84) and apply them ourselves.
+- **A PC-version recomp: no.** XenonRecomp is PowerPC only; there is no mature x86 -> AArch64 static recompiler; the runtime (kernel,
+  audio, Xenos translation) would be thrown away for a D3D9 -> GL layer; the PC build targets stronger CPUs. Only gain: no EDRAM
+  emulation.
+- **Other Switch projects (read through GitHub, 7 December):**
+  - `nx-mod/xbox360-nx`: Need for Speed: Most Wanted (playable, ~30-35 frames/s handheld at stock clocks) and Halo 3 (not playable),
+    on the ReXGlue SDK (`rexglue/rexglue-sdk`, a XenonRecomp-like recompiler with a runtime) with a native renderer (PM4 ring read on
+    its own thread, Vulkan on NVK, then deko3d). Its `docs/performance-history.md` is the best map seen of what paid off.
+  - `nx-mod/xenonrecomp-nx`: XenonRecomp for AArch64/GCC (jump tables switched on the low word, more instructions, DLL imports).
+  - Others credited there: sa2-nx (Sonic Adventure 2, deko3d renderer guide), naruto-rise-of-a-ninja-nx, Thorhax-deko3d-reference,
+    reNut (a Direct3D-level renderer; TCS already knew it), RaymanOriginsRecomp (desktop/Android).
+- **NFS:MW's steps and what they mean here:**
+  - Already done or tried by us/TCS: one pass instead of tiling, resolves without copies, ZCULL (no gain here: every depth-writing
+    draw has an alpha test), inlining/LTO and function ordering (no gain in TCS), PGO (in use), 960x540 scene (our 3/4 scale), GPU
+    at 460.8 MHz, shader constants by differences.
+  - **New for us, ranked:**
+    1. **Native replacements of the hottest main-thread guest functions, with a guard** (their step 7: material and effect setup,
+       per-draw matrices, visibility, the D3D state dump, the draw issue; +4 % average, frames of 60 ms or more -70 %). The guard
+       runs both versions for the first 50,000-200,000 calls and then 1 in 4,096, uses the original's result while checking, and
+       turns the native one off at the first difference; the native code must keep the FMA shapes (GCC fuses the same way) and only
+       compare registers read later. Here the main thread holds the handheld frame at 1224 MHz (gameplay 26: span 38.7 ms, CPU
+       32.7); candidates from the tick trees (builds 223-227): 82811780 (linked-list walk, ~4 ms own time) under 82495BA8, and
+       82769148.
+    2. **Shadow cuts** (their step 3): no vegetation in the shadow maps, a cheaper 3x3 PCF (nine samples on one texel collapse to
+       one), a shadow pass that does not load the previous contents. Matches the game's own knobs found in build 241 (soft shadow
+       sample count, shadow map ranges).
+    3. **Texture cache limit, a heap suspect:** without a limit their texture cache grew ~20 MB every 40 s because the game streams
+       textures into new addresses; they cap it at 512 MB and release textures unused for 120 frames. Ours: check GL texture count
+       and bytes over a session against the heap fall (`[HEAPGL]`, evict_textures).
+    4. **The game's busy-waits in its D3D layer replaced by real waits** (their step 5): look for spin loops in the D3D region
+       (0x82D00000-0x82D30000) in the main thread's hwprof samples; a spin counts as CPU, so it could hide inside our 32.7 ms.
+    5. **The sky dome drawn later in the frame** (~3 ms of their scene): price LOTR's sky pass with `tools/glpass_sum.py`.
+    6. **deko3d, revisited:** their deko3d build did not lower the average GPU time but removed the pipeline-creation stalls, raised
+       the floor, and shrank the NRO 37 %; shaders come from a library built on the PC from the disc (no compiles on the console).
+       For us that would remove the largest stutter (shader compiles, 153 s in 23 min) and Mesa's memory (the heap problem). Still
+       the large job of `docs/02-renderer-decision.md`; their `docs/HowToDeko3d.md`, sa2-nx's guide and Thorhax's reference lower
+       the risk.
+    7. The D3D state of each draw as one marker instead of ~14 PM4 packets (less guest D3D work and parsing; needs the D3D layer
+       hooked).
+- **Tomorrow's combined test (one build, handheld, open world; Gabriel's request):** see the handoff's first item.

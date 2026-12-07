@@ -11,6 +11,19 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   (Mesa BOs? textures ~186 MB, render targets ~180 MB) and small allocations. Steps: (1) emulator loop compiling and deleting the
   same programs, reading `lsw_heap_free_mb` (does glDeleteProgram free anything, and when?); (2) per-kind big-block counters over a
   session; (3) A/B eviction (`LSWTCS_GLEVICTMB=0`): it rebuilt ~700 programs (compile waits) for no visible memory gain.
+- **TOMORROW (Gabriel, 7 December: "pôr tudo isso num teste só"): one combined build, handheld, open world, then a battle level.**
+  1. Read the 241p foliage test first if Gabriel ran it (`[`/`]` verdict and GPU, `{`/`}` grass lines); a liked `[`/`]` goes in the
+     play default.
+  2. Shadows (GPU, handheld-bound): find the fields behind `Soft Shadows` (sub_824FCEE8, sub_826F8558; `m_SoftShadowsSampleCount`,
+     `m_SoftShadowsEnabled`) and the shadow map ranges (`m_ShadowMapRangeInGame[0..4]`) with `tools/str_xref.py` and
+     `tools/ppcdis.py` (recipe 44), then letters: soft shadows off, sample count halved, ranges x0.5. Also from NFS:MW: skip
+     vegetation (alpha-tested draws) in the shadow passes, a cheaper PCF.
+  3. `God Rays High Quality` (sub_82721030) off as a letter.
+  4. Crowd at the Wii's scale: find the NuMechKrawlieZone instances (the class registered by sub_827F0890; its constructor or
+     property loader), read `Quality Scalar (Wii)` (+84) and scale `Max No. Krawlies` (+92); test in a battle level.
+  5. Price the sky pass (`tools/glpass_sum.py`) for a "sky later" change.
+  6. Then the research's top idea: native replacements with a guard for the hottest main-thread functions (progress log "Other
+     Xbox 360 -> Switch recomps researched").
 - **On the card now: 241p foliage and grass test** (`profiles/lotr-console-foliage.env`, read-me `keep/LEIA-ME-foliage-241p.md`):
   states default, `[` (alpha-tested textures +1 mip), `]` (+2), `{` (grass far clip x0.5), `}` (x0.25) every 20 s; the A/B toggle
   (L + R + left stick) holds `]` then `[` for Gabriel's look. Read: frames/s and `[GLGPU]` per state in draws-matched windows,
