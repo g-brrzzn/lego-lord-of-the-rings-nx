@@ -4,10 +4,6 @@
 
 <h1 align="center">LEGO The Lord of the Rings for Nintendo Switch</h1>
 
-<p align="center">
-  <img src="assets/cover.jpg" width="320" alt="LEGO The Lord of the Rings, Xbox 360 cover">
-</p>
-
 Play the Xbox 360 version of *LEGO The Lord of the Rings* (TT Games, 2012) on your Nintendo Switch, as homebrew. It is
 not an emulator. The game's own code was converted to run directly on the Switch's processor, so it runs as a native app.
 
@@ -183,7 +179,7 @@ port ([lswtcs-nx](https://github.com/lswtcs-nx/lswtcs-nx), by Tnes and Gabriel B
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 **Disclaimer.** This is a fan project, not affiliated with or endorsed by the LEGO Group, Warner Bros., New Line Cinema,
-Middle-earth Enterprises, TT Games, Microsoft or Nintendo. *LEGO The Lord of the Rings*, its logo, its cover art and its
+Middle-earth Enterprises, TT Games, Microsoft or Nintendo. *LEGO The Lord of the Rings*, its logo and its
 content belong to their owners. The repository contains none of the game's data. Use your own legally obtained copy. Made
 by fans, for fans. Thanks for playing.
 

@@ -442,15 +442,15 @@ if(LSW_RPMALLOC)
         -Wl,--wrap=_memalign_r -Wl,--wrap=_malloc_usable_size_r)
 endif()
 
-# LOTR: test-build name per milestone; a release passes LSW_RELEASE_VERSION. No icon yet (libnx's default; TCS's was cut
-# from its cover art, which stays out of Git).
+# LOTR: test-build name per milestone; a release passes LSW_RELEASE_VERSION. Icon: assets/icon.jpg, from the cover
+# art Gabriel gave (7 December 2026; the cover is for the forwarder, not the README).
 set(LSW_NACP_VERSION "0.0.1-m0" CACHE STRING "NACP version of a test build")
 set(LSW_RELEASE_VERSION "" CACHE STRING "Release version for the NACP, X.Y.Z (empty: the test build's name)")
 if(LSW_RELEASE_VERSION)
     set(LSW_NACP_VERSION "${LSW_RELEASE_VERSION}")
 endif()
 nx_generate_nacp(lotr.nacp NAME "LEGO The Lord of the Rings" AUTHOR "LOTR NX port" VERSION "${LSW_NACP_VERSION}")
-nx_create_nro(lotr NACP lotr.nacp)
+nx_create_nro(lotr NACP lotr.nacp ICON "${LOTR_REPO}/assets/icon.jpg")   # the cover art, square from the top, 256x256 (the forwarder takes it)
 
 # M0 smoke test (no runtime): proves an NRO holding all game code loads. Not built by default.
 add_executable(lotr_m0 EXCLUDE_FROM_ALL source/m0_main.cpp)
