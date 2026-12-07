@@ -3612,3 +3612,6 @@ hardlinked, LZX).
 - **Conclusion for docs/08:** E2 (shadow and god-ray cuts through the game's settings) is closed for the open world: those effects are
   already off. The ceiling is CPU-side: render-thread replay work, Mesa's worker and the guest main thread (E1 guarded native
   replacements; the render thread's bind 7.0 ms and program 4.5 ms a replay in `[GLPROF]`).
+- **Gabriel's verdict on `[` / `]` (7 December 2026): "não vi diferença na folhagem".** Neither goes in the play default; the jagged
+  foliage is not helped by a mip bias (its cause is the alpha test's edge, not texture detail; alpha-to-coverage or a wider alpha
+  edge would be the next idea, untested).

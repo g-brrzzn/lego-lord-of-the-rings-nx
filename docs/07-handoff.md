@@ -14,8 +14,8 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   counters over a session; (3) A/B eviction (`LSWTCS_GLEVICTMB=0`): it rebuilt ~700 programs (compile waits) for no visible memory gain.
 - **242p combined test analysed (progress log "Console combined test 242p analysed"):** in the open world soft shadows and god rays
   are already off, so `(` `)` `#` had nothing to cut; no letter changed draws or passes; GPU per state is noise (2-5 windows); the
-  frame (55 ms) is held by the render thread (~35 ms CPU a replay) and Mesa's worker (~25), not the GPU (29-50 ms). Still owed:
-  Gabriel's visual verdict on `[` / `]` (smoother foliage); the card still has 242p and its env.txt (restore the play env.txt,
+  frame (55 ms) is held by the render thread (~35 ms CPU a replay) and Mesa's worker (~25), not the GPU (29-50 ms). Gabriel saw no
+  difference with `[` / `]` (not adopted); the card still has 242p and its env.txt (restore the play env.txt,
   hash 56c04d39..., before free play).
 - **Next work (docs/08 section E; E2 closed for the open world by 242p):** CPU side first: the render thread's replay (`[GLPROF]`
   bind 7.0 ms, program 4.5 ms a replay) and E1 guarded native replacements of the main thread; E5 price the sky pass (`tools/glpass_sum.py` on a capture); post-process volume
