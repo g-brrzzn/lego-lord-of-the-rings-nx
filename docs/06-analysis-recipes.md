@@ -613,6 +613,16 @@ what it showed, and why it works.
   more came with one guest worker (`guest_8244C688/8`) using 0.5-2.4 s of CPU in the same hitch (the guest threads have mask
   0xF on the forwarder launch, so they may run on core 3 beside the system services). Suggestive, not shown.
 
+## 56. Time a guest function (and what it calls) with a hand hook
+
+To learn what a guest function costs (not only how often it runs): add `PPC_FUNC(sub_X)` in `lotr_game_hooks.inc` that reads
+`std::chrono::steady_clock` around `__imp__sub_X(ctx, base)`, and logs args (r3-r10, a key read with `PPC_LOAD_U32`), a hash of
+the args for a repeat rate, and the time spent in an inner hooked function (difference of its running total across the call).
+Then regenerate `lotr_fn_counts.inc` (`python tools/gen_fn_counts.py 82480000 82640000 82CA8000 82CAE000 --timed
+tools/tick_prof_fns.txt`): the generator skips functions hooked by hand, so the counting wrapper does not clash. Map the
+summary lines to `[LEVEL]` lines by log line number to split boot from level loads. Build 266 (runs 485-486) used it to show the
+game's shader creates cost 0.3 ms a pair, which ended a cache plan.
+
 ## Tools added for these
 
 | Tool | What it does |

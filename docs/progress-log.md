@@ -4511,3 +4511,26 @@ compiles, (3) a smaller generated GLSL.
   `keep/LEIA-ME-264p.md`; 264p was never tested). Console request: the two new-player sessions of 264p with `LSWTCS_CORE3AB=60`
   added to both. Archived `private/runs/run484-build265-core3ab`.
 
+
+## Build 266: the game's own shader creates located and timed; no compile cache needed (runs 485-486, 8 December 2026)
+
+Item (2) of build 265 (cache the game's own shader compiles), done as emulator hooks (`lotr_game_hooks.inc`, namespaces
+`shadercreate` and `shadercompile`; off by default, `LSWTCS_SHADERCREATE=1` prints them).
+- **Run 485** (`picture`, `LSWTCS_NEWPLAYER=1`, hooks on the guest D3D creates `sub_82D26678` (pixel and vertex shader create) and
+  `sub_82D2B638` (vertex shader setup)): level at 158 s, 0 crash lines. 9,400 creates (4,700 pairs) in 226 s; every
+  container is in the heap (none in the image), magic 0x102A1101 (vertex) / 0x102A1100 (pixel), all on sid 0 (the main thread).
+  Every pair came through one caller, `sub_824D4EB8` (r3 a manager, r4 points to a 32-bit key, r5-r10 options), which calls
+  `sub_82544348` and then `sub_824D4458` (the two creates). About 3,000 pairs came before the first level (boot, menus), then a
+  few hundred per level load.
+- **Run 486** (same route, `sub_824D4EB8` and `sub_82544348` timed with wall clock; their generated counting wrappers dropped by
+  regenerating `lotr_fn_counts.inc`): level at 181 s, 0 crash lines. 2,300 pairs logged, 2,300 distinct (key, options), **737 ms
+  in all** (0.32 ms a pair; the largest 79 ms, the first 45 ms), of which `sub_82544348` 45 ms. (Run 485 counted calls to the
+  creates, which include re-creates per level; run 486 counts pairs through the caller.)
+- **Conclusion:** the game does not compile shaders at run time in any costly way: it builds ready microcode containers from its
+  data (0.3 ms a pair on the emulator; on the console perhaps 1-1.5 ms, ~2-4 s over a first session spread over loads, an
+  estimate). Build 262's reading ("the rest come from the game's own HLSL compiler") is withdrawn: the 415 shaders not in the
+  executable come from the game's data through `sub_824D4EB8`. A cache of the game's compiles would save nearly nothing; the
+  new-player cost is ours (microcode analysis, GLSL generation, Mesa), which the caches and builds 262-264 address. Not
+  verified: what the 79 ms pair spent its time on.
+- Archived `private/runs/run485-build266a-shadercreate`, `run486-build266b-shadercompile` (ELFs `keep/build266a-emu.elf`,
+  `keep/build266b-emu.elf`). Nothing staged: 265p stays the console build (the hooks are off by default and change nothing).

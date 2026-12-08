@@ -1002,3 +1002,114 @@ PPC_FUNC(sub_82C9D810) {
         printf(" -> %u%c", ctx.r3.u32, 10); fflush(stdout);
     } else if (k % 500 == 0) { printf("[XATHREAD] %u calls, %u answered 'XAudio thread'%c", k, yes.load(), 10); fflush(stdout); }
 }
+
+// Build 266 (8 December 2026) [SHADERCREATE]: where the game's shaders come from, to decide on a cache of the game's own shader
+// compiles. Most of the 453 guest shaders seen in run 479 are not in the executable (built at run time by the game's compiler).
+// The three XDK functions that check a shader container's magic (0x102A1100/0x102A1101, rlwinm 0,0,23) are hooked:
+//   sub_82D2B638 (r3 device?, r4 container, r5 out): looks like D3DDevice_Create{Vertex,Pixel}Shader (UNVERIFIED);
+//   sub_82D26A28 (r3 container, r5/r6 outs) and sub_82D26678 (r3 container, r4 out): container queries (UNVERIFIED).
+// Each call adds to a count per (function, three guest return addresses); the first 40 calls print in full with the container's
+// first words, whether it sits in the executable image (0x82xxxxxx) or the heap, the guest thread and the ms since the previous
+// hooked call on any thread; every 200th call prints the table of call paths. Print only, off by default (LSWTCS_SHADERCREATE=1 turns it on; runs 485-486).
+namespace shadercreate {
+struct Path { uint32_t fn, r[3]; uint64_t calls, image; };
+std::mutex g_mtx;
+std::vector<Path> g_paths;
+uint64_t g_n = 0, g_last_tick = 0;
+bool on() { static const bool v = [] { const char* e = getenv("LSWTCS_SHADERCREATE"); return e && e[0] == '1'; }(); return v; }
+void note(uint32_t fn, PPCContext& ctx, uint8_t* base, uint32_t container) {
+    if (!on()) return;
+    uint32_t r[3] = {(uint32_t)ctx.lr, 0, 0};
+    uint32_t fr = ctx.r1.u32;
+    for (int i = 1; i < 3 && fr > 0x10000; ++i) {   // back chain at 0(r1), the caller's LR saved at -8 of its frame (XDK convention, as [XGTILEBAD])
+        const uint32_t nx = PPC_LOAD_U32(fr);
+        if (nx <= fr || nx - fr > 0x100000) break;
+        r[i] = PPC_LOAD_U32(nx - 8);
+        fr = nx;
+    }
+    const bool image = (container >> 24) == 0x82;
+    const uint64_t now = (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    std::lock_guard<std::mutex> lk(g_mtx);
+    const uint64_t k = ++g_n;
+    const double since_ms = g_last_tick ? double(now - g_last_tick) / 1e6 : 0.0;
+    g_last_tick = now;
+    Path* p = nullptr;
+    for (auto& q : g_paths) if (q.fn == fn && q.r[0] == r[0] && q.r[1] == r[1] && q.r[2] == r[2]) { p = &q; break; }
+    if (!p && g_paths.size() < 64) { g_paths.push_back({fn, {r[0], r[1], r[2]}, 0, 0}); p = &g_paths.back(); }
+    if (p) { ++p->calls; p->image += image; }
+    if (k <= 40) {
+        const uint32_t w0 = container ? PPC_LOAD_U32(container) : 0, w1 = container ? PPC_LOAD_U32(container + 4) : 0;
+        const uint32_t w2 = container ? PPC_LOAD_U32(container + 8) : 0, w3 = container ? PPC_LOAD_U32(container + 12) : 0;
+        printf("[SHADERCREATE] #%llu sub_%08X container %08X (%s) words %08X %08X %08X %08X | path %08X %08X %08X | sid %d | %.1f ms since the last%c",
+               (unsigned long long)k, fn, container, image ? "image" : "heap", w0, w1, w2, w3, r[0], r[1], r[2], g_sched_id, since_ms, 10);
+        fflush(stdout);
+    }
+    if (k % 200 == 0) {
+        printf("[SHADERCREATE] %llu calls; paths (function, return addresses, calls, of them in the image):%c", (unsigned long long)k, 10);
+        for (const auto& q : g_paths)
+            printf("[SHADERCREATE]   sub_%08X %08X %08X %08X: %llu (%llu image)%c", q.fn, q.r[0], q.r[1], q.r[2],
+                   (unsigned long long)q.calls, (unsigned long long)q.image, 10);
+        fflush(stdout);
+    }
+}
+}  // namespace shadercreate
+extern "C" PPC_FUNC(__imp__sub_82D2B638);
+extern "C" PPC_FUNC(__imp__sub_82D26A28);
+extern "C" PPC_FUNC(__imp__sub_82D26678);
+PPC_FUNC(sub_82D2B638) { shadercreate::note(0x82D2B638, ctx, base, ctx.r4.u32); __imp__sub_82D2B638(ctx, base); }
+PPC_FUNC(sub_82D26A28) { shadercreate::note(0x82D26A28, ctx, base, ctx.r3.u32); __imp__sub_82D26A28(ctx, base); }
+PPC_FUNC(sub_82D26678) { shadercreate::note(0x82D26678, ctx, base, ctx.r3.u32); __imp__sub_82D26678(ctx, base); }
+
+// Build 266, run 485: every created pair came from sub_824D4EB8 (r3 manager, r4 -> a 32-bit key, r5-r10 options), which calls
+// sub_82544348 (with the key and options; UNVERIFIED: the compile itself) and then sub_824D4458 (the creates). [SHADERCOMPILE]:
+// both timed (wall ms, any thread), the first 30 pairs in full with key and options, every 100th pair a summary: pairs, distinct
+// (key, options) seen this session, total and max ms of each. Print only, off by default (LSWTCS_SHADERCREATE=1 turns it on; runs 485-486).
+namespace shadercompile {
+std::mutex g_mtx;
+uint64_t g_pairs = 0, g_pair_ns = 0, g_pair_max = 0, g_comp = 0, g_comp_ns = 0, g_comp_max = 0;
+std::unordered_map<uint64_t, uint32_t> g_seen;   // FNV of (key, options) -> times
+inline uint64_t now_ns() { return (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+}  // namespace shadercompile
+extern "C" PPC_FUNC(__imp__sub_824D4EB8);
+extern "C" PPC_FUNC(__imp__sub_82544348);
+PPC_FUNC(sub_82544348) {
+    if (!shadercreate::on()) { __imp__sub_82544348(ctx, base); return; }
+    const uint64_t t0 = shadercompile::now_ns();
+    __imp__sub_82544348(ctx, base);
+    const uint64_t dt = shadercompile::now_ns() - t0;
+    std::lock_guard<std::mutex> lk(shadercompile::g_mtx);
+    ++shadercompile::g_comp; shadercompile::g_comp_ns += dt;
+    if (dt > shadercompile::g_comp_max) shadercompile::g_comp_max = dt;
+}
+PPC_FUNC(sub_824D4EB8) {
+    if (!shadercreate::on()) { __imp__sub_824D4EB8(ctx, base); return; }
+    const uint32_t key = ctx.r4.u32 ? PPC_LOAD_U32(ctx.r4.u32) : 0;
+    const uint32_t o[6] = {ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32, ctx.r9.u32, ctx.r10.u32};
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&](uint32_t v) { for (int i = 0; i < 4; ++i) { h ^= (v >> (8 * i)) & 0xFF; h *= 1099511628211ull; } };
+    mix(key);
+    for (uint32_t v : o) mix(v);   // UNVERIFIED: some options may be pointers that differ per call
+    const int sid = g_sched_id;
+    uint64_t comp_before;
+    { std::lock_guard<std::mutex> lk(shadercompile::g_mtx); comp_before = shadercompile::g_comp_ns; }
+    const uint64_t t0 = shadercompile::now_ns();
+    __imp__sub_824D4EB8(ctx, base);
+    const uint64_t dt = shadercompile::now_ns() - t0;
+    std::lock_guard<std::mutex> lk(shadercompile::g_mtx);
+    using namespace shadercompile;
+    const uint64_t k = ++g_pairs;
+    g_pair_ns += dt;
+    if (dt > g_pair_max) g_pair_max = dt;
+    const uint32_t times = ++g_seen[h];
+    if (k <= 30) {
+        printf("[SHADERCOMPILE] #%llu key %08X options %08X %08X %08X %08X %08X %08X | %.2f ms (inner sub_82544348 %.2f ms) | sid %d | seen %u%c",
+               (unsigned long long)k, key, o[0], o[1], o[2], o[3], o[4], o[5], dt / 1e6, (g_comp_ns - comp_before) / 1e6, sid, times, 10);
+        fflush(stdout);
+    }
+    if (k % 100 == 0) {
+        printf("[SHADERCOMPILE] %llu pairs, %zu distinct (key, options); pairs %.0f ms (max %.1f), sub_82544348 %llu calls %.0f ms (max %.1f)%c",
+               (unsigned long long)k, g_seen.size(), g_pair_ns / 1e6, g_pair_max / 1e6, (unsigned long long)g_comp, g_comp_ns / 1e6,
+               g_comp_max / 1e6, 10);
+        fflush(stdout);
+    }
+}

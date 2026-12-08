@@ -291,6 +291,9 @@ players: the GPU cost of GLSL-once on the console; caching the game's own HLSL c
 Status 8 December (build 264): 263p's remaining big stutters for a new player were level loads waiting on buffer frees (fixed in
 264, not measured on the console yet) and 1-2 s GPU submits in play (open; a test with the guest threads kept off core 3 would
 check the one lead).
+Status 8 December (build 266): caching the game's own shader compiles is dropped: the game builds its shaders from data at
+0.3 ms a pair (emulator, runs 485-486), not with a costly compiler. What remains for new players is our side: 264/265p on the
+console, then a smaller generated GLSL if the console's compile/link split says so.
 
 ## Open threads (check these first)
 

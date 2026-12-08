@@ -83,3 +83,6 @@
 #define LSW_OVR_sub_82ADF7D0 ~, 1
 #define LSW_OVR_sub_82AE02F0 ~, 1
 #define LSW_OVR_sub_82AEFB60 ~, 1
+#define LSW_OVR_sub_82D26678 ~, 1
+#define LSW_OVR_sub_82D26A28 ~, 1
+#define LSW_OVR_sub_82D2B638 ~, 1
