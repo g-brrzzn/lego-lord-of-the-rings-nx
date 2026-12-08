@@ -1,10 +1,13 @@
-# Handoff: where the work stands and where it goes next (8 December 2026, build 262: new-player stutters, staged 262p)
+# Handoff: where the work stands and where it goes next (8 December 2026, build 263: 262p hang fixed (likely), staged 263p)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **Build 263 (progress log):** 262p hung the console at boot twice (black screen, HOME dead); the GLSL cache copy of build
+  261-262 is the likely cause and is removed. **Staged: 263p** (NRO fe50081a). Fallback in the read-me: `LSWTCS_GLSLONCE=0`,
+  `LSWTCS_GLWAITCOLDMS=0`.
 - **Build 262 (progress log):** for new players: Mesa's GLSL optimised once (`LSWTCS_GLSLONCE`, -28 % worker time a cold
   program in the emulator), a bounded wait while builds are slow (`LSWTCS_GLWAITCOLDMS`, frames held instead of the game
   stopping), `LSWTCS_NEWPLAYER=1` test mode. Most guest shaders are compiled at run time by the game's own HLSL compiler, so

@@ -4420,3 +4420,24 @@ Gabriel: a new player has no old cache, and the first session's stutters push pl
 - **Staged 262p** (NACP 0.0.1-r262p, NRO f7191fc7..., 58,623,826 bytes; ELF `keep/build262p.elf`; 261p's read-me in
   `keep/LEIA-ME-261p.md`). Archived `private/runs/run475-build261-coldtiming`, `run476-build262a-coldonce`, `run477-478-build262`,
   `run479-build262-ucode`.
+
+## Console 262p: black screen and a hung system; build 263 drops the GLSL cache copy (run 480, 8 December 2026)
+
+Gabriel, handheld: both boots ended in a black screen; HOME did not answer, the console needed the power button held for 20 s.
+Logs archived in `private/runs/console-hang-build262p` (ELF hardlinked). Not a crash (no crash.log).
+- **Boot 1 (13:23):** the log stops early, the stdout buffer was lost when the power was cut. The nvc0 merge did finish
+  (boot 2 loaded 2,237 translations, 9,066 KB, with no `[CACHEMIGRATE]` line, so its marker was there). The GLSL copy thread had
+  started and wrote no marker.
+- **Boot 2 (13:28):** first guest frame at 18.3 s, then nothing useful after ~22.6 s; the GLSL copy thread started again.
+  `[CLOCK]` lines stop at 66.6 s (the hardware monitor's system calls stopped answering). hwprof: the render thread spent 5,155 of
+  6,781 samples in one `svcSendSyncRequest` (symbolised near the apm performance call). The main guest thread was on the turn lock
+  (as in 260p) and polling the pad; the loader threads were idle. Game reads stopped (`[LOTRREAD]` 0 from t=40 s).
+- **Reading:** a hang of system services, not of the game. The only new heavy system work in those boots was the GLSL cache copy
+  (thousands of small files created on the SD card from a low-priority thread). Most likely cause; not proven.
+- **Build 263:** the GLSL copy removed (`migrate_old_caches` keeps the nvc0 merge, already done on Gabriel's card). **Run 480**
+  (`picture --leveldraws 2000`, nvc0 marker removed to run the merge again): `nvc0: nothing to add (1516 old, 1516 new)`, level at
+  160 s, 0 crash lines; 1,990 programs in 31.9 s of worker time.
+- **Staged 263p** (NACP 0.0.1-r263p, NRO fe50081a..., 58,615,634 bytes; ELF `keep/build263p.elf`). If the black screen comes back,
+  the read-me says to turn off the other 262 changes (`LSWTCS_GLSLONCE=0`, `LSWTCS_GLWAITCOLDMS=0`).
+- **Lesson (04-learnings):** heavy SD card work (many small files) from a background thread can hang the console's system services;
+  the emulator does not show it. Do bulk file work only where the user expects a wait, and measure it on the console first.

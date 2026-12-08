@@ -247,3 +247,8 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 ## Open problem (7 December 2026): the host heap fills in long sessions
 
 Linked GL programs keep ~495 KB each ([HEAPGL] "heap kept per link"); the open world brings ~1750 programs (~870 MB) and the heap (3090 MB) runs out after ~23 min docked: std::bad_alloc in the ring walk -> abort. GLPROGLIST's boot preload makes it come sooner. Not fixed: needs program eviction under memory pressure or a smaller per-program footprint. Shader compile waits are also the largest stutter (play session 1: 161 s of program hold in 23 min). Build 238: idle programs evicted below 400 MB free (evict_programs, LSWTCS_GLEVICTMB/LSWTCS_GLEVICTIDLE); emulator-forced eviction clean, console unverified. Open-world test (240p, 7 December): eviction deleted 2395 programs but heap free did not rise (796 -> 186 MB, then a plateau; free unchanged right after a 256-program check); the 495 KB per link was total growth divided by links, not a per-program cost; ~700 programs recompiled. What fills the heap is open: [HEAPGL] big blocks grew 1630 -> 2367 MB.
+
+- **Bulk SD card work in the background can hang the console (build 262p, 8 December 2026):** copying thousands of small cache
+  files from a low-priority thread while the game booted ended twice in a black screen with HOME dead (power button held 20 s);
+  the emulator copied the same kind of folder in 25 s without trouble. Most likely cause, not proven. Do bulk file work only where
+  a wait is expected, and try it on the console in a short session first.
