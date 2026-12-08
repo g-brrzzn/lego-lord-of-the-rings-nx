@@ -1,4 +1,4 @@
-# Handoff: where the work stands and where it goes next (8 December 2026, build 258: stutter work, staged 258p)
+# Handoff: where the work stands and where it goes next (8 December 2026, build 260: native inflate, staged 260p)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
@@ -15,7 +15,9 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   Open: the nvc0 table's 16 MB cap needs our own Mesa build (the libraries are in the TCS checkout).
   **Re-read (build 259):** fence/plan/GPU-wait hitches were the game's own time (streaming loads: decompression workers
   8244C688, XAudio); console hitch time = programs 52/35 % + game 39/50 %. Next for the game part: host zlib for the guest's
-  inflate (sub_8244B640), not started. `LSWTCS_GAMEARGS` passes engine switches (SOAKTEST showed nothing).
+  inflate (sub_8244B640): **done in build 260** (`tt_inflate.h`, TT's DEFLATE has types 0/2 swapped; identical output on
+  every verified call, 2.6x faster in the emulator, `LSWTCS_NATIVEINFLATE=0` = the guest's code). `LSWTCS_GAMEARGS` passes
+  engine switches (SOAKTEST showed nothing).
 - **Debug strings (progress log, build 258 section):** no debug menu; engine switches (`SOAKTEST` likely dead); level-script
   commands `GoToNewLevel`/`CompleteLevel` at 0x82F0D204. To test later levels in the emulator, use a save with levels unlocked.
 - **Heap (progress log "Who holds the heap"):** `[BIGSITES]` maps the big blocks: guest window 598 MB, Mesa buffers 553 (the

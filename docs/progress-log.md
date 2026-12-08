@@ -4310,3 +4310,30 @@ saying whose.
   `keep/lotr-build259-emu.elf`): both added, the same four levels at the same frames (2,508 / 3,826 / 6,211 / 8,194 vs run 466's
   2,5xx-8,2xx), 234 s, 0 crash lines. No change seen: consistent with `SOAKTEST` being unread; `BGPROCDEBUGDRAW`'s effect, if any,
   was not looked for in a picture. Not worth more time; the switch stays for later tries.
+
+## The loaders' decompression done natively (2.6x faster in the emulator, identical output); build 260 (8 December 2026, runs 468-471)
+
+- **Why:** console 251p's `[INFLATE]` line: 22,090 calls of `sub_8244B640`, 0.97 ms each, all on the guest turn (state `x`, which
+  takes them off it, is not in the release state), ~21.5 s of the session; Hobbiton 252p 9,643 calls, 0.89 ms. The game's own
+  hitches (39-50 % of the time lost on the console, build 259's re-read) fall in streaming loads where the decompression workers
+  (8244C688) are the busiest thread.
+- **What the call is:** a one-shot raw DEFLATE decoder. Struct at r3: input current [0], end [4]; bit count [8], bit buffer [12];
+  output current [16], start [20] (back-references stop there), end [24]; tables from 28. Callers: `sub_8244B868(out, out_len,
+  in, in_len)` (struct on its stack, returns output current - start) and `sub_82478C90`'s DEFLATE job through `sub_8244B850`
+  (ignores the result). Neither reads the input position afterwards.
+- **Not zlib's format:** block types 0 and 2 are swapped (0 = dynamic codes via sub_8244AF38, 1 = fixed, 2 = stored via
+  sub_8244B4A0). **Run 468** (verify mode with zlib; that ELF was overwritten by the next build, not kept): zlib returned -3 on
+  all 9,800 calls.
+- **Build 260, `tt_inflate.h`:** stb_image v2.19's public-domain zlib decoder (copied from devkitPro's examples, header names it)
+  with the TT type mapping, a fixed output buffer and back-references to the output start; `inflate_offturn.cpp` calls it from the
+  strong `sub_8244B640`. `LSWTCS_NATIVEINFLATE`: 1 (default) native, and if it stops early the guest's code runs (and writes the
+  output again); 2 verify (the guest's code runs and is used; native into a host buffer, compared); 0 the guest's code only.
+  `[INFLATE] native: N calls, ... ms per call, MB out, K fell back` / `[INFLATE] verify: ... the same, ... differ`.
+- **Run 469** (verify, stb as is; ELF `keep/lotr-build260b-emu.elf`): 9,780 calls, **all the same**, input position too; native
+  0.374 ms against the guest's 0.678 ms.
+- **Build 260 final:** a 64-bit bit buffer refilled 8 bytes at a time (whole bytes given back before a stored block's header) and
+  non-overlapping matches by memcpy / memset. **Run 470** (verify; ELF `keep/lotr-build260-emu.elf`): 9,780 calls, all the same
+  (input position also equal in these streams); native **0.262 ms against 0.692 (2.6x)**.
+- **Run 471** (native, `LSWTCS_HITCHMS=60`): 10,562 calls all native (314.7 MB out), 0 fell back, 0 crash lines, level at 180 s
+  (frame 8,496), sound normal. Hitch time 21.4 s (game part 15.7 s) against run 466's 26.2 s (18.8): one run each, suggestive only.
+  The emulator runs both codes under its JIT; the console's ratio is not known (native ARM code against recompiled PowerPC).
