@@ -22,6 +22,11 @@ for p in sys.argv[1:]:
         comps=re.findall(r'([a-z]+) ([\d.]+)',parts.group(1)) if parts else []
         top=max(comps,key=lambda c:float(c[1]))[0] if comps else 'none (outside the replay)'
         if 'gpu wait' in l and comps and top=='gpuwait': top='gpuwait'
+        # Build 259: a replay much shorter than the time lost did not cause the hitch (run 466: 'resolve 2.5' in 193 ms lost,
+        # with the game's streaming thread busy and MB read from files); those go under 'outside the replay'.
+        rp=re.search(r'\| replay ([\d.]+):',l)
+        if rp and comps and float(rp.group(1)) < 0.3*lost:
+            top='outside the replay (game)'
         tot[top]+=lost; n[top]+=1; allms+=lost; cnt+=1
         d=re.search(r'plan parts dead ([\d.]+), clears ([\d.]+), untile ([\d.]+) \| made: nvc0 (\d+) \((\d+) from disk\), '
                     r'buffers (\d+), textures (\d+), programs (\d+)',l)

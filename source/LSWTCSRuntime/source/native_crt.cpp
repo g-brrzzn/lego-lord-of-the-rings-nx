@@ -1,4 +1,6 @@
 // Copied from the TCS port (lswtcs-nx), source/LSWTCSRuntime/source/native_crt.cpp, on 27 November 2026.
+#include <string>
+#include <vector>
 // Native replacements for the game's C-library routines (2026-10-11).
 //
 // Why: the game's CRT is recompiled as byte / word loops where every access goes through the address fold and a
@@ -360,5 +362,57 @@ PPC_FUNC(sub_82C86640) {   // sprintf
         static const bool on = [] { const char* e = getenv("LSWTCS_LOTRLEVELNAME"); return !(e && e[0] == '0'); }();
         if (on) note_level(base, path);
     }
+}
+// Build 259: the engine's command-line switches (LSWTCS_GAMEARGS="SOAKTEST BGPROCDEBUGDRAW ...", space separated; unset = the game's
+// own argv). main is sub_8277A600(argc, argv); sub_8244E450 keeps them at 0x82F5025C/60 and sub_8243F158 matches CATCHCODECULL,
+// SOAKTEST, DVPORT N, DVACTIVE, NOTMSERVER, TMSERVER_NOFILESERVER, TMSERVER, SPLASHTOP, DISABLEANIMLOAD, BGPROCDEBUGDRAW. The new
+// argv and its strings go on the guest stack below main's caller (main does not return while the game runs). [GAMEARGS] prints the
+// game's own argv either way.
+extern "C" PPC_FUNC(__imp__sub_8277A600);
+PPC_FUNC(sub_8277A600) {   // main
+    PPC_FUNC_PROLOGUE();
+    const uint32_t argc0 = ctx.r3.u32, argv0 = ctx.r4.u32;
+    printf("[GAMEARGS] main: argc %u, argv %08X\n", argc0, argv0);
+    for (uint32_t i = 0; i < argc0 && i < 8 && argv0; ++i) {
+        const uint32_t a = PPC_LOAD_U32(argv0 + 4 * i);
+        char buf[80];
+        uint32_t k = 0;
+        for (; a && k + 1 < sizeof buf; ++k) { const uint8_t c = PPC_LOAD_U8(a + k); if (!c) break; buf[k] = char(c); }
+        buf[k] = 0;
+        printf("[GAMEARGS]   argv[%u] = \"%s\"\n", i, buf);
+    }
+    const char* e = getenv("LSWTCS_GAMEARGS");
+    std::vector<std::string> add;
+    if (e) {
+        std::string cur;
+        for (const char* q = e;; ++q) {
+            if (*q == ' ' || *q == 0) { if (!cur.empty()) add.push_back(cur); cur.clear(); if (!*q) break; }
+            else cur += *q;
+        }
+    }
+    if (add.empty()) { fflush(stdout); __imp__sub_8277A600(ctx, base); return; }
+    const uint32_t argc = (argv0 ? argc0 : 0) + uint32_t(add.size());
+    uint32_t strbytes = 0;
+    for (const auto& a : add) strbytes += uint32_t(a.size()) + 1;
+    const uint32_t old_sp = ctx.r1.u32;
+    const uint32_t sp = (old_sp - (16 + 4 * (argc + 1) + strbytes + 64)) & ~15u;
+    const uint32_t arr = sp + 16;
+    uint32_t str = arr + 4 * (argc + 1);
+    uint32_t n = 0;
+    for (; argv0 && n < argc0; ++n) PPC_STORE_U32(arr + 4 * n, PPC_LOAD_U32(argv0 + 4 * n));
+    for (const auto& a : add) {
+        PPC_STORE_U32(arr + 4 * n++, str);
+        printf("[GAMEARGS]   added argv[%u] = \"%s\"\n", n - 1, a.c_str());
+        for (char c : a) PPC_STORE_U8(str++, uint8_t(c));
+        PPC_STORE_U8(str++, 0);
+    }
+    PPC_STORE_U32(arr + 4 * n, 0);
+    PPC_STORE_U32(sp, old_sp);   // back chain
+    fflush(stdout);
+    ctx.r1.u32 = sp;
+    ctx.r3.u32 = argc;
+    ctx.r4.u32 = arr;
+    __imp__sub_8277A600(ctx, base);
+    ctx.r1.u32 = old_sp;
 }
 #endif

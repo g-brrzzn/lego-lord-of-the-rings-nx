@@ -581,6 +581,9 @@ what it showed, and why it works.
   each hitch's interval made (nvc0 translations new / from disk, buffers, textures, programs). A plan hitch with untile high is the
   untile planner; a fence hitch that made nvc0 translations points at the driver translating at first draw (glthread worker); one
   that made nothing is the GPU or the worker's queue. Emulator run 464: plan = untile, fence made nothing.
+- **But first check the replay was the cause (build 259):** a hitch whose replay is under 30 % of the time lost is the game's own
+  time (the tool files it as "outside the replay (game)"); read its file reads and busiest thread. On the console that was
+  39-50 % of the time lost (streaming loads, decompression workers 8244C688), and it had been read as fence/plan/GPU wait.
 
 ## Tools added for these
 

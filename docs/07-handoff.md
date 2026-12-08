@@ -13,6 +13,9 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   answers: hitches by cause vs 251p/252p (`tools/hitch_causes.py`), what fence hitches made, whether plan hitches are untile.
   Dropped after checking the record: nvc0 pre-warm draw, the pipeline `$`, the GPU bench (done), TCS's packed program file.
   Open: the nvc0 table's 16 MB cap needs our own Mesa build (the libraries are in the TCS checkout).
+  **Re-read (build 259):** fence/plan/GPU-wait hitches were the game's own time (streaming loads: decompression workers
+  8244C688, XAudio); console hitch time = programs 52/35 % + game 39/50 %. Next for the game part: host zlib for the guest's
+  inflate (sub_8244B640), not started. `LSWTCS_GAMEARGS` passes engine switches (SOAKTEST showed nothing).
 - **Debug strings (progress log, build 258 section):** no debug menu; engine switches (`SOAKTEST` likely dead); level-script
   commands `GoToNewLevel`/`CompleteLevel` at 0x82F0D204. To test later levels in the emulator, use a save with levels unlocked.
 - **Heap (progress log "Who holds the heap"):** `[BIGSITES]` maps the big blocks: guest window 598 MB, Mesa buffers 553 (the

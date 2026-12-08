@@ -4284,3 +4284,29 @@ saying whose.
   - Level-file flags `test_level` and `autotest_ignore` (0x821CFDB0/0x821CFE10), and a stats overlay's format strings (DrawCalls,
     GPU/CPU ms, texture and render-target memory) near 0x82046E00; how to turn the overlay on is not known.
   - The practical route to test later levels in the emulator: a save with the levels unlocked, then the game's level select.
+
+## Hitches re-read: fence, plan and GPU wait were the game's own time; the engine's switches tried; build 259 (8 December 2026, run 467)
+
+- **`tools/hitch_causes.py` corrected:** a hitch whose replay took under 30 % of the time lost was not caused by the replay; it
+  was filed under its largest (small) replay part. Run 466: "resolve 2.5" lines with 193 ms lost, the job workers busy and
+  2-4 MB read from files. Those now go under "outside the replay (game)".
+- **Re-read (time lost in hitches):**
+
+  | Session | programs | outside the replay (game) | the rest |
+  |---|---|---|---|
+  | console 251p play (161 s lost) | 52 % | 39 % | 9 % (upload 3, texup 1, resolve 1, ...) |
+  | console 252p Hobbiton (15.9 s) | 35 % | 50 % | 15 % (bind 9, ...) |
+  | emulator run 466 (26.2 s) | 3 % | 72 % | 25 % (decode 7, ...) |
+
+  The earlier "fence 14-23 %, plan 9-15 %, GPU wait 7-12 %" were this game time. The renderer's own stutter on the console is
+  the program builds (builds 254-258); the rest is the game.
+- **What the game hitches hold** (console, both sessions): 60 % of their time in intervals with over 500 KB read from files
+  (median ~1 MB); the busiest thread in them is the decompression job workers (entry 8244C688, DEFLATE via sub_8244B640; off the
+  turn since build 204, state x) in 251p 24.5 s, then XAudio (82CD4B40) 22.6 s, the GPU thread 82D1CB50 8.3 s. So streaming
+  loads. Next candidate: a native (host zlib) replacement of the guest's inflate call, if its state can be mapped; not started.
+- **Build 259, `LSWTCS_GAMEARGS="..."`:** a strong `sub_8277A600` (main) prints the game's own argv (`[GAMEARGS] main: argc 0,
+  argv 00000000`: the game gets none) and, when set, passes the listed switches (argv and strings built on the guest stack).
+- **Run 467** (emulator, `play --secs 45`, build 259, `LSWTCS_GAMEARGS=SOAKTEST BGPROCDEBUGDRAW`; ELF
+  `keep/lotr-build259-emu.elf`): both added, the same four levels at the same frames (2,508 / 3,826 / 6,211 / 8,194 vs run 466's
+  2,5xx-8,2xx), 234 s, 0 crash lines. No change seen: consistent with `SOAKTEST` being unread; `BGPROCDEBUGDRAW`'s effect, if any,
+  was not looked for in a picture. Not worth more time; the switch stays for later tries.
