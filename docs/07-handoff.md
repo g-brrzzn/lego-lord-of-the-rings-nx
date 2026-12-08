@@ -5,6 +5,9 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 
 ## Where it stands
 
+- **Console 260p, cold session (progress log, 8 December):** native inflate 0.30 against 0.97 ms a call (3.2x); the game's hitch
+  time -60 % against 251p; programs 85 % of the time lost because both shader caches started empty (~630 ms a program). Waiting
+  for a warm second session on the same card.
 - **Stutters (progress log, builds 254-258):** the console's hitch time was programs 53/35 %, fence 14/23 %, plan 9/15 %. Done:
   shader caches in `sdmc:/lotr/mesacache` (254; the first console session after it is cold), LOTR's level names (255), the
   level's saved programs below the memory floor and re-read from the card (256), `LSWTCS_GLWAITMS` bounded wait (257, default

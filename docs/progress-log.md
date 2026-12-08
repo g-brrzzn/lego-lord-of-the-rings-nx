@@ -4341,3 +4341,23 @@ saying whose.
   Prologue levels, 589 s, 0 crash lines, 10,525 decompressions native (0.254 ms each), 0 fell back; "timeout" only from the
   `level` kind's 3,000-draw criterion, as run 465. **Staged** (replaces 258p; env.txt unchanged; read-me in Portuguese, 258p's
   in `keep/LEIA-ME-258p.md`).
+
+## Console session of build 260p: the native inflate 3.2x faster, the game's hitches -60 %; a cold shader session (8 December 2026)
+
+Gabriel, handheld, about 8 min (frames.log 9,745 frames): the Prologue's intro, the open world (Hobbiton, BuckleBerry, Bree), Black
+Rider story. Archived `private/runs/console-cold-build260p` (ELF hardlinked). 0 crash lines, no crash.log.
+- **Native inflate on the console:** 17,322 calls, all native (506.7 MB out), 0 fell back, **0.300 ms a call** against 0.973 ms
+  (251p) and 0.886 (252p) for the guest's code: **3.2x**, ~11.6 s of turn time saved over these calls.
+- **Hitches by cause (`tools/hitch_causes.py`, 205.5 s lost):** programs 174.9 s (85 %), the game's own 24.8 s (12 %), the rest
+  ~6 s. Against 251p (161 s: programs 83.2, game 62.5) the **game part fell 60 %** over a session of similar length (different
+  places and story: suggestive, but the size is large and matches the inflate's cut).
+- **Why programs rose: the first session after build 254 starts cold, as expected, and costs more than thought.** Both caches
+  in `sdmc:/lotr/mesacache` were empty (`[NVC0DISK] 0 translations loaded`); the boot queue held 2,328 saved programs; each
+  program took **~630 ms of worker time** (1,235 built in 778.8 s) against 115 ms in 251p, which reused 1,934 translations from
+  TCS's file. The two workers spent the session on the queue; single builds the frame waited for took 357-739 ms (`[GLWAIT]`).
+  Saved this time: `[NVC0DISK] 1213 saved this session`, `[NVC0DEDUP] ... 5877 KB kept` (well below the 16 MB cap).
+- **Level names on the console:** 0 levels known at start (first session with build 255+); each open-world part is named
+  (`MiddleEarth\MiddleEarth_A\Hobbiton`, `...\Bree`, `...\BuckleBerry`, their `Essential` / `Patch` / `Incidental` layers).
+- **Frames/s by draw band (`tools/fps_by_draws.py`):** within the noise of 251p/252p (2,000-2,499: 34.5 vs 35.4/36.6; 5,000-5,499:
+  18.4 vs 19.1/19.3); 4,000-4,499 26.2 vs 22.0/21.2 on 43 s against ~20 s, not shown. These builds aim at hitches, not steady frames.
+- **Next:** a second session on the same card (warm caches) decides the program part; the level lists are now saved too.
