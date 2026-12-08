@@ -4247,3 +4247,40 @@ saying whose.
   6 %. Plan hitches are the untile planner (9.1 of their plan ms); fence hitches made almost nothing (0.3 textures, 0 nvc0
   translations, 0 buffers); nvc0 translations came from the disk file (0 new: the dedup-miss counter stayed 0 all run, so it may
   not count what is translated; unverified). The emulator's hitches are not the console's: the console session decides.
+
+## Saved programs built during loading screens and menus; ideas checked and dropped; debug strings; build 258 (8 December 2026, runs 465-466)
+
+- **Run 465** (`level`, PGO build 257p, NACP 0.0.1-r257p; ELF `keep/lotr-build257p.elf`): the four Prologue levels named in order,
+  589 s, 27,809 frames, 0 crash lines; "timeout" only because the `level` kind waits for 3,000+ draws for 8 s and this run's
+  PrologueB stayed near 2,300.
+- **Build 258, `LSWTCS_GLLOADHELP` (default 1):** while `g_frame_light` is set (a loading screen or a menu, the [MENUPROBE] rules),
+  compile worker 1 (the frame-wait helper on core 0 at 0x3B, or on core 3 when the meter sends it home) also builds saved programs
+  nobody has asked for, from the back of the queue (the front is what the next scene asks for; worker 0 takes it). `[GLPROG]
+  worker 1 built N saved programs during loading screens and menus so far` every 32.
+- **Run 466** (emulator, `play --secs 60`, build 258, ELF `keep/lotr-build258-emu.elf`): 225+ programs built that way, 0 crash
+  lines, 249 s, the same levels. Program hold per 30 s window 7/0/0/... ms; not compared load-matched, so suggestive only.
+- **PGO build 258p** (NACP 0.0.1-r258p, NRO 812b9f8c..., 58,574,674 bytes; ELF `keep/lotr-build258p.elf`): staged (below).
+- **Stutter ideas checked against the record and dropped:**
+  - a dummy draw to make nvc0 translate before first use: nvc0 translates at program creation (`nvc0_program_translate` at
+    create time, mesa_dedup_edits.py), on the compile workers, not at first draw; run 464's fence hitches made no translations;
+  - the two-frames-in-flight pipeline: measured on the console as state `$` (245p): frames/s equal, Mesa's worker +7-8 ms CPU, one
+    frame of input latency (progress log, "The pipeline `$` cut nothing");
+  - the GPU bench: done in gameplay 15 (trivial pixel shaders -19.6, resolves off -7.6 ms of 43.6); its follow-ups are in
+    `docs/08-plan-30fps-handheld.md`;
+  - one packed file of saved programs (TCS log141): TCS's five-launch A/B (their run 131) found the menu stalls do not follow
+    the reads (a handheld submit effect, cause unknown); not ported.
+  - Still open: the nvc0 table's 16 MB cap (mesa_dedup_edits.py / mesa_nvc0disk_edits.py) needs a Mesa rebuild; the Mesa
+    libraries are built in the TCS checkout, which this project does not write to, so it needs a Mesa build of our own first.
+- **Debug strings in the executable (image.bin, Gabriel's question):** no debug menu, `LoadLevel`, `DebugMenu` or god mode.
+  - `LevelSelect*` are the game's own level-select pages (unlocked levels only).
+  - The engine's command-line switches: `main` is `sub_8277A600(argc, argv)`, `sub_8244E450` stores them at 0x82F5025C/60,
+    `sub_8243F158` matches `CATCHCODECULL`, `SOAKTEST`, `DVPORT N`, `DVACTIVE`, `NOTMSERVER`, `TMSERVER_NOFILESERVER`, `TMSERVER`,
+    `SPLASHTOP`, `DISABLEANIMLOAD`, `BGPROCDEBUGDRAW` (strings 0x82046F14-0x82046F90). `SOAKTEST` only sets the byte
+    0x82F517BC (base 0x82F50210 + 5548) and no load of that offset was found in the generated code: likely dead in this build
+    (an indirect read is not ruled out).
+  - The level scripts' command table at 0x82F0D204 (name, function): `GoToNewLevel` 82B81308, `CompleteLevel` 82A74B40,
+    `SetCheckPoint` 82A74B50, `PlayCutscene` 82A746F8, `GoThroughDoor` 82B3E890 (its arguments `level=N`, `freeplay_level=N`,
+    `cutscene=name`, `builder`). Calling them from the runtime would need a script context: not tried.
+  - Level-file flags `test_level` and `autotest_ignore` (0x821CFDB0/0x821CFE10), and a stats overlay's format strings (DrawCalls,
+    GPU/CPU ms, texture and render-target memory) near 0x82046E00; how to turn the overlay on is not known.
+  - The practical route to test later levels in the emulator: a save with the levels unlocked, then the game's level select.

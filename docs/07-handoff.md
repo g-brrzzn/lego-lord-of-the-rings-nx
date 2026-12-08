@@ -1,10 +1,20 @@
-# Handoff: where the work stands and where it goes next (8 December 2026, build 253: XMA contexts on demand, [BIGSITES])
+# Handoff: where the work stands and where it goes next (8 December 2026, build 258: stutter work, staged 258p)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **Stutters (progress log, builds 254-258):** the console's hitch time was programs 53/35 %, fence 14/23 %, plan 9/15 %. Done:
+  shader caches in `sdmc:/lotr/mesacache` (254; the first console session after it is cold), LOTR's level names (255), the
+  level's saved programs below the memory floor and re-read from the card (256), `LSWTCS_GLWAITMS` bounded wait (257, default
+  off until the console says), `[HITCH]` lines with plan parts and what each interval made (257), worker 1 building saved
+  programs during loading screens and menus (258, `LSWTCS_GLLOADHELP`). **Staged: 258p** (NRO 812b9f8c). Its console session
+  answers: hitches by cause vs 251p/252p (`tools/hitch_causes.py`), what fence hitches made, whether plan hitches are untile.
+  Dropped after checking the record: nvc0 pre-warm draw, the pipeline `$`, the GPU bench (done), TCS's packed program file.
+  Open: the nvc0 table's 16 MB cap needs our own Mesa build (the libraries are in the TCS checkout).
+- **Debug strings (progress log, build 258 section):** no debug menu; engine switches (`SOAKTEST` likely dead); level-script
+  commands `GoToNewLevel`/`CompleteLevel` at 0x82F0D204. To test later levels in the emulator, use a save with levels unlocked.
 - **Heap (progress log "Who holds the heap"):** `[BIGSITES]` maps the big blocks: guest window 598 MB, Mesa buffers 553 (the
   512 MB `g_shm` mirror), textures/RTs 352, thread stacks ~190 (8 MB each), XMA decoders 182 (now ~20 with build 253), Mesa screen
   64. Build 253 staged (NRO b69ee4fd). Next candidates: which threads could take smaller stacks; whether `g_shm` can cover less.

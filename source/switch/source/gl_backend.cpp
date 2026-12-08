@@ -1049,6 +1049,12 @@ void compile_worker_main(int index) {
         return;
     }
     static const bool helper_only = [] { const char* e = getenv("LSWTCS_GLWORKER1"); return !(e && !strcmp(e, "always")); }();
+    // Build 258: LSWTCS_GLLOADHELP (default 1): while the frames are light (a loading screen or a menu, g_frame_light), worker 1,
+    // otherwise only the frame-wait helper, also builds saved programs nobody has asked for, from the back of the queue (the
+    // front is what the next scene asks for first, and worker 0 takes it). On core 0 at the lowest priority it only gets what
+    // the loading guest threads leave idle. Console 251p: waiting for programs was 53 % of the time lost in hitches.
+    static const bool load_help = env_on("LSWTCS_GLLOADHELP", true);
+    static uint32_t load_built = 0;
     for (;;) {
         // On core 3 worker 1 builds saved programs nobody has asked for yet; sent home by the meter, it is the frame-wait helper
         // again. log102: run 108's title screen waited 2.4 s for 5 programs while worker 1 had taken some of them and used 0.1 % of
@@ -1058,6 +1064,7 @@ void compile_worker_main(int index) {
         const bool core3_bg = index == 1 && on_core3 && lsw_core3_active();
         const bool helper = index == 1 && helper_only && !core3_bg;
         std::pair<uint64_t, ProgSources> job;
+        bool light_bg = false;   // build 258: taken from the back during a loading screen or a menu
         {
             std::unique_lock<std::mutex> lk(g_prog_mtx);
             if (core3_bg) {   // own condition variable, as the helper: a notify_one for a requested job must reach worker 0
@@ -1076,8 +1083,26 @@ void compile_worker_main(int index) {
                     if (!picked) g_prog_cv1.wait_for(lk, std::chrono::milliseconds(50));
                 }
             } else if (helper) {   // own condition variable: a notify_one for a new job always reaches worker 0
-                while (g_prog_queue.empty() || !g_prog_frame_wait.load(std::memory_order_relaxed))
+                for (;;) {
+                    if (!g_prog_queue.empty() && g_prog_frame_wait.load(std::memory_order_relaxed)) break;
+                    if (load_help && g_frame_light.load(std::memory_order_relaxed)) {   // build 258: a loading screen or a menu
+                        for (auto q = g_prog_queue.rbegin(); q != g_prog_queue.rend(); ++q) {
+                            auto e = g_prog_entries.find(q->first);
+                            if (e == g_prog_entries.end() || e->second.requested || e->second.state != kProgQueued) continue;
+                            job = std::move(*q);
+                            g_prog_queue.erase(std::next(q).base());
+                            light_bg = true;
+                            break;
+                        }
+                        if (light_bg) break;
+                    }
                     g_prog_cv1.wait_for(lk, std::chrono::milliseconds(50));
+                }
+                if (light_bg && ++load_built % 32 == 1) {
+                    printf("[GLPROG] worker 1 built %u saved programs during loading screens and menus so far (LSWTCS_GLLOADHELP)\n",
+                           load_built);
+                    fflush(stdout);
+                }
             } else {
                 // log79: while the saved-program reader runs (0x2D, as this worker), only programs the game asked for (they are at the
                 // front), so the reader gets this core whenever the SD card answers. Run 79: sharing it, the reader took 131 s.
@@ -1088,7 +1113,7 @@ void compile_worker_main(int index) {
                     return it == g_prog_entries.end() || it->second.requested || it->second.state != kProgQueued;
                 });
             }
-            if (!core3_bg) {
+            if (!core3_bg && !light_bg) {
                 job = std::move(g_prog_queue.front());
                 g_prog_queue.pop_front();
             }
