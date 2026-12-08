@@ -237,17 +237,27 @@ extern "C" void lsw_xma_async_set(int on) { g_kick_async.store(on != 0, std::mem
 extern "C" void lswtcs_fncount(int id) { if (id >= 0 && id < 8) ++g_fn[id]; }
 
 // base = g_base; ctx_va = guest VA of a 320*64-byte, 256-aligned block in physical memory.
+static uint32_t g_made = 0;
+// Builds context i (its ffmpeg decoder) and publishes it; false if Setup failed.
+static bool make_context(uint32_t i) {
+    auto* c = new xe::apu::XmaContextNew();
+    if (c->Setup(i, g_mem, g_first + i * 64)) { dbg_ram("[XMA] context %u setup FAILED\n", i); delete c; return false; }
+    __atomic_store_n(&g_ctx[i], static_cast<xe::apu::XmaContext*>(c), __ATOMIC_RELEASE);
+    ++g_made;
+    return true;
+}
+
 extern "C" int lswtcs_xma_init(uint8_t* base, uint32_t ctx_va) {
     if (g_mem) return 1;
     g_xbase = base;
     g_mem = new xe::Memory(base);
     g_first = ctx_va;
     lsw_guest::fill(ppc_view_base[ctx_va >> 29] + ctx_va, 0, kContextCount * 64);  // folded (single-view)
-    for (uint32_t i = 0; i < kContextCount; ++i) {
-        auto* c = new xe::apu::XmaContextNew();
-        if (c->Setup(i, g_mem, ctx_va + i * 64)) { dbg_ram("[XMA] context %u setup FAILED\n", i); delete c; continue; }
-        g_ctx[i] = c;
-    }
+    // Build 253: contexts are made when the game first allocates them (lswtcs_xma_alloc), not all 320 here. Each one's ffmpeg
+    // decoder holds ~0.6 MB; the emulator's play run had 286 of them alive for 182 MB ([BIGSITES]) while the game keeps about 25
+    // allocated at a time (lowest free index first). LSWTCS_XMALAZY=0: all at boot, as before.
+    static const bool lazy = [] { const char* e = getenv("LSWTCS_XMALAZY"); return !(e && e[0] == '0'); }();
+    for (uint32_t i = 0; i < kContextCount && !lazy; ++i) make_context(i);
     // Registers the game READS: ContextArrayAddress (lwbrx -> stored little-endian).
     uint32_t phys = ctx_va & 0x1FFFFFFFu;
     lsw_guest::store<uint32_t>(base + kMmioBase + kRegContextArrayAddress * 4, phys);
@@ -262,7 +272,14 @@ extern "C" uint32_t lswtcs_xma_alloc() {
     std::unique_lock<std::mutex> lk(g_alloc_mx, std::defer_lock);
     lsw_guest::lock_host(lk);
     for (uint32_t i = 0; i < kContextCount; ++i)
-        if (!g_used[i] && g_ctx[i]) { g_used[i] = true; g_ctx[i]->set_is_allocated(true); mask_set(g_alloced, i); return g_first + i * 64; }
+        if (!g_used[i] && (g_ctx[i] || make_context(i))) {
+            g_used[i] = true; g_ctx[i]->set_is_allocated(true); mask_set(g_alloced, i);
+            static uint32_t logged = 0;
+            if (g_made > logged && (g_made <= 8 || g_made % 8 == 0)) {
+                logged = g_made; printf("[XMA] %u contexts made so far (highest index in use %u)\n", g_made, i); fflush(stdout);
+            }
+            return g_first + i * 64;
+        }
     return 0;
 }
 

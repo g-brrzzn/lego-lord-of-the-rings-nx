@@ -4140,3 +4140,42 @@ Logs `private/runs/console-hobbiton-build252p` (ELF hardlinked, LZX).
   skipped from the warm-up below `LSWTCS_GLKEEPMB`; a later request compiles them. Not a missing draw (the 251p session showed 0, likely
   because its memory fell below the floor only after the warm-up had finished; not checked).
 - Not reached: the texture-upload crash (no new areas loaded), cutscenes.
+
+## Who holds the heap: big-block call sites ([BIGSITES]); XMA contexts made on demand (-110 to -205 MB); build 253 (8 December 2026, runs 454-456)
+
+The console sessions run with ~150-360 MB of 3,089 MB heap free; the play session of 251p crashed at 826 s in a texture upload
+with ~147 MB free. `[HEAPGL]` said 2,006 MB were already in big blocks (>= 64 KB) at replay 150 and 2,331 MB at the end, without
+saying whose.
+- **`[BIGSITES]` (`LSWTCS_BIGSITES=1`, or =N for the top N; off by default):** every big block (rpmalloc_switch.c, `lsw_big_alloc`)
+  records its call site: the first 7 return addresses of the x29 frame chain above the allocator, read only inside the thread's
+  own stack mapping (svcQueryMemory once per thread). Sites keep live bytes/blocks, peak and totals; printed at replay 150 and
+  every 1,500 as offsets from `_start` (symbolise with addr2line). The header grew from 32 to 48 bytes (the site index).
+- **Run 454** (emulator, `play --secs 90`, build 253 without the XMA change; ELF `keep/lotr-build253-emu.elf`): level at 189 s,
+  0 crash lines; 2,239 MB live in big blocks at replay 10,500 (211 sites). Top holders:
+  | MB | blocks | site |
+  |---|---|---|
+  | 598 | 3 | `lsw_switch_guest_window` (the 360's memory) |
+  | 553 | 4 | Mesa buffer objects from `st_bufferobj_data` (the 512 MB `g_shm` SSBO mirror of guest memory, and others) |
+  | 352 | 191 | Mesa textures and render targets (`nvc0_miptree_create`) |
+  | 128+16+16+8x | 16+ | thread stacks (8 MB each, `kMinStack`: guest recursion needs them) |
+  | 127+40+15 | 286+320+34 | **XMA: 320 ffmpeg decoder contexts made at boot** (`XmaContextNew::Setup`) |
+  | 64 | 1 | Mesa screen (code segment etc.) |
+  | 25 | 22 | texture staging (`nvc0_miptree_transfer_map`) |
+  | 20-21 | 1-2 | the record path's draw vectors (`gpu_record_draw`) |
+- **XMA contexts on demand (build 253, `LSWTCS_XMALAZY=0` = all at boot as before):** the game allocates the lowest free context
+  and keeps about 25 at a time (`[XMAALLOC]` creates minus releases), so contexts are made in `lswtcs_xma_alloc` when first
+  handed out (published with a release store; the worker already skips empty slots). `[XMA] N contexts made so far`.
+- **Run 455** (emulator, same `play`, build 253 with it; ELF `keep/lotr-build253b-emu.elf`): level at 210 s, 0 crash lines, sound
+  played (50,634 buffers, 24 contexts allocated at the end); **32 contexts made**; big blocks 2,082-2,091 MB (-150 MB). Heap in use
+  at matched replays: 1,500: 2,312 vs 2,470 MB (-158); 6,000: 2,561 vs 2,766 (-205); 10,500: 2,682 vs 2,794 (-112). One run each,
+  program counts not identical: suggestive for the size, the cut itself (~0.6 MB x 288 contexts) is structural.
+- **Not cut:** thread stacks (guest calls are host calls; which threads could take less is not known), the `g_shm` mirror (the
+  game's physical allocations reach ~495 MB of the 512), Mesa textures (real content).
+- **Run 456** (`level`, PGO build 253p, NACP 0.0.1-r253p): level at 172 s, 0 crash lines. Staged (handheld, long play, listen for
+  missing sounds): NRO b69ee4fd... (ELF `private/console/keep/lotr-build253p.elf`), env.txt unchanged; read-me
+  `private/console/LEIA-ME.md` (252p's in `keep/LEIA-ME-252p.md`).
+- **Disk cleanup (8 December 2026, Gabriel's OK):** emulated-SD log folders deleted only where every file had an identical copy
+  (SHA-1) in `private/runs` or `private/emu-runs` (470 folders, 12.9 GB); the NROs inside `private/runs` deleted (99, the ELFs
+  stay); 102 byte-identical ELFs replaced by hardlinks (SHA-256); `build/switch-pgo`, `build/vsstale` and two stale side-session
+  worktrees removed (their branches kept; their work is in main); `private/runs`, `keep` and `emu-runs` LZX-compressed.
+

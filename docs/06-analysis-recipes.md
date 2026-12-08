@@ -560,6 +560,16 @@ what it showed, and why it works.
   changes: no lines = standing still) before reading a fast stretch as play.
 - **Say what is unproven:** which area a stretch is, unless a capture, `[LOADEP]` or the player's notes name it.
 
+## 52. Who holds the heap: `[BIGSITES]` call sites of big blocks, then symbolise the chains (build 253)
+
+- **When:** heap free is low and `[HEAPGL]` "big blocks from newlib" is most of the heap in use.
+- **How:** run with `LSWTCS_BIGSITES=40` (emulator `quick_test.py play --env LSWTCS_BIGSITES=40` is enough: the bulk is there
+  from boot), take the last `[BIGSITES]` table, and pass each line's offsets to
+  `aarch64-none-elf-addr2line -f -C -e <elf>` (in devkitPro's msys2 `/opt/devkitpro/devkitA64/bin`). The frames after the allocator
+  name the owner (a Mesa path, ffmpeg's `av_malloc`, `threadCreate` for stacks, our own vectors).
+- **Read it with the counts:** "N blocks, M made" tells a one-time pool (made = live) from churn (made >> live); a site with many
+  equal blocks made at boot (build 253: 320 XMA decoders, ~25 used) is a candidate for making on demand.
+
 ## Tools added for these
 
 | Tool | What it does |

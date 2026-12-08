@@ -191,7 +191,8 @@ extern "C" void lsw_nvc0_disk_flush() __attribute__((weak));   // mesa_nvc0disk_
 extern "C" void lsw_nvc0_work_stats(unsigned long long* draws, unsigned long long* vertices, unsigned long long* vp_bytes,
                                     unsigned long long* fp_bytes) __attribute__((weak));   // mesa_work_edits.py (log111)
 extern "C" unsigned lswtcs_gil_ctr;   // kernel_stubs.cpp: +1 at every guest function entry
-extern "C" void lsw_big_alloc_stats(size_t* bytes, size_t* count) __attribute__((weak));   // rpmalloc_switch.c (LSW_RPMALLOC)
+extern "C" void lsw_big_alloc_stats(size_t* bytes, size_t* count) __attribute__((weak));
+extern "C" void lsw_big_sites_dump(FILE* out, unsigned top, const char* tag) __attribute__((weak));   // build 253, LSWTCS_BIGSITES   // rpmalloc_switch.c (LSW_RPMALLOC)
 extern "C" void lsw_bo_pool_stats(uint64_t* hits, uint64_t* misses, uint64_t* kept, uint64_t* dropped, uint64_t* bytes,
                                   int* state, uint64_t* made) __attribute__((weak));   // bo_check.cpp (log78)
 // log81 (bo_check.cpp): the pool's demand by storage kind (saved in bopool.bin), the per-replay refill, GPU submit times.
@@ -6120,6 +6121,14 @@ PresentSrc replay() {
                    g_prog_compiled - prog0, g_tex_created - tex0, split, (unsigned long long)((ml_ns - ml_ns0) / 1000000),
                    (unsigned long long)(ml_cont - ml_cont0), (unsigned long long)(ml_calls - ml_calls0),
                    (unsigned long long)((g_sync_wait_ns - sync0) / 1000000), g_long_sync_used ? longs : " none");
+            fflush(stdout);
+        }
+    }
+    {   // build 253: who holds the big heap blocks (LSWTCS_BIGSITES=1; =N prints the top N, default 25), at replay 150 and every 1500
+        static const unsigned bigsites = [] { const char* e = getenv("LSWTCS_BIGSITES"); return e ? unsigned(atoi(e) > 1 ? atoi(e) : (atoi(e) == 1 ? 25 : 0)) : 0u; }();
+        if (bigsites && lsw_big_sites_dump && (g_replays == 150 || g_replays % 1500 == 0)) {
+            char tag[48]; snprintf(tag, sizeof tag, "replay %llu", (unsigned long long)g_replays);
+            lsw_big_sites_dump(stdout, bigsites, tag);
             fflush(stdout);
         }
     }

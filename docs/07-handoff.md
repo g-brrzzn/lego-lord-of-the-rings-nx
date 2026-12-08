@@ -1,10 +1,13 @@
-# Handoff: where the work stands and where it goes next (7 December 2026, build 252: crash context; 251 fixed the black cutscenes)
+# Handoff: where the work stands and where it goes next (8 December 2026, build 253: XMA contexts on demand, [BIGSITES])
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **Heap (progress log "Who holds the heap"):** `[BIGSITES]` maps the big blocks: guest window 598 MB, Mesa buffers 553 (the
+  512 MB `g_shm` mirror), textures/RTs 352, thread stacks ~190 (8 MB each), XMA decoders 182 (now ~20 with build 253), Mesa screen
+  64. Build 253 staged (NRO b69ee4fd). Next candidates: which threads could take smaller stacks; whether `g_shm` can cover less.
 - **Latest (progress log "Console play session of build 251p"):** cutscenes fixed on the console (3D LUT, build 251); 0 over-reads
   in 75 checked frames (fans: build 250's memexport fix, second clean session). Speed handheld while playing: ~27.9 frames/s at the
   open world's draw count (~3,400), ~34.8 at ~2,300 draws (a story level, most likely). **Open: a crash at 826 s** in Mesa's
