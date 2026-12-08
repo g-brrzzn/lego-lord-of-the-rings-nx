@@ -49,6 +49,7 @@ using namespace xe::gpu;
 // Geometry shaders for point / rectangle / quad lists: SPIR-V from Xenia's Vulkan generator
 // (gl_geometry.cc).
 std::vector<unsigned int> lsw_build_geometry_shader_spirv(uint32_t key);
+extern uint8_t* g_base;   // the guest memory base (runtime main.cpp); [SHADERNEW] addresses
 
 namespace {
 
@@ -168,10 +169,23 @@ SpirvShader* get_shader(Bridge& b, xenos::ShaderType type, const uint32_t* ucode
         // port and not in Xenia (dump_shaders) belong to effects the port switches on by itself (Episode 2 hub
         // jukebox already lit, 2026-10-10). Since log109 also the time of the analysis, which the translation cache
         // (gl_xlate_cache.cc) does not save.
-        printf("[SHADERNEW] swap %llu %s %016llX (%u dwords), analysis %.2f ms\n", (unsigned long long)g_geom_swaps_pub,
+        // LOTR build 262: the guest address too (the executable's image starts at 0x82000000; below it, loaded data).
+        printf("[SHADERNEW] swap %llu %s %016llX (%u dwords) at %08X, analysis %.2f ms\n", (unsigned long long)g_geom_swaps_pub,
                type == xenos::ShaderType::kPixel ? "PS" : "VS",
                (unsigned long long)XXH3_64bits(ucode_be, size_t(dwords) * 4u), dwords,
+               g_base ? uint32_t(reinterpret_cast<const uint8_t*>(ucode_be) - g_base) : 0u,
                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        // LOTR build 262, research: LSWTCS_UCODEDUMP=1 appends each new shader's microcode (type, dwords, bytes as in guest
+        // memory) to sdmc:/lotr/ucode_dump.bin, to find where the game keeps its shaders (tools/ucode_where.py).
+        static const bool dump = [] { const char* e = getenv("LSWTCS_UCODEDUMP"); return e && e[0] == '1'; }();
+        if (dump) {
+          if (FILE* f = fopen("sdmc:/lotr/ucode_dump.bin", "ab")) {
+            const uint32_t hdr[2] = {type == xenos::ShaderType::kPixel ? 1u : 0u, dwords};
+            fwrite(hdr, sizeof hdr, 1, f);
+            fwrite(ucode_be, 4, dwords, f);
+            fclose(f);
+          }
+        }
     }
     raw = sh.get();
     b.shaders.emplace(key, std::move(sh));

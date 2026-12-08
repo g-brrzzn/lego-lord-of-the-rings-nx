@@ -219,6 +219,48 @@ PFN_BufferStorage p_glBufferStorage = nullptr;   // GL 4.4 / ARB_buffer_storage 
 #define GL_DYNAMIC_STORAGE_BIT 0x0100
 #endif
 
+// Build 262: LSWTCS_NEWPLAYER=1 plays as a new player would, without touching the real data: the shader caches, the program
+// list (glprogs2) and bopool.bin go to sdmc:/lotr/newplayer, emptied at every boot, and the old caches are not brought over.
+// For testing the first session again and again (the console's cold 260p session cost ~630 ms a program).
+std::string g_data_prefix;   // "" (the game folder) or "sdmc:/lotr/newplayer/"
+std::string g_proglist_dir = "glprogs2";
+constexpr const char* kNewPlayerDir = "sdmc:/lotr/newplayer";
+
+// Deletes a folder's files and subfolders (the folder itself stays); returns the files removed.
+unsigned empty_tree(const std::string& dir) {
+    unsigned n = 0;
+    DIR* d = opendir(dir.c_str());
+    if (!d) return 0;
+    std::vector<std::string> subdirs, files;
+    while (dirent* e = readdir(d)) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        const std::string path = dir + "/" + e->d_name;
+        struct stat st;
+        if (stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) subdirs.push_back(path);
+        else files.push_back(path);
+    }
+    closedir(d);
+    for (const auto& f : files) if (remove(f.c_str()) == 0) ++n;
+    for (const auto& sd : subdirs) { n += empty_tree(sd); rmdir(sd.c_str()); }
+    return n;
+}
+
+bool new_player_setup() {
+    if (!env_on("LSWTCS_NEWPLAYER", false)) return false;
+    mkdir("sdmc:/lotr", 0777);
+    mkdir(kNewPlayerDir, 0777);
+    const unsigned removed = empty_tree(kNewPlayerDir);
+    const std::string cache = std::string(kNewPlayerDir) + "/mesacache";
+    mkdir(cache.c_str(), 0777);
+    setenv("MESA_GLSL_CACHE_DIR", cache.c_str(), 1);   // over env.txt too
+    g_data_prefix = std::string(kNewPlayerDir) + "/";
+    g_proglist_dir = g_data_prefix + "glprogs2";
+    printf("[NEWPLAYER] on: shader caches, program list and bopool.bin in %s, emptied (%u files removed); the real ones are not used\n",
+           kNewPlayerDir, removed);
+    fflush(stdout);
+    return true;
+}
+
 // Build 261: the shader caches of sdmc:/lswtcs/mesacache (the folder before build 254, shared with the TCS port) brought over
 // to sdmc:/lotr/mesacache. Console session of 260p (the first with the new folder): both caches empty, ~630 ms of worker time
 // per program against ~33 ms in 252p (3,705 nvc0 translations loaded, 1,111 used), 175 s lost to programs. Nothing is
@@ -397,10 +439,12 @@ bool egl_init() {
     // 16 MB in-memory table at boot ([NVC0DEDUP] 16383 KB kept), so the ~1,150 new translations of each session were never kept
     // nor saved ([NVC0DISK] 0 saved) and were made again every session. In the emulator the folder did not exist at all (nothing
     // made sdmc:/lswtcs), so neither cache wrote. MESA_GLSL_CACHE_DIR in env.txt still wins (the old folder: sdmc:/lswtcs/mesacache).
-    mkdir("sdmc:/lotr", 0777);
-    mkdir("sdmc:/lotr/mesacache", 0777);
-    setenv("MESA_GLSL_CACHE_DIR", "sdmc:/lotr/mesacache", 0);
-    migrate_old_caches();   // build 261
+    if (!new_player_setup()) {   // build 262
+        mkdir("sdmc:/lotr", 0777);
+        mkdir("sdmc:/lotr/mesacache", 0777);
+        setenv("MESA_GLSL_CACHE_DIR", "sdmc:/lotr/mesacache", 0);
+        migrate_old_caches();   // build 261
+    }
     // The compile benchmark (gl_bench) measures the full pipeline: no cache hits.
     if (env_on("LSWTCS_GLBENCH", false)) setenv("MESA_GLSL_CACHE_DISABLE", "true", 1);
     // Xenos 0 * anything = 0 by Maxwell's FMZ multiply (switch/mesa/mesa_fmz_edits.py) instead of
@@ -635,7 +679,9 @@ bool prog_wait_mode() {
 // once) finds its programs already built by the workers in spare CPU time. =0 turns it off.
 // Bump when the generated GLSL changes for every program (saved sources from older generators would be compiled
 // at every boot for nothing): glprogs2 = pixel shaders without `precise` (2026-10-09). Old folders are left alone.
-#define LSW_PROGLIST_DIR "glprogs2"
+// Build 262: g_proglist_dir (defined with egl_init) moves with LSWTCS_NEWPLAYER.
+#define LSW_PROGLIST_DIR g_proglist_dir.c_str()
+void note_build_ns(uint64_t dt);   // build 262, with prog_wait_budget_ms
 bool prog_list_on() {
     static const bool on = env_on("LSWTCS_GLPROGLIST", true);
     return on;
@@ -695,7 +741,7 @@ bool program_binary_store(uint64_t ckey, GLuint prog) {
 // Program list on the SD card: "LSWS", 3 lengths, then the three sources.
 void program_list_save(uint64_t ckey, const ProgSources& s) {
     char path[64], tmp[72];
-    snprintf(path, sizeof path, LSW_PROGLIST_DIR "/%016llX.glsl3", (unsigned long long)ckey);
+    snprintf(path, sizeof path, "%s/%016llX.glsl3", LSW_PROGLIST_DIR, (unsigned long long)ckey);
     struct stat st;
     if (stat(path, &st) == 0) return;
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
@@ -729,7 +775,7 @@ constexpr uint32_t kOrderMagic = 0x4F57534Cu;   // "LSWO"
 std::vector<uint64_t> g_prog_prev_order;   // read at boot (program_cache_init), before any request
 std::vector<uint64_t> program_order_read() {
     std::vector<uint64_t> keys;
-    if (FILE* f = fopen(LSW_PROGLIST_DIR "/order.bin", "rb")) {
+    if (FILE* f = fopen((g_proglist_dir + "/order.bin").c_str(), "rb")) {
         uint32_t hdr[2] = {};
         if (fread(hdr, sizeof hdr, 1, f) == 1 && hdr[0] == kOrderMagic && hdr[1] <= 8192) {
             keys.resize(hdr[1]);
@@ -740,8 +786,9 @@ std::vector<uint64_t> program_order_read() {
     return keys;
 }
 void program_order_save(const std::vector<uint64_t>& keys) {
-    const char* path = LSW_PROGLIST_DIR "/order.bin";
-    const char* tmp = LSW_PROGLIST_DIR "/order.tmp";
+    const std::string path_s = g_proglist_dir + "/order.bin", tmp_s = g_proglist_dir + "/order.tmp";
+    const char* path = path_s.c_str();
+    const char* tmp = tmp_s.c_str();
     FILE* f = fopen(tmp, "wb");
     if (!f) return;
     const uint32_t hdr[2] = {kOrderMagic, uint32_t(keys.size())};
@@ -791,7 +838,7 @@ bool prog_level_on() {
 uint64_t level_pair(uint64_t level, uint64_t key) { return level * 0x9E3779B97F4A7C15ull ^ key; }
 LevelLists program_levels_read() {
     LevelLists out;
-    FILE* f = fopen(LSW_PROGLIST_DIR "/levels.bin", "rb");
+    FILE* f = fopen((g_proglist_dir + "/levels.bin").c_str(), "rb");
     if (!f) return out;
     uint32_t hdr[2] = {};
     if (fread(hdr, sizeof hdr, 1, f) == 1 && hdr[0] == kLevelsMagic && hdr[1] <= kLevelsMax) {
@@ -808,8 +855,9 @@ LevelLists program_levels_read() {
     return out;
 }
 void program_levels_save(const std::vector<std::pair<uint64_t, std::vector<uint64_t>>>& levels) {
-    const char* path = LSW_PROGLIST_DIR "/levels.bin";
-    const char* tmp = LSW_PROGLIST_DIR "/levels.tmp";
+    const std::string path_s = g_proglist_dir + "/levels.bin", tmp_s = g_proglist_dir + "/levels.tmp";
+    const char* path = path_s.c_str();
+    const char* tmp = tmp_s.c_str();
     FILE* f = fopen(tmp, "wb");
     if (!f) return;
     const uint32_t hdr[2] = {kLevelsMagic, uint32_t(levels.size())};
@@ -857,7 +905,7 @@ void prog_level_reread(const std::vector<uint64_t>& keys) {
     uint32_t read = 0, queued = 0;
     for (uint64_t k : keys) {
         char path[64];
-        snprintf(path, sizeof path, LSW_PROGLIST_DIR "/%016llX.glsl3", (unsigned long long)k);
+        snprintf(path, sizeof path, "%s/%016llX.glsl3", LSW_PROGLIST_DIR, (unsigned long long)k);
         ProgSources s;
         if (!program_list_read(path, s)) continue;
         ++read;
@@ -936,7 +984,7 @@ constexpr uint32_t kBoPoolMagic = 0x4257534Cu;   // "LSWB"
 void bopool_read() {
     if (!lsw_bo_pool_seed) return;
     std::vector<LswBoPoolDemand> v;
-    if (FILE* f = fopen("bopool.bin", "rb")) {
+    if (FILE* f = fopen((g_data_prefix + "bopool.bin").c_str(), "rb")) {
         uint32_t hdr[2] = {};
         if (fread(hdr, sizeof hdr, 1, f) == 1 && hdr[0] == kBoPoolMagic && hdr[1] <= 1024) {
             v.resize(hdr[1]);
@@ -953,14 +1001,15 @@ void bopool_save() {
     v->resize(lsw_bo_pool_demand(v->data(), v->size()));
     if (v->empty()) return;
     lsw_bg_submit_other(v->size() * sizeof(LswBoPoolDemand), [v] {
-        FILE* f = fopen("bopool.tmp", "wb");
+        const std::string bin = g_data_prefix + "bopool.bin", tmp = g_data_prefix + "bopool.tmp";
+        FILE* f = fopen(tmp.c_str(), "wb");
         if (!f) return;
         const uint32_t hdr[2] = {kBoPoolMagic, uint32_t(v->size())};
         const bool ok = fwrite(hdr, sizeof hdr, 1, f) == 1 && fwrite(v->data(), sizeof(LswBoPoolDemand), v->size(), f) == v->size();
         fclose(f);
-        if (!ok) { remove("bopool.tmp"); return; }
-        remove("bopool.bin");   // the SD card's rename does not replace
-        if (rename("bopool.tmp", "bopool.bin") != 0) remove("bopool.tmp");
+        if (!ok) { remove(tmp.c_str()); return; }
+        remove(bin.c_str());   // the SD card's rename does not replace
+        if (rename(tmp.c_str(), bin.c_str()) != 0) remove(tmp.c_str());
     });
 }
 
@@ -1333,7 +1382,7 @@ void compile_worker_main(int index) {
         e.state = prog ? kProgReady : kProgFailed;
         e.prog = prog;
         if (from_binary) ++g_prog_from_binary;
-        else { ++g_prog_compiled; g_prog_compile_ns += dt; }
+        else { ++g_prog_compiled; g_prog_compile_ns += dt; note_build_ns(dt); }
         if (written) ++g_prog_cache_written;
         g_prog_done_cv.notify_all();
     }
@@ -1346,9 +1395,28 @@ extern uint64_t g_replays;   // defined with the texture cache below
 // building any on this thread (one build can take 100-250 ms), then gives up; the caller then holds the frame (the last complete
 // picture stays) and the game and its audio go on. Console 251p: waiting for programs was 53 % of the time lost in hitches.
 // Returns whether every program the replay waits for is settled.
+// Build 262: with LSWTCS_GLWAITMS unset, a cold card (the last builds averaging over LSWTCS_GLCOLDMS, default 150 ms of worker
+// time a program; console 260p cold: ~630 ms, warm 252p: 33 ms) gets the bounded wait with LSWTCS_GLWAITCOLDMS (default 50; 0 =
+// stall as before): the last picture stays and the game and its sound go on instead of everything stopping 0.3-24 s.
+std::atomic<uint32_t> g_build_avg_us{0};   // moving average (1/8) of the last builds' times
+void note_build_ns(uint64_t dt) {
+    const uint32_t us = uint32_t(std::min<uint64_t>(dt / 1000, 60000000ull));
+    const uint32_t old = g_build_avg_us.load(std::memory_order_relaxed);
+    g_build_avg_us.store(old ? old - old / 8 + us / 8 : us, std::memory_order_relaxed);
+}
+uint64_t g_cold_budget_uses = 0;
 uint32_t prog_wait_budget_ms() {
     static const uint32_t ms = [] { const char* e = getenv("LSWTCS_GLWAITMS"); return e ? uint32_t(atoi(e)) : 0u; }();
-    return ms;
+    if (ms) return ms;
+    static const uint32_t cold_ms = [] { const char* e = getenv("LSWTCS_GLWAITCOLDMS"); return e ? uint32_t(atoi(e)) : 50u; }();
+    static const uint32_t cold_at_us = [] { const char* e = getenv("LSWTCS_GLCOLDMS"); return (e ? uint32_t(atoi(e)) : 150u) * 1000u; }();
+    if (!cold_ms || g_build_avg_us.load(std::memory_order_relaxed) < cold_at_us) return 0;
+    if (++g_cold_budget_uses % 60 == 1) {
+        printf("[GLCOLD] builds average %u ms (cold caches): waiting at most %u ms, then the frame is held; %llu times so far\n",
+               g_build_avg_us.load(std::memory_order_relaxed) / 1000, cold_ms, (unsigned long long)g_cold_budget_uses);
+        fflush(stdout);
+    }
+    return cold_ms;
 }
 uint64_t g_prog_wait_gaveup = 0;   // render thread: replays that stopped waiting at the budget
 bool wait_frame_programs() {
@@ -1371,7 +1439,7 @@ bool wait_frame_programs() {
         g_frame_wait.clear();
         return true;
     }
-    const uint32_t budget_ms = prog_wait_budget_ms();
+    const uint32_t budget_ms = prog_wait_budget_ms();   // once per replay: the end below must see the same value
     if (!budget_ms) host_audio_hold(true);   // the game's audio waits with the picture (audio_switch.cpp)
     g_prog_frame_wait.store(true, std::memory_order_relaxed);
     g_prog_cv1.notify_all();
@@ -1404,6 +1472,7 @@ bool wait_frame_programs() {
             e.prog = prog;
             ++g_prog_compiled;
             g_prog_compile_ns += dt;
+            note_build_ns(dt);
             ++here_n;
             here_ns += dt;
             here_max = std::max(here_max, dt);
@@ -1468,7 +1537,7 @@ void program_cache_init() {
         std::unordered_set<std::string> done;   // file names already read through the order
         auto queue_file = [&](const char* n) {
             char path[64];
-            snprintf(path, sizeof path, LSW_PROGLIST_DIR "/%s", n);
+            snprintf(path, sizeof path, "%s/%s", LSW_PROGLIST_DIR, n);
             ProgSources s;
             if (!program_list_read(path, s)) { remove(path); return false; }
             s.vs = lsw_glsl_fold_fetch(s.vs);   // saved before fetch folding: what the game will now ask for
@@ -1490,7 +1559,7 @@ void program_cache_init() {
             snprintf(n, sizeof n, "%016llX.glsl3", (unsigned long long)k);
             if (done.count(n)) continue;
             struct stat st;
-            if (stat((std::string(LSW_PROGLIST_DIR "/") + n).c_str(), &st) != 0) continue;
+            if (stat((g_proglist_dir + "/" + n).c_str(), &st) != 0) continue;
             done.insert(n);
             const uint32_t before = queued;
             queue_file(n);

@@ -1,10 +1,14 @@
-# Handoff: where the work stands and where it goes next (8 December 2026, build 261: old shader caches migrated, staged 261p)
+# Handoff: where the work stands and where it goes next (8 December 2026, build 262: new-player stutters, staged 262p)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **Build 262 (progress log):** for new players: Mesa's GLSL optimised once (`LSWTCS_GLSLONCE`, -28 % worker time a cold
+  program in the emulator), a bounded wait while builds are slow (`LSWTCS_GLWAITCOLDMS`, frames held instead of the game
+  stopping), `LSWTCS_NEWPLAYER=1` test mode. Most guest shaders are compiled at run time by the game's own HLSL compiler, so
+  no disc file can seed a first boot. **Staged: 262p** (NRO f7191fc7); console: a new-player session and a normal one.
 - **Build 261 (progress log):** 260p's extra stutters were the cache folder move of build 254 (both caches empty: ~630 ms a
   program against 33 ms in 252p). 261 copies the old folder's caches into `sdmc:/lotr/mesacache` once (`LSWTCS_CACHEMIGRATE`).
   **Staged: 261p** (NRO 9a083097). New players still start cold: see "New players" below.
@@ -267,6 +271,10 @@ first hours need ~1,200-2,000 programs. Shipping caches is out (built from the g
 5. **Research: a first-boot preparation step from the player's own disc:** find where the game keeps its shader microcode (the
    DAT files or the XEX), and the state combinations the game uses, so a "preparing shaders" screen can build them before play.
    Only numbers (hashes, combinations) could ship with the port, never shader code. Days of work, uncertain.
+
+Status 8 December (build 262): steps 1-3 done, 4 needed nothing, 5 not feasible as planned (see progress log). Next for new
+players: the GPU cost of GLSL-once on the console; caching the game's own HLSL compiles; a smaller generated GLSL
+(redundant fetch-constant and endian code per vertex fetch) if the console's compile/link split says so.
 
 ## Open threads (check these first)
 

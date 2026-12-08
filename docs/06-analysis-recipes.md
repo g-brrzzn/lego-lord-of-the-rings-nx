@@ -585,6 +585,18 @@ what it showed, and why it works.
   time (the tool files it as "outside the replay (game)"); read its file reads and busiest thread. On the console that was
   39-50 % of the time lost (streaming loads, decompression workers 8244C688), and it had been read as fence/plan/GPU wait.
 
+## 54. A new player's first session, again and again; and where the shaders come from (build 262)
+
+- **When:** judging stutters a new player meets (empty caches), without losing the card's warm caches.
+- **How:** `LSWTCS_NEWPLAYER=1` puts the Mesa caches, the program list, `bopool.bin` and no translation cache in an emptied
+  `sdmc:/lotr/newplayer`. With `LSWTCS_GLTIMING=1` each program prints compile and link ms (`[GLPROGT]`); the worker time per
+  program in the last `[GLPROG] N compiled (M ms ...)` line is the number to compare (emulator, cold: 182 ms, warm 6 ms).
+  `MESA_GLSL_CACHE_DISABLE=true` is the older way (also stops the nvc0 file, keeps the program list).
+- **Where the guest shaders come from:** `LSWTCS_UCODEDUMP=1` appends each new microcode to `sdmc:/lotr/ucode_dump.bin`;
+  `tools/ucode_where.py <dump> private/image.bin [files]` finds them byte for byte. Run 479: 38 of 453 in the executable; the
+  rest are made at run time by the game's own HLSL compiler (TT's material shaders, ATI's compiler "AtiSSM" in the image), so
+  no file on the disc holds them. `[SHADERNEW]` also prints the guest address now.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -597,6 +609,7 @@ what it showed, and why it works.
 | `tools/sharpness.py` | Laplacian variance of pictures (whole and 3x3 grid): the step where it drops is the pass that softens |
 | `tools/capture_passes.py` | One capture frame's passes, clear rectangles and resolves; flags depth clears no draw uses |
 | `tools/bench_report.py` | GPU bench rounds (`LSWTCS_GPUBENCH`): each change's GPU ms against the same frame drawn plainly |
+| `tools/ucode_where.py` | Finds dumped guest microcode (`LSWTCS_UCODEDUMP=1`) byte for byte in the image or disc files (recipe 54) |
 | `tools/hwprof_inclusive.py` | One function's samples split by the callee each went through, with the share its chains never reach (recipe 29) |
 | `tools/tick_tree.py` | A guest function's direct callees N levels down, from the generated code (the list C1 times) |
 | `tools/span_states.py` | Per state: `[GLSPAN]` GPU ms (draws..present, idle gap, swap-to-swap) and `[THREADCPU]` per thread (recipe 30) |

@@ -185,6 +185,12 @@ void lsw_xlate_cache_open() {
     fflush(stdout);
     return;
   }
+  // LOTR build 262: LSWTCS_NEWPLAYER=1 (gl_backend.cpp) tests a first session: nothing saved is read, nothing is saved.
+  if (const char* np = getenv("LSWTCS_NEWPLAYER"); np && np[0] == '1') {
+    printf("[XLATECACHE] off (LSWTCS_NEWPLAYER: a new player's first session)\n");
+    fflush(stdout);
+    return;
+  }
   const char* c = getenv("LSWTCS_GLXLATECHECK");
   g_checks_left = c ? uint32_t(atoi(c)) : 8u;
   // log122: the translator's identity (a hash of its sources, headers, options and patches, made at build time by

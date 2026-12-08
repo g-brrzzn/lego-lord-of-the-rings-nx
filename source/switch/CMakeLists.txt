@@ -411,6 +411,7 @@ else()
     target_link_options(lotr PRIVATE -Wl,--wrap=nouveau_bo_new -Wl,--wrap=nouveau_bo_name_ref
         -Wl,--wrap=nouveau_bo_ref -Wl,--wrap=nouveau_bo_map -Wl,--wrap=nouveau_bo_wait
         -Wl,--wrap=nvGpuChannelKickoff    # log81: GPU submit times (bo_check.cpp)
+        -Wl,--wrap=nvc0_screen_create     # LOTR build 262: GLSL optimisation once per step (mesa_shim.cpp, LSWTCS_GLSLONCE)
         # LOTR 4 December 2026: stale bufctx entries (LSWTCS_BOSTALE, LSWTCS_TEXTKEEP; bo_check.cpp). Off: one flag test a call.
         -Wl,--wrap=nouveau_bufctx_refn -Wl,--wrap=nouveau_bufctx_del -Wl,--wrap=nouveau_pushbuf_validate
         -Wl,--wrap=nouveau_pushbuf_kick -Wl,--wrap=nouveau_pushbuf_space -Wl,--wrap=nouveau_pushbuf_refn)

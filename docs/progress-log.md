@@ -4387,3 +4387,36 @@ lost every GLSL cache entry and every translation.
   `keep/LEIA-ME-260p.md`). On the console it is not measured yet.
 - **What it does not fix:** a new player has no old folder. A first session pays ~630 ms per program on the console (~1,200-2,000
   programs in the first hours). Plan in `07-handoff.md`, "New players".
+
+## Build 262: a new player's first session: GLSL optimised once, a bounded wait while cold, a new-player test mode (runs 475-479, 8 December 2026)
+
+Gabriel: a new player has no old cache, and the first session's stutters push players away. The plan's five steps, in order:
+1. **Where the cold time goes (run 475, build 261, `MESA_GLSL_CACHE_DISABLE=true`, `LSWTCS_GLTIMING=1`):** 1,293 programs in
+   235.0 s of worker time, **182 ms a program** (warm, run 474: 6 ms). Compile (`glCompileShader`) 37 %, link 63 % (medians 51 and
+   77 ms). The generated GLSL is large: median 36 KB a program (VS+PS), ~1,000 lines a stage (Xenia's translator via SPIRV-Cross).
+2. **GLSL optimised once (`mesa_shim.cpp`, `-Wl,--wrap=nvc0_screen_create`, `LSWTCS_GLSLONCE`, default on):** nvc0 answers
+   `PIPE_CAP_GLSL_OPTIMIZE_CONSERVATIVELY` with 0, so Mesa 20.1 runs `do_common_optimization` until nothing changes three times
+   per stage (compile, link, glsl_to_tgsi). The screen's `get_param` is wrapped to answer 1 (what NIR drivers use; nv50_ir
+   optimises behind it); the slot (pipe_screen's 6th pointer) is checked against `PIPE_CAP_GLSL_FEATURE_LEVEL` = 430 first.
+   **Run 476** (same cold test): 1,647 programs, **130 ms a program (-28 %)**; compile median 51 -> 24 ms, link 77 -> 63. Failed
+   compiles 4, as before. Run 477 (picture, new player): the level reached, the capture clean (a letterboxed cutscene with depth of
+   field); the comparison capture with it off (run 478) caught a black transition frame, so no pixel comparison. GPU cost of the
+   code on the console: not measured.
+3. **Bounded wait while cold (`prog_wait_budget_ms`, `LSWTCS_GLWAITCOLDMS` default 50, `LSWTCS_GLCOLDMS` default 150):** with
+   `LSWTCS_GLWAITMS` unset, when the last builds average over 150 ms of worker time (a moving 1/8 average), a frame waits at most
+   50 ms for its programs and is then held (the last picture stays; the game and its sound go on) instead of the whole game stopping
+   for 0.3-24 s. `[GLCOLD]` lines. Run 477: average 237 ms, 121 frames held, 0 crash lines. Warm sessions do not reach 150 ms.
+4. **More cores while cold:** worker 1 already joins while a frame waits; with a held frame the wait flag stays on until its
+   programs are built, so both workers stay on them. Nothing added.
+5. **A first-boot preparation from the disc: not feasible as planned (run 479, `LSWTCS_UCODEDUMP=1`, `tools/ucode_where.py`):**
+   38 of 453 guest shaders are in the executable; the rest are compiled at run time by the game's own HLSL compiler (TT's
+   material shaders; ATI's "AtiSSM" compiler strings and `vs_3_0`/`ps_3_0` profile tables in the image). No disc file holds them.
+   Follow-up idea: save the game's own HLSL compiles to the card (a key of the HLSL text and options -> microcode), which also cuts
+   guest time in every later session; a new player's first session still pays.
+- **Test mode `LSWTCS_NEWPLAYER=1`:** Mesa caches, program list, `bopool.bin` in `sdmc:/lotr/newplayer`, emptied at boot; the
+  translation cache (`xlate.bin`) neither read nor written; no migration. The real caches are not touched.
+- Runs 476-478 reached `1_1PrologueB` (the emulated save was emptied; backup `private/emu-save-keep/2026-12-08-prologueB`);
+  `level`/`play` stop at the 3,000-draw criterion there, `picture --leveldraws 2000` reaches the capture.
+- **Staged 262p** (NACP 0.0.1-r262p, NRO f7191fc7..., 58,623,826 bytes; ELF `keep/build262p.elf`; 261p's read-me in
+  `keep/LEIA-ME-261p.md`). Archived `private/runs/run475-build261-coldtiming`, `run476-build262a-coldonce`, `run477-478-build262`,
+  `run479-build262-ucode`.
