@@ -410,7 +410,8 @@ extern "C" void lsw_bo_pool_frame(int light) {
 // log81: GPU submits. Runs 82-83: freezes of 1.9 and 3.6 s with Mesa's GL thread blocked in nvGpuChannelKickoff (88 % of its samples)
 // and the GPU load reading 0 %. Counts every submit and its time; one of 100 ms or more prints [GPUSUBMIT] with the channel's
 // error notification and error info, which say whether the GPU faulted (a fault would point at a buffer freed too early).
-uint64_t g_kick_n = 0, g_kick_ns = 0, g_kick_slow = 0, g_kick_max = 0;   // GL thread (one channel per pushbuf; benign races)
+uint64_t g_kick_n = 0, g_kick_ns = 0, g_kick_slow = 0, g_kick_max = 0;
+uint64_t g_kick_long = 0, g_kick_long_ns = 0;   // build 265: submits of 100 ms or more (LSWTCS_CORE3AB phases)   // GL thread (one channel per pushbuf; benign races)
 extern "C" Result __real_nvGpuChannelKickoff(NvGpuChannel* c);
 extern "C" Result __wrap_nvGpuChannelKickoff(NvGpuChannel* c) {
     const uint32_t entries = c ? c->num_entries : 0;
@@ -422,6 +423,8 @@ extern "C" Result __wrap_nvGpuChannelKickoff(NvGpuChannel* c) {
     if (ns >= 16000000) ++g_kick_slow;
     if (ns > g_kick_max) g_kick_max = ns;
     if (ns >= 100000000) {
+        ++g_kick_long;
+        g_kick_long_ns += ns;
         static uint32_t logged = 0;
         if (logged++ < 50) {
             NvNotification note{};
@@ -441,6 +444,7 @@ extern "C" Result __wrap_nvGpuChannelKickoff(NvGpuChannel* c) {
     lsw_bo_defer_poll();   // build 264: release held buffers the GPU is done with
     return rc;
 }
+extern "C" void lsw_gpu_kick_long_stats(uint64_t* n, uint64_t* ns) { *n = g_kick_long; *ns = g_kick_long_ns; }
 extern "C" void lsw_gpu_kick_stats(uint64_t* n, uint64_t* ns, uint64_t* slow, uint64_t* max_ns) {
     *n = g_kick_n; *ns = g_kick_ns; *slow = g_kick_slow; *max_ns = g_kick_max;
 }

@@ -4746,6 +4746,37 @@ extern "C" void lsw_gpu_clock_set(unsigned mhz);   // hw_monitor.cpp (build 247,
 extern "C" void lsw_gpu_mem_set(bool m1600);  // hw_monitor.cpp (build 217, state 7)
 uint64_t g_ab_since_ns = 0;   // gp_now() when the current A/B state began (build 217, LSWTCS_SHOTSTATES)
 extern "C" bool lsw_script_over();   // win32_switch.cpp: the input script is done, failed or was taken over (build 217)
+// Build 265: LSWTCS_CORE3AB=seconds alternates the guest threads between cores 0-3 (as the forwarder launch starts them) and cores
+// 0-2 (hw_profiler.cpp lsw_guest_nocore3_set), starting with 0-3, and prints each phase's submits of 100 ms or more ([CORE3AB]);
+// LSWTCS_GUESTNOCORE3=1 keeps them on 0-2 for the session. A separate cycle: every A/B letter is taken. Console 263p: 50 submits of
+// 100 ms or more in 10.5 min (12 of 1 s or more), 6 of the 12 longest with one guest worker busy; whether core 3 is the link is
+// what this measures. Does nothing when the process has no core 3.
+extern "C" void lsw_guest_nocore3_set(int on);                    // hw_profiler.cpp
+extern "C" void lsw_gpu_kick_long_stats(uint64_t* n, uint64_t* ns) __attribute__((weak));   // bo_check.cpp
+void core3ab_tick() {
+    static const bool proc_core3 = [] { u64 m = 0; return R_SUCCEEDED(svcGetInfo(&m, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0)) && (m & 8); }();
+    static const uint64_t period_ns = [] { const char* e = getenv("LSWTCS_CORE3AB"); return uint64_t(e ? atoi(e) : 0) * 1000000000ull; }();
+    static const bool always = [] { const char* e = getenv("LSWTCS_GUESTNOCORE3"); return e && e[0] == '1'; }();
+    static bool started = false;
+    static int phase = 0;   // 0: cores 0-3, 1: cores 0-2
+    static uint64_t phase_t0 = 0, n0 = 0, ns0 = 0, frames0 = 0;
+    if (!proc_core3) return;
+    if (always) {
+        if (!started) { started = true; lsw_guest_nocore3_set(1); std::printf("[CORE3AB] guest threads on cores 0-2 for the session\n"); }
+        return;
+    }
+    if (!period_ns) return;
+    const uint64_t now = gp_now();
+    uint64_t n = 0, ns = 0;
+    if (lsw_gpu_kick_long_stats) lsw_gpu_kick_long_stats(&n, &ns);
+    if (!started) { started = true; phase_t0 = now; n0 = n; ns0 = ns; frames0 = g_frames_posted; return; }
+    if (now - phase_t0 < period_ns) return;
+    std::printf("[CORE3AB] phase cores %s ended: %.1f s, %llu frames, submits of 100 ms+ %llu (%.0f ms)\n", phase ? "0-2" : "0-3",
+                (now - phase_t0) / 1e9, (unsigned long long)(g_frames_posted - frames0), (unsigned long long)(n - n0), (ns - ns0) / 1e6);
+    phase ^= 1;
+    lsw_guest_nocore3_set(phase);
+    phase_t0 = now; n0 = n; ns0 = ns; frames0 = g_frames_posted;
+}
 void ab_cycle_tick() {
     // LOTR (30 Nov 2026, console gameplay 4): without LSWTCS_ABCYCLE the measured state below is applied, as TCS's player profile
     // does with ABCYCLE=6 and one state (one state = the same settings re-applied every period). LSWTCS_ABCYCLE=0: none of them (as before).
@@ -7633,6 +7664,7 @@ void render_thread_main() {
             g_pipe_cv.wait(lk, [] { return g_pipe_up_done == g_pipe_up_queued && g_pipe_swap_done + 1 >= g_pipe_swap_queued; });
         }
         ab_cycle_tick();
+        core3ab_tick();
         if (const bool want_pipe = g_glpipe_ok && (g_glpipe_env || g_glpipe_ab); want_pipe != g_glpipe) {   // $ (build 234)
             if (g_glpipe) {   // off: the worker runs everything queued first (uploads, fences, swaps), so only this thread uses them after
                 RpScope rp(RP_PIPE);

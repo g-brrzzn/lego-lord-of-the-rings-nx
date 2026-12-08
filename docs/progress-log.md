@@ -4484,3 +4484,30 @@ possible for a new player. Archived `private/runs/console-play-build263p` (ELF h
 - **Staged 264p** (NACP 0.0.1-r264p, NRO 154dc863..., 58,619,730 bytes; ELF `keep/build264p.elf`; 263p's read-me in
   `keep/LEIA-ME-263p.md`). Console request: two new-player sessions on the same route (`LSWTCS_NEWPLAYER=1`, then also
   `LSWTCS_BODEFER=0`). Archived `private/runs/run481-build264a-newplayer`, `run482-build264b-bodefer2`, `run483-build264-bodefer2`.
+
+## Build 265: guest threads off core 3 as a timed A/B; the game's own shader compiler and a smaller GLSL assessed (run 484, 8 December 2026)
+
+Gabriel asked for the remaining stutter work in order: (1) the in-play 1-2 s submits, (2) caching the game's own shader
+compiles, (3) a smaller generated GLSL.
+- **(1) `LSWTCS_CORE3AB=seconds` (gl_backend.cpp `core3ab_tick`, hw_profiler.cpp `lsw_guest_nocore3_set`):** every A/B letter is
+  taken, so a separate cycle: phases of N seconds, guest threads on cores 0-3 (as the forwarder launch starts them) then 0-2
+  (mask & 7; the placement guard keeps it), and so on; each phase's end prints `[CORE3AB] phase cores X ended: s, frames,
+  submits of 100 ms+ N (ms)` (new counter in bo_check.cpp). `LSWTCS_GUESTNOCORE3=1` keeps 0-2 for the session. Does nothing when
+  the process has no core 3 (hbloader launches, the emulator: run 484 logged mask 0x7). Run 484 (`picture`, `LSWTCS_CORE3AB=20`):
+  level at 187 s, 0 crash lines. Lead: 263p's 6 of 12 submits of 1 s or more came with guest worker 8 busy; in hwprof the long
+  submits also sat beside SD card writes (the background file writer and log writer); neither is shown.
+- **(2) Not done; needs a research step.** The worker that coincided (`guest_8244C688` sched 8) is busy in loads and in
+  windows 6-9 (~94 s of CPU over the session); its hot functions (827830E8, 82A69AA0, 82B82508, ...) could not be tied to the
+  shader compiler from the profile (hwprof's stacks are 12 frames; the string `unrecognized compiler target '%s'` at 82226380 is
+  only reached through a table at 82F1E48C, no lis/addi xref; `xgraphics\ucode\ssm\statecompiler` is XGraphics' state
+  compiler). Next: an emulator hook on the D3D shader-create calls logging the guest caller chain and the time since the
+  previous create, to find the compile entry and its cost before building a cache.
+- **(3) Assessed, not built.** The generated GLSL (median 14.7 KB a file, the largest 55 KB / 802 lines) repeats per vertex
+  fetch the endian swap chosen at run time from the fetch constant's low bits and a bounds check, and marks most arithmetic
+  `precise`. Folding the endian mode needs it in the program key (more programs, worse for a cold start) or a check that the
+  game uses one mode; expected gain ~20 % of a cold build (estimate), with picture checks. Waits for (1)'s and 264's console
+  numbers.
+- **Staged 265p** (NACP 0.0.1-r265p, NRO bdf9de28..., 58,627,922 bytes; ELF `keep/build265p.elf`; 264p's read-me in
+  `keep/LEIA-ME-264p.md`; 264p was never tested). Console request: the two new-player sessions of 264p with `LSWTCS_CORE3AB=60`
+  added to both. Archived `private/runs/run484-build265-core3ab`.
+

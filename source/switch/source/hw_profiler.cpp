@@ -65,6 +65,10 @@ Target g_targets[kMaxThreads];
 // and audio) and C (guest threads on core 0 only). Run 22: every guest thread had mask 7 and priority 0x3B, the same as the render
 // thread, the second shader-compile worker on core 0 and nearly the lowest there is.
 std::atomic<int> g_guest_prio{0}, g_guest_core0{0};
+// Build 265 (LSWTCS_CORE3AB, gl_backend.cpp): 1 keeps guest threads off core 3 (mask & 7). Console 263p: 6 of the 12 submits of 1 s
+// or more came with one guest worker using 0.5-2.4 s of CPU; on a forwarder launch (process mask 0xF) the guest threads start with
+// mask 0xF and may run on core 3 beside the system services (nvservices among them).
+std::atomic<int> g_guest_nocore3{0};
 void guest_place_apply(Target& t) {
     // Run 23: with G and C the audio buffers ran empty far more in the heavy band (60-65 % filled, against 96 % with R alone). The
     // game's XAudio render thread keeps its own placement: it does its mixing off the turn on core 2 (native reverb) anyway.
@@ -73,6 +77,10 @@ void guest_place_apply(Target& t) {
     t.home_prio = prio ? prio : t.start_prio;
     t.home_core = core0 ? 0 : t.start_core;
     t.home_mask = core0 ? 1 : t.start_mask;
+    if (g_guest_nocore3.load() && (t.home_mask & 7)) {
+        t.home_mask &= 7;
+        if (t.home_core == 3) t.home_core = s32(__builtin_ctzll(t.home_mask));
+    }
     svcSetThreadCoreMask(t.handle, t.home_core, t.home_mask);
     svcSetThreadPriority(t.handle, t.home_prio);
 }
@@ -328,6 +336,18 @@ extern "C" void lsw_prof_register_guest(int sched_id, uint32_t entry) {
     char name[24];
     snprintf(name, sizeof name, "guest_%08X", entry);
     lsw_prof_register(name, sched_id);
+}
+extern "C" void lsw_guest_nocore3_set(int on) {
+    if (g_guest_nocore3.exchange(on) == on) return;
+    const int count = g_target_count.load(std::memory_order_acquire);
+    for (int i = 0; i < count; ++i) {
+        Target& t = g_targets[i];
+        if (t.sched_id < 0 || t.home_core == -9 || t.home_prio < 0) continue;
+        if (!lsw_offcore_active(t.handle)) { guest_place_apply(t); continue; }
+        // off its core now: only the wanted placement changes; the guard (or the move's end) applies it
+        t.home_mask = on && (t.home_mask & 7) ? (t.home_mask & 7) : (g_guest_core0.load() ? 1 : t.start_mask);
+        if (t.home_core == 3 && on) t.home_core = s32(__builtin_ctzll(t.home_mask));
+    }
 }
 extern "C" void lsw_guest_place_set(int prio, int core0) {
     if (g_guest_prio.load() == prio && g_guest_core0.load() == core0) return;

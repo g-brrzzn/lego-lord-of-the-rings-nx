@@ -1,10 +1,14 @@
-# Handoff: where the work stands and where it goes next (8 December 2026, build 264: buffer frees without GPU waits, staged 264p)
+# Handoff: where the work stands and where it goes next (8 December 2026, build 265: buffer frees without GPU waits + core-3 A/B, staged 265p)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **Build 265 (progress log):** `LSWTCS_CORE3AB=60` alternates guest threads between cores 0-3 and 0-2 and counts submits of
+  100 ms+ per phase (`[CORE3AB]`). **Staged: 265p** (NRO bdf9de28; replaces 264p, never tested): two new-player sessions, with
+  and without `LSWTCS_BODEFER=0`, both with `LSWTCS_CORE3AB=60`. Next for stutters: find the game's own shader compiler (an
+  emulator hook on D3D shader creates), then decide on a compile cache; a smaller GLSL waits for the console numbers.
 - **Console 263p + build 264 (progress log):** 263p played 10.5 min with no crash (the 262p black screen gone): 4.2 hitches of
   250 ms+ a minute in play (260p cold 10.8, 251p 6.9). The big load hitches (9.2, 5.2, 3.7 s) were Mesa freeing buffers the GPU
   still used: libdrm on the Switch waits in the last release (~21 s of the render thread in the first three minutes). Build 264
