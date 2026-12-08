@@ -173,6 +173,9 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
   and test profile) makes it non-zero: the first 264p staged would have changed nothing on the console. Run 481 hid it, because
   the emulator gives the change nothing to do anyway. A change whose default path the emulator never takes gets a test mode
   that forces it (`LSWTCS_BODEFER=2`), and its log line must show it acting there before staging.
+- 265p's request asked Gabriel to add lines to `env.txt`; neither session had them (both logs list the plain 26 settings), so the
+  core-3 test, the new-player sessions and the GPU bench were all lost. Stage whole env files per session
+  (`sd/lotr/env-sessaoN.txt`, copied over `env.txt`) and check `[NX] env` lines first when the logs come back.
 
 ## Open problems
 0a. **Page hashing replaced by write marks (build 189, state `b`, emulator only so far):** guest stores clear a per-page byte
@@ -246,6 +249,12 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 5. **"Skip (Y)" (answered in the emulator, run 167):** Y at poll 541 skips the intro cutscene ("Load Successful" follows). Not yet checked on the console.
 6. **State word 0x83114BE4 stays 12** while the game runs on; 12 is also the value through the level in run 177, so it is a normal in-game state, not a stall (written by `sub_8274AEC0`).
 7. ~~The 7e3 HDR target as R11F_G11F_B10F breaks the composite~~ (build 229, state `^`): **not shown.** Runs 388 and 390 (with `^`) were noisy and 387, 389 clean, but build 230's runs 396-398 were noisy without `^` too (5 noisy of 7 at `--warm 90`): the emulator's composite noise (problem 2). The console judges `^` (gameplay 22).
+8. **GPU submits stuck in nvservices (console 265p, 8 December):** `nvGpuChannelKickoff` blocked 0.5-15 s in the ioctl's svc
+   (50 times, 39.6 s in a 12-minute session), mostly in loads and boot, the GPU idle; the largest beside the loading-screen
+   prebuild and a busy guest worker. Cause not shown (core 3 contention, or nvservices' own work). Tests staged: `LSWTCS_CORE3AB`,
+   `LSWTCS_GLLOADHELP=0`.
+9. **Guest heap free list corrupted (console 265p session 1, 235 s):** the game's free (`sub_82431948` -> `sub_8242CA80`) met a
+   garbage link in the main heap. Once so far; writer unknown.
 7. XGTile low-pointer diagnostics (`[XGTILEBAD]`, skip off by default) and `[LOTRALLOCBAD]` are kept as diagnostics.
 
 ## Open problem (7 December 2026): the host heap fills in long sessions

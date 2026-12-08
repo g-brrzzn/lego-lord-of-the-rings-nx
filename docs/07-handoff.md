@@ -296,6 +296,10 @@ Status 8 December (build 266): caching the game's own shader compiles is dropped
 console, then a smaller generated GLSL if the console's compile/link split says so.
 265p's request now has a third session: the GPU bench (`LSWTCS_GPUBENCH=20`, normal caches, a level and the open world) to
 re-price the handheld GPU per item under today's defaults (gameplay 15's prices predate no-shadows and 3/4 scale).
+Status 8 December, 265p played (two sessions, the extra lines missing): the largest stutter is GPU submits stuck in nvservices
+(39.6 s in 12 min; up to 14.8 s at boot), then program holds in a level new to the card. One crash: the game's main heap free
+list corrupted (first time). Re-staged with ready-made env files (`env-sessao1/2/3.txt`): core-3 A/B + `GLWAITMS=50`, the same
+without the loading-screen prebuild, the GPU bench.
 
 ## Open threads (check these first)
 

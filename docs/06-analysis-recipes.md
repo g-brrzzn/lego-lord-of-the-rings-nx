@@ -623,6 +623,16 @@ tools/tick_prof_fns.txt`): the generator skips functions hooked by hand, so the 
 summary lines to `[LEVEL]` lines by log line number to split boot from level loads. Build 266 (runs 485-486) used it to show the
 game's shader creates cost 0.3 ms a pair, which ended a cache plan.
 
+## 57. Stutters by context, and a stuck system call found from the leaf of its samples (console 265p)
+
+`python tools/hitch_context.py <stdout.log>` puts each `[HITCH]` in a load (`[LOADEP]` swap ranges with 1 MB+ read), a menu or
+frozen scene (`[MENUPROBE]`, which also catches most cutscenes) or play, and lists the worst outside loads with their replay
+parts and thread CPU. When a replay part is a wait (`fence`, "FenceSync waited for Mesa's GL thread"), pair it with
+`[GPUSUBMIT]` lines by log order (the kickoff line comes before the `[HITCH]` that contains it). Then
+`python tools/hwprof_leaf_under.py <run> <elf> nvGpuChannelKickoff --windows 1,2`: a leaf in an unnamed svc stub under `nvIoctl2`
+means the process waits for the system service, not for its own code. Found with it: 265p's 0.5-15 s submits, 39.6 s a session.
+Always check `[NX] env` first: a session without the requested lines answers none of the A/B questions.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -662,4 +672,6 @@ game's shader creates cost 0.3 ms a pair, which ended a cache plan.
 | `tools/hitch_causes.py` | `[HITCH]` time lost by its largest replay part (program, fence, plan, gpuwait, ...), loads included (recipe 53) |
 | `tools/fps_by_draws.py` | Game frames/s per 500-draw band for one or more sessions, loads left out (recipe 51) |
 | `tools/fps_stretches.py` | Game frames/s from frames.log in time windows (frame serials), the slowest 1 s slot and median draws; `--from/--to` for one stretch (recipe 51) |
+| `tools/hitch_context.py` | `[HITCH]` per context (load, menu or frozen scene, play) with the worst outside loads (recipe 57) |
+| `tools/hwprof_leaf_under.py` | Leaf functions of the hwprof samples under a function, per window and thread: blocked in a svc or busy (recipe 57) |
 | `tools/str_xref.py` | A string of the image: its address, big-endian pointers to it (with the next word, a handler in key tables) and the generated functions that build it with lis + addi (recipe 44) |

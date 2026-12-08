@@ -4548,3 +4548,47 @@ on the console in gameplay 15 (221p era: full scale, shadows on; plain 43.56 ms)
   (`--from-replay`), against gameplay 15's table; `[GLGPU]`/`[GLPASS]` from `LSWTCS_GLGPUPROF=150` (already in env.txt) price
   the passes (E5's sky with `tools/glpass_sum.py`).
 - Archived `private/runs/run487-build266-gpubench` (ELF `keep/build266-emu.elf`).
+
+## Console 265p, two play sessions analysed: GPU submits stuck in nvservices are the largest stutter; a guest heap crash (8 December 2026)
+
+Gabriel: "ainda com bastante stutters principalmente em cutscenes"; and a question on input lag. Neither session had the
+request's extra lines (both logs: `[NX] 26 env settings`, the plain `env.txt`): no `LSWTCS_NEWPLAYER`, `LSWTCS_CORE3AB` or
+`LSWTCS_GPUBENCH`. Both are warm-cache handheld play with build 264's deferral on (it held only 4 frees in session 2). CPU 1785
+MHz (`>` in the release state). Archived `private/runs/console-play-build265p-s1-crash`, `console-play-build265p-s2` (ELF
+`keep/build265p.elf`).
+- **Session 1 (235 s, crash):** boot, Prologue intro, the open world (Hobbiton, Bree), then the menu at the start of Black Rider
+  (`1_2BlackRider_IntroB`, `[MENUPROBE]` "frozen scene, a menu"). **Crash on the main thread in the game's own free:**
+  `sub_82431948` (free, heap 0x82F31740 = the main game heap) -> `sub_8242CA80` (unlink a free neighbour), `stw r10,4(r11)` with
+  r11 = the neighbour's next link = 0x38D5A7F1 (misaligned garbage; host address unmapped). The free came from
+  `sub_822C00E0` (delete) <- `sub_82C6CA58` <- `sub_82C75AA8` <- `sub_82C7FAD8` <- `sub_82C67B88` <- `sub_8260C528/C758` <-
+  `sub_8244E608` <- the game's update (`82769148`, `8277D1D8`, `_xstart`). A free-list node of the main heap was overwritten
+  before this free: a use-after-free or overflow in the game, or a write of ours into guest memory the game had freed (resolves,
+  memexport copies, file or XMA writes). First time seen; not reproduced. Next time: a free-list check hook (walk the heap's bins
+  on each free in a test build) to catch the writer earlier.
+- **Session 2 (737 s, no crash):** boot, the open world, Black Rider (B, C, D, Midtro1B; new to this card). `tools/hitch_context.py`
+  (new): 238 hitches of 100 ms+; loads 61.3 s, "menu or frozen scene" 32.2 s (cutscenes land here: the probe sees few new draws),
+  play 9.6 s.
+- **The largest cause: GPU submits stuck in the system's GPU service.** `[GPUSUBMIT]`: 50 kickoffs of 100 ms+, **39.6 s** in
+  session 2 (8.0, 4.1, 3.8, 2.2, 1.8, 1.6, 1.6, 1.5 s ...); session 1: 14.8, 8.9, 2.6, 2.2, 2.0, 1.9, 1.9 s. hwprof
+  (`tools/hwprof_leaf_under.py`, new): 98-100 % of the samples under `nvGpuChannelKickoff` (render thread and Mesa's worker) sit in
+  the svc of `nvIoctl2`, i.e. the process waits for nvservices' reply; the GPU idles meanwhile (log81's "GPU load 0 %"). The render
+  thread's `fence` and `FenceSync waited N ms for Mesa's GL thread` are the same stall seen from the frame. When: mostly loads and
+  boot; the biggest three (8.0, 14.8, 8.9 s) while compile worker 1 built saved programs on loading screens (`LSWTCS_GLLOADHELP`),
+  and in the 14.8 s one guest worker 8 (mask 0xF, may run on core 3) used 14.3 s of CPU (its samples: the game's own work,
+  `sub_827830E8` and the turn's `free_switch`/`cs_get`; no spin seen). The XAudio guest thread (82CD4B40, core 3 only, 0x2B) used
+  ~5-10 % of the stalls. Not shown: what nvservices waits on (CPU on core 3, or its own work for our map/unmap calls).
+- **Second: program holds in a level new to the card** (`hold` 2.5, 1.7, 0.86, 0.76, 0.6, 0.45 s in Black Rider, in play and
+  cutscenes). The bounded wait (build 262) only acts when the builds average 150 ms+ (a cold card); a warm card meeting new
+  shaders waits for them in full.
+- **Input lag (Gabriel's question), from `[CHAIN]` in play:** swap-to-swap 26-46 ms; from the game's frame start to the picture
+  ~ one game frame (input is read then) + "swap..done" ~40 ms + the panel's scan: ~80-100 ms, an estimate (no input-to-photon
+  measure). Every stage scales with the frame time, so most of it is the low frame rate; no extra queued frame in the default
+  (`$` is not in the release state).
+- **Console request (same 265p NRO; ready-made env files so no line is missed):** `sd/lotr/env-sessao1.txt` = `env.txt` +
+  `LSWTCS_CORE3AB=60` + `LSWTCS_GLWAITMS=50` (bounded program wait on a warm card too: a missing program holds the last picture
+  instead of stopping the game); `env-sessao2.txt` = the same + `LSWTCS_GLLOADHELP=0` (does the loading-screen prebuild bring the
+  long submits?); `env-sessao3.txt` = `env.txt` + `LSWTCS_GPUBENCH=20`. Read-me in `private/console/LEIA-ME.md` (the first 265p
+  read-me kept as `keep/LEIA-ME-265p-a.md`).
+- **Run 488** (build 266, `picture`, session 2's lines with `LSWTCS_CORE3AB=20`): level at 182 s, 0 crash lines; `[NX] env` shows
+  the three lines, `[GLWAIT]` gave up and held at least once, no loading-screen prebuild; `[CORE3AB]` silent (no core 3 in the
+  emulator, as in run 484). Archived `private/runs/run488-build266-sessao2env`.
