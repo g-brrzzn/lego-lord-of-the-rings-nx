@@ -577,6 +577,10 @@ what it showed, and why it works.
   `[NVC0DISK] ... N saved this session` and `[NVC0DEDUP] ... KB kept` at the end: 0 saved with ~16383 KB kept means the in-memory
   table is full (build 254: TCS's shared file filled it), and `cannot write` means the cache folder is missing. A warm session should
   load what the cold one saved and its `[GLPROG]` worker time per program should drop (emulator: 232 -> 102 ms).
+- **Then split fence and plan (build 257+):** the same tool prints, per cause, the plan's parts (dead, clears, untile ms) and what
+  each hitch's interval made (nvc0 translations new / from disk, buffers, textures, programs). A plan hitch with untile high is the
+  untile planner; a fence hitch that made nvc0 translations points at the driver translating at first draw (glthread worker); one
+  that made nothing is the GPU or the worker's queue. Emulator run 464: plan = untile, fence made nothing.
 
 ## Tools added for these
 

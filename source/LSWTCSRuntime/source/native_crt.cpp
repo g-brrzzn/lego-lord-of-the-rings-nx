@@ -345,4 +345,20 @@ PPC_FUNC(sub_82C858A0) {   // memcpy
                  (unsigned long long)n_bad.load(), (unsigned long long)g_fallback.load(), 10); fflush(stdout); }
     check_tick();
 }
+
+// Build 255: LOTR's level paths, for [LEVEL], frames.log's "# level" lines and the programs kept by level (gl_backend.cpp
+// LSWTCS_GLPROGLEVEL). Before, lsw_level_name stayed empty in LOTR (only TCS's sprintf was watched): "[GLPROG] programs by
+// level: 0 levels" in every session, so a level met again did not get its programs built first. LOTR's sprintf is sub_82C86640
+// (563 call sites; r3 the buffer, r4 the format); the level formats are "Levels\%s\%s" (821B3384, sub_82992C28) and "levels\%s"
+// (821BCF80, sub_829F63A0). LSWTCS_LOTRLEVELNAME=0: not watched.
+extern "C" PPC_FUNC(__imp__sub_82C86640);
+PPC_FUNC(sub_82C86640) {   // sprintf
+    PPC_FUNC_PROLOGUE();
+    const uint32_t path = ctx.r3.u32, format = ctx.r4.u32;
+    __imp__sub_82C86640(ctx, base);
+    if (format == 0x821B3384u || format == 0x821BCF80u) {
+        static const bool on = [] { const char* e = getenv("LSWTCS_LOTRLEVELNAME"); return !(e && e[0] == '0'); }();
+        if (on) note_level(base, path);
+    }
+}
 #endif

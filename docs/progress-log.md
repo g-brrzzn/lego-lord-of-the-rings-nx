@@ -4202,3 +4202,48 @@ saying whose.
 - **Run 459** (`level`, PGO build 254p, NACP 0.0.1-r254p, NRO c83a4aea...; ELF `keep/lotr-build254p.elf`): level at 180 s, 0 crash
   lines. Not staged: build 255 follows at once.
 
+## Level names in LOTR; the level's saved programs first, even with little memory left; builds 255-256 (8 December 2026, runs 460-463)
+
+- **Build 255: LOTR's level paths.** `lsw_level_name` was empty in LOTR (only TCS's sprintf was watched), so the per-level program
+  lists (`LSWTCS_GLPROGLEVEL`, `glprogs2/levels.bin`) stayed empty: "programs by level: 0 levels" in every session. LOTR's sprintf
+  is `sub_82C86640` (563 call sites; r3 buffer, r4 format); the level paths come from the formats `Levels\%s\%s` (821B3384,
+  `sub_82992C28`) and `levels\%s` (821BCF80, `sub_829F63A0`). An override in `native_crt.cpp` calls the original and then
+  `note_level` for those two formats (`LSWTCS_LOTRLEVELNAME=0`: off). `lotr_fn_counts.inc` regenerated with the documented
+  arguments (9,386 functions; 82C86640 now skipped).
+- **Run 460** (emulator, `play`, build 255, ELF `keep/lotr-build255-emu.elf`): `[LEVEL] 1_FOTR\1_1Prologue\1_1Prologue_IntroA`,
+  `_IntroB`, `PrologueA`, `PrologueB` in order; frames.log has the level lines; 0 crash lines; levels.bin written (0 known at start).
+- **Run 461** (same, warm): "programs by level: 4 levels, 743 entries"; at each level start 92 / 226 / 265 saved programs known, 0
+  still queued (the boot queue had built them all: 1,986 programs, 10.7 s of worker time with the caches of build 254). The list
+  matters when the boot queue has not reached them (console: longer compiles, less memory).
+- **Run 462** (`level`, PGO build 255p, NRO 62bd2449..., 58,562,386 bytes; ELF `keep/lotr-build255p.elf`): same four names, 0 crash
+  lines. Not staged (256 follows).
+- **Build 256: the level's programs below the memory floor.** Below `LSWTCS_GLKEEPMB` (512) free, the workers drop saved programs
+  nobody asked for; console sessions sit there for most of the play, so a new level's saved programs were dropped too. Now the
+  entries a level start puts first (`ProgEntry::level`) are still built down to `LSWTCS_GLKEEPLEVELMB` (default 256) free, and the
+  level's programs already dropped are read again from the card in the background (`lsw_bg_submit_other`) and queued behind the
+  requested ones (`LSWTCS_GLLEVELREREAD=0`: not read again). Logs: "N to read again from the card", "level programs read again
+  from the card: A asked, R read, Q queued", "N MB free: K of this level's saved programs built below LSWTCS_GLKEEPMB so far".
+- **Run 463** (emulator, `play --secs 60`, build 256 with the floor forced high, `LSWTCS_GLKEEPMB=4000 LSWTCS_GLKEEPLEVELMB=0`;
+  ELF `keep/lotr-build256-emu.elf`): "1555 MB free: saved programs not asked for are no longer compiled"; the four level starts
+  re-read 41 / 117 / 72 / 13 dropped programs (all read, all queued) and 193+ were built below the floor (the log line comes every
+  64); 641 programs compiled in all; 247 s, 10,859 frames, 0 crash lines, sound normal (45,006 buffers). Shows the path works;
+  whether it cuts console hitches is not measured.
+
+## A bounded wait for programs; what the fence and plan hitches hold; build 257 (8 December 2026, run 464)
+
+- **Step 4 of the stutter plan, `LSWTCS_GLWAITMS=N` (default 0 = off, the wait as before):** a replay whose programs are not built
+  waits at most N ms for the workers (it builds none itself: one build is 100-250 ms on the console), then holds the frame (the
+  last complete picture stays; frames stay all-or-nothing) and the game and its audio go on (no `host_audio_hold`). Worker 0 stays
+  raised and the frame flag on until a later replay finds its programs settled. `[GLWAIT] replay N: gave up after N ms ...` every 30.
+- **Step 5, `[HITCH]` lines gain** the plan's three parts (dead work, dead clears, untile; ms over the interval) and what the
+  interval made: nvc0 translations (dedup misses, and those found in `lsw_nvc0.bin`), buffer objects (BO pool misses), textures,
+  programs. `tools/hitch_causes.py` prints their mean per cause.
+- **Run 464** (emulator, `play --secs 60`, build 257; ELF `keep/lotr-build257-emu.elf`; saved programs forced out:
+  `LSWTCS_GLKEEPMB=4000 LSWTCS_GLKEEPLEVELMB=4000 LSWTCS_GLLEVELREREAD=0`, `LSWTCS_GLWAITMS=8`, `LSWTCS_HITCHMS=60`): 249 s, 11,069
+  frames, 0 crash lines; 31+ give-ups, frames held, no broken picture seen in the summary (not looked at frame by frame). Hold time
+  per 30 s window 81/24/13/14/41/38/12/0 ms against run 463's 492/160/0/... (different forcing: suggestive only); frames over
+  100 ms 83 vs 87 (same).
+- **The breakdown in the emulator** (206 hitches, 24.8 s): resolve 24 %, decode 22 %, program 17 %, fence 8 %, GPU wait 8 %, plan
+  6 %. Plan hitches are the untile planner (9.1 of their plan ms); fence hitches made almost nothing (0.3 textures, 0 nvc0
+  translations, 0 buffers); nvc0 translations came from the disk file (0 new: the dedup-miss counter stayed 0 all run, so it may
+  not count what is translated; unverified). The emulator's hitches are not the console's: the console session decides.

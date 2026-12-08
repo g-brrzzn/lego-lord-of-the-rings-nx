@@ -413,7 +413,7 @@ constexpr uint32_t kSrcMagic = 0x5357534Cu;                        // "LSWS" sou
 
 struct ProgSources { std::string vs, ps, gs; };   // ps/gs empty = none
 enum ProgState : uint8_t { kProgQueued, kProgReady, kProgFailed };
-struct ProgEntry { ProgState state = kProgQueued; GLuint prog = 0; bool requested = false; };
+struct ProgEntry { ProgState state = kProgQueued; GLuint prog = 0; bool requested = false; bool level = false; };   // level: build 256
 std::mutex g_prog_mtx;
 std::condition_variable g_prog_cv;
 std::unordered_map<uint64_t, ProgEntry> g_prog_entries;            // by content key
@@ -441,6 +441,14 @@ uint32_t keep_free_mb() {
     static const uint32_t mb = [] { const char* e = getenv("LSWTCS_GLKEEPMB"); return e ? uint32_t(atoi(e)) : 512u; }();
     return mb;
 }
+// Build 256: the current level's saved programs are still built down to this many MB free (LSWTCS_GLKEEPLEVELMB, default 256;
+// at or above LSWTCS_GLKEEPMB = no difference). Console 252p's Hobbiton session dropped 1,088 saved programs at ~350-430 MB free,
+// the current level's among them, and with build 255 a level start knows which ones those are.
+uint32_t keep_level_free_mb() {
+    static const uint32_t mb = [] { const char* e = getenv("LSWTCS_GLKEEPLEVELMB"); return e ? uint32_t(atoi(e)) : 256u; }();
+    return mb;
+}
+uint32_t g_prog_level_built_low = 0, g_prog_level_requeued = 0;   // under g_prog_mtx
 std::vector<uint64_t> g_frame_wait;      // render thread: content keys the current replay waits for
 // LSWTCS_GLWAIT (default 1): a replay whose programs are not built yet waits for them, the render thread
 // building queued programs itself next to the workers (all of a new scene's programs in parallel; the
@@ -672,6 +680,36 @@ void note_level_use(uint64_t ckey) {
     if (keys.size() < kLevelKeysMax) keys.push_back(ckey);
     if (++g_level_unsaved >= 32) program_levels_flush();
 }
+// Build 256, background file thread: the level's saved programs that are not queued any more, read from their files and queued
+// behind the programs the game asked for. A file is named by the key the program was asked for with, as the level lists are.
+void prog_level_reread(const std::vector<uint64_t>& keys) {
+    uint32_t read = 0, queued = 0;
+    for (uint64_t k : keys) {
+        char path[64];
+        snprintf(path, sizeof path, LSW_PROGLIST_DIR "/%016llX.glsl3", (unsigned long long)k);
+        ProgSources s;
+        if (!program_list_read(path, s)) continue;
+        ++read;
+        s.vs = lsw_glsl_fold_fetch(s.vs);
+        s.ps = lsw_glsl_fold_fetch(s.ps);
+        const uint64_t ckey = program_cache_key(s);
+        std::lock_guard<std::mutex> lk(g_prog_mtx);
+        if (g_prog_entries.count(ckey)) continue;
+        ProgEntry e; e.level = true;
+        g_prog_entries[ckey] = e;
+        auto at = g_prog_queue.begin();
+        while (at != g_prog_queue.end()) {
+            auto f = g_prog_entries.find(at->first);
+            if (f == g_prog_entries.end() || !f->second.requested) break;
+            ++at;
+        }
+        g_prog_queue.emplace(at, ckey, std::move(s));
+        ++queued; ++g_prog_level_requeued;
+    }
+    if (queued) g_prog_cv.notify_one();
+    printf("[GLPROG] level programs read again from the card: %zu asked, %u read, %u queued\n", keys.size(), read, queued);
+    fflush(stdout);
+}
 // Render thread: the queue becomes [asked for by the game] [this level's saved programs, in its order] [the rest]; later copies of a
 // key are dropped (a worker would skip them anyway, and two adjacent copies could be built twice at once).
 void prog_queue_level_first(const char* why) {
@@ -683,11 +721,17 @@ void prog_queue_level_first(const char* why) {
     add(g_level_now);
     add(g_level_prev);
     size_t asked = 0, moved = 0, total = 0;
+    auto missing = std::make_shared<std::vector<uint64_t>>();   // build 256: dropped earlier (low memory) or never read
     if (!rank.empty()) {
         std::lock_guard<std::mutex> lk(g_prog_mtx);
         std::deque<std::pair<uint64_t, ProgSources>> first, rest;
         std::vector<std::pair<uint32_t, std::pair<uint64_t, ProgSources>>> level;
         std::unordered_set<uint64_t> placed;
+        for (const auto& kv : rank) {   // build 256: the level's programs a worker may build below LSWTCS_GLKEEPMB
+            auto e = g_prog_entries.find(kv.first);
+            if (e == g_prog_entries.end()) missing->push_back(kv.first);
+            else if (e->second.state == kProgQueued) e->second.level = true;
+        }
         for (auto& job : g_prog_queue) {
             if (!placed.insert(job.first).second) continue;
             auto e = g_prog_entries.find(job.first);
@@ -706,10 +750,15 @@ void prog_queue_level_first(const char* why) {
         total = g_prog_queue.size();
     }
     g_level_moved += uint32_t(moved);
-    printf("[GLPROG] level %s (%s): %zu saved programs known for it, %zu still queued moved ahead (behind %zu asked for), %zu queued\n",
-           g_level_label, why, rank.size(), moved, asked, total);
+    printf("[GLPROG] level %s (%s): %zu saved programs known for it, %zu still queued moved ahead (behind %zu asked for), %zu queued, "
+           "%zu to read again from the card\n", g_level_label, why, rank.size(), moved, asked, total, missing->size());
     fflush(stdout);
     if (moved) g_prog_cv.notify_one();
+    // Build 256: the level's saved programs no longer queued (the warm-up dropped them below LSWTCS_GLKEEPMB) are read again from their
+    // files off this thread and queued behind the programs the game asked for, marked as this level's. LSWTCS_GLLEVELREREAD=0: not.
+    static const bool reread = [] { const char* e = getenv("LSWTCS_GLLEVELREREAD"); return !(e && e[0] == '0'); }();
+    if (reread && !missing->empty() && prog_list_on())
+        lsw_bg_submit_other(missing->size() * 64, [missing] { prog_level_reread(*missing); });
 }
 // log81: the texture storage pool's demand (bo_check.cpp), kept over sessions in bopool.bin: magic, count, entries.
 constexpr uint32_t kBoPoolMagic = 0x4257534Cu;   // "LSWB"
@@ -1047,7 +1096,13 @@ void compile_worker_main(int index) {
             if (it != g_prog_entries.end() && it->second.state != kProgQueued) continue;   // duplicate
             if (it != g_prog_entries.end() && !it->second.requested) {
                 const uint32_t free_mb = lsw_heap_free_mb();
-                if (free_mb < keep_free_mb()) {   // erased: a later request queues it again with its sources
+                if (free_mb < keep_free_mb() && it->second.level && free_mb >= keep_level_free_mb()) {
+                    if (++g_prog_level_built_low % 64 == 1) {   // build 256: this level's, built anyway
+                        printf("[GLPROG] %u MB free: %u of this level's saved programs built below LSWTCS_GLKEEPMB so far\n", free_mb,
+                               g_prog_level_built_low);
+                        fflush(stdout);
+                    }
+                } else if (free_mb < keep_free_mb()) {   // erased: a later request queues it again with its sources
                     g_prog_entries.erase(it);
                     if (g_prog_dropped++ == 0) {
                         printf("[HEAP] %u MB free: saved programs not asked for are no longer compiled (LSWTCS_GLKEEPMB=%u)\n",
@@ -1091,7 +1146,16 @@ void compile_worker_main(int index) {
 // Render thread, LSWTCS_GLWAIT: build queued programs here too until every program in g_frame_wait is
 // settled (the workers take from the same queue; whichever is free takes the next one).
 extern uint64_t g_replays;   // defined with the texture cache below
-void wait_frame_programs() {
+// Build 257: LSWTCS_GLWAITMS=N (default 0 = wait until built, as before): a replay waits at most N ms for its programs, without
+// building any on this thread (one build can take 100-250 ms), then gives up; the caller then holds the frame (the last complete
+// picture stays) and the game and its audio go on. Console 251p: waiting for programs was 53 % of the time lost in hitches.
+// Returns whether every program the replay waits for is settled.
+uint32_t prog_wait_budget_ms() {
+    static const uint32_t ms = [] { const char* e = getenv("LSWTCS_GLWAITMS"); return e ? uint32_t(atoi(e)) : 0u; }();
+    return ms;
+}
+uint64_t g_prog_wait_gaveup = 0;   // render thread: replays that stopped waiting at the budget
+bool wait_frame_programs() {
     auto pending = [] {
         for (uint64_t k : g_frame_wait) {
             auto it = g_prog_entries.find(k);
@@ -1100,19 +1164,35 @@ void wait_frame_programs() {
         return false;
     };
     static const int boost = [] { const char* e = getenv("LSWTCS_GLWAITBOOST"); return e ? int(strtol(e, nullptr, 0)) : 0x2A; }();
+    static bool left_raised = false;   // build 257: a replay that gave up left worker 0 raised and the frame flag on
     std::unique_lock<std::mutex> lk(g_prog_mtx);
-    if (!pending()) { g_frame_wait.clear(); return; }
-    host_audio_hold(true);   // the game's audio waits with the picture (audio_switch.cpp)
+    if (!pending()) {
+        if (left_raised) {
+            left_raised = false;
+            if (g_worker0_handle != INVALID_HANDLE) svcSetThreadPriority(g_worker0_handle, 0x2D);
+            g_prog_frame_wait.store(false, std::memory_order_relaxed);
+        }
+        g_frame_wait.clear();
+        return true;
+    }
+    const uint32_t budget_ms = prog_wait_budget_ms();
+    if (!budget_ms) host_audio_hold(true);   // the game's audio waits with the picture (audio_switch.cpp)
     g_prog_frame_wait.store(true, std::memory_order_relaxed);
     g_prog_cv1.notify_all();
-    const bool boosted = boost > 0 && g_worker0_handle != INVALID_HANDLE &&
-                         R_SUCCEEDED(svcSetThreadPriority(g_worker0_handle, boost));
+    const bool boosted = left_raised || (boost > 0 && g_worker0_handle != INVALID_HANDLE &&
+                         R_SUCCEEDED(svcSetThreadPriority(g_worker0_handle, boost)));
     const uint64_t wait_t0 = gp_now();
     const uint32_t compiled0 = g_prog_compiled;
     const size_t waited_for = g_frame_wait.size();
     uint32_t here_n = 0;
     uint64_t here_ns = 0, here_max = 0;
     while (pending()) {
+        if (budget_ms) {   // build 257: wait for the workers only, up to the budget
+            const uint64_t spent = (gp_now() - wait_t0) / 1000000;
+            if (spent >= budget_ms) break;
+            g_prog_done_cv.wait_for(lk, std::chrono::milliseconds(budget_ms - spent));
+            continue;
+        }
         if (!g_prog_queue.empty()) {
             auto job = std::move(g_prog_queue.front());
             g_prog_queue.pop_front();
@@ -1135,9 +1215,20 @@ void wait_frame_programs() {
             g_prog_done_cv.wait(lk);   // the rest is being built by workers
         }
     }
-    if (boosted) svcSetThreadPriority(g_worker0_handle, 0x2D);
-    g_prog_frame_wait.store(false, std::memory_order_relaxed);
-    host_audio_hold(false);
+    const bool settled = !pending();
+    if (!settled && ++g_prog_wait_gaveup % 30 == 1) {
+        printf("[GLWAIT] replay %llu: gave up after %u ms (LSWTCS_GLWAITMS), the frame is held; %llu times so far\n",
+               (unsigned long long)g_replays, budget_ms, (unsigned long long)g_prog_wait_gaveup);
+        fflush(stdout);
+    }
+    if (settled || !budget_ms) {   // build 257: a held frame keeps worker 0 raised and the workers on the frame's programs
+        if (boosted) svcSetThreadPriority(g_worker0_handle, 0x2D);
+        g_prog_frame_wait.store(false, std::memory_order_relaxed);
+        left_raised = false;
+    } else {
+        left_raised = true;   // the frame flag (and maybe worker 0's priority) stay until a replay finds them settled
+    }
+    if (!budget_ms) host_audio_hold(false);
     const uint64_t wait_ms = (gp_now() - wait_t0) / 1000000;
     if (wait_ms >= 100) {   // log73: who built what while the picture waited
         printf("[GLWAIT] replay %llu waited %llu ms for %zu programs: %u built here (%llu ms, longest %llu ms), %u by the workers meanwhile, "
@@ -1148,6 +1239,7 @@ void wait_frame_programs() {
         fflush(stdout);
     }
     g_frame_wait.clear();
+    return settled;
 }
 
 // Boot: binary-cache detection, then queue every program saved by earlier sessions and start workers.
@@ -4745,6 +4837,33 @@ void ab_cycle_tick() {
 // first: a thread with little CPU was waiting), and the bytes the game read from its files. Up to 600 lines, then only the
 // counts. [HITCHSUM] every 60 s: hitches by size and the time they took over the normal frame, by A/B state.
 // LSWTCS_HWPROF_STALLMS (hw_profiler.cpp) gives the same stalls function by function.
+// Build 257 (step 5 of the stutter plan): what the fence and plan parts of a hitch held. The plan's three parts (dead work,
+// dead clears, untile) are timed apart; the driver counters say what the glthread worker had to make during the interval (a
+// fence waits for that worker to drain the frame's GL calls): new nvc0 translations (dedup misses) and those read from
+// lsw_nvc0.bin, new buffer objects (BO pool misses), textures, and programs built.
+uint64_t g_plan_part_ns[3] = {};
+void hitch_driver_text(char* out, size_t cap, bool print) {
+    static uint64_t last[7] = {};
+    uint64_t now[7] = {};
+    unsigned hits = 0, misses = 0, checks = 0, mism = 0, kb = 0, loaded = 0, reused = 0, written = 0, checked = 0, differed = 0;
+    if (lsw_nvc0_dedup_stats) lsw_nvc0_dedup_stats(&hits, &misses, &checks, &mism, &kb);
+    if (lsw_nvc0_disk_stats) lsw_nvc0_disk_stats(&loaded, &reused, &written, &checked, &differed);
+    uint64_t bh = 0, bm = 0, bk = 0, bd = 0, bb = 0, made = 0;
+    int bstate = 0;
+    if (lsw_bo_pool_stats) lsw_bo_pool_stats(&bh, &bm, &bk, &bd, &bb, &bstate, &made);
+    now[0] = misses; now[1] = reused; now[2] = bm; now[3] = g_tex_created; now[4] = g_prog_compiled;
+    now[5] = g_plan_part_ns[1]; now[6] = g_plan_part_ns[2];
+    static uint64_t plan0_last = 0;
+    const uint64_t plan0 = g_plan_part_ns[0];
+    if (print)
+        snprintf(out, cap, "plan parts dead %.1f, clears %.1f, untile %.1f | made: nvc0 %llu (%llu from disk), buffers %llu, textures %llu, programs %llu",
+                 (plan0 - plan0_last) / 1e6, (now[5] - last[5]) / 1e6, (now[6] - last[6]) / 1e6,
+                 (unsigned long long)(now[0] - last[0]), (unsigned long long)(now[1] - last[1]),
+                 (unsigned long long)(now[2] - last[2]), (unsigned long long)(now[3] - last[3]),
+                 (unsigned long long)(now[4] - last[4]));
+    plan0_last = plan0;
+    for (int k = 0; k < 7; ++k) last[k] = now[k];
+}
 void hitch_note(const LswGpuFrame& f, uint64_t now, uint64_t replay_ns, uint64_t gw, bool repeat) {
     static const double limit_ms = [] { const char* e = getenv("LSWTCS_HITCHMS"); return e ? atof(e) : 0.0; }();
     if (limit_ms <= 0) return;
@@ -4761,6 +4880,9 @@ void hitch_note(const LswGpuFrame& f, uint64_t now, uint64_t replay_ns, uint64_t
     for (int k = 0; k < RP_COUNT; ++k) { rp_d[k] = g_rp[k] - rp_last[k]; rp_last[k] = g_rp[k]; }
     const bool hitch = !first && ms >= limit_ms && ms >= 1.8 * median_ms;   // long for this scene, not only over a fixed bar
     lsw_thread_cpu_interval(threads, sizeof threads, hitch && printed < 600 ? 1 : 0);
+    char driver[240];
+    driver[0] = 0;
+    hitch_driver_text(driver, sizeof driver, hitch && printed < 600);
     if (first) { t_sum = now; return; }
     ++n_frames;
     if (!hitch) {
@@ -4779,10 +4901,10 @@ void hitch_note(const LswGpuFrame& f, uint64_t now, uint64_t replay_ns, uint64_t
             for (int j = 0; j < 4 && rp_d[order[j]] >= 500000; ++j)
                 k += snprintf(top + k, sizeof top - k, " %s %.1f", kRpName[order[j]], rp_d[order[j]] / 1e6);
             printf("[HITCH] replay %llu t %.1f: %.0f ms since the last (normal %.0f) | game frame %.0f, swap interval %.0f | replay %.1f:%s"
-                   " | gpu wait %.1f, program hold %.1f | draws %zu%s | file reads %.0f KB | cpu ms:%s | %s\n",
+                   " | gpu wait %.1f, program hold %.1f | draws %zu%s | file reads %.0f KB | cpu ms:%s | %s | %s\n",
                    (unsigned long long)g_replays, (now - t_sum) / 1e9, ms, median_ms, f.game_ft * 1000.0f, f.swap_real * 1000.0f,
                    replay_ns / 1e6, top[0] ? top : " -", gw / 1e6, g_frame_hold_ns / 1e6, f.draws.size(), repeat ? " (repeat)" : "",
-                   file_d / 1024.0, threads[0] ? threads : " -", g_ab_state.c_str());
+                   file_d / 1024.0, threads[0] ? threads : " -", driver, g_ab_state.c_str());
         }
     }
     static uint64_t sum_last = 0;
@@ -5440,9 +5562,9 @@ PresentSrc replay() {
         if (g_prog_pending_draws != pending0 && prog_wait_mode()) {
             RpScope rp(RP_PROGRAM);
             const uint64_t th = gp_now();
-            wait_frame_programs();
+            const bool settled = wait_frame_programs();
             g_frame_hold_ns += gp_now() - th;
-            g_prog_pending_draws = pending0;   // the draw loop below finds them settled
+            if (settled) g_prog_pending_draws = pending0;   // the draw loop below finds them settled (else: held below, build 257)
         }
         if (const uint32_t waiting = g_prog_pending_draws - pending0) {
             if (prelude_held) { arena_copy_finish(); for (const LswGpuRange& rg : f.prelude) upload(rg); }
@@ -5470,10 +5592,14 @@ PresentSrc replay() {
     std::vector<uint8_t> dead;   // per record: 1 = skip the draw, 2 = skip the resolve's copy
     const uint64_t t_plan = gp_now(), t_plan_in = g_rp_scoped;
     if (gpurt) plan_dead_work(f, dead); else dead.assign(f.draws.size(), 0);
+    const uint64_t t_plan1 = gp_now();
     if (gpurt) plan_dead_clears(f, dead);   // build 218, state 2: clear rectangles whose depth target nothing reads (dead 3)
+    const uint64_t t_plan2 = gp_now();
+    g_plan_part_ns[0] += t_plan1 - t_plan; g_plan_part_ns[1] += t_plan2 - t_plan1;
     static UntilePlan ut;
     g_frame_copies = 0;
-    if (gpurt) plan_untile(f, ut); else { ut.act.assign(f.draws.size(), UT_NONE); ut.clear.assign(f.draws.size(), 0); ut.order.resize(f.draws.size()); for (size_t i = 0; i < f.draws.size(); ++i) ut.order[i] = uint32_t(i); ut.arg.assign(f.draws.size(), 0); ut.arg2.assign(f.draws.size(), 0); }
+    struct UntileTime { uint64_t t0; ~UntileTime() { g_plan_part_ns[2] += gp_now() - t0; } };
+    if (gpurt) { UntileTime ut_time{gp_now()}; plan_untile(f, ut); } else { ut.act.assign(f.draws.size(), UT_NONE); ut.clear.assign(f.draws.size(), 0); ut.order.resize(f.draws.size()); for (size_t i = 0; i < f.draws.size(); ++i) ut.order[i] = uint32_t(i); ut.arg.assign(f.draws.size(), 0); ut.arg2.assign(f.draws.size(), 0); }
     if(f.input_mismatch.difference && f.serial!=g_inputcheck_captured_serial && g_inputcheck_capture_count<2) {
         const auto& m=f.input_mismatch;
         printf("[INPUTCHECK] MATCH serial=%llu replay=%llu source=%s record=%u reference=%u difference=0x%X; capturing exact replay\n",
