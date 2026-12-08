@@ -19,6 +19,7 @@ int __real_nouveau_bo_wait(nouveau_bo*, uint32_t, nouveau_client*);
 #include <cstdlib>
 #include <cstddef>
 #include <mutex>
+#include <atomic>
 #include <unordered_map>
 #include <vector>
 #include <algorithm>
@@ -413,11 +414,91 @@ extern "C" void lsw_bo_pool_frame(int light) {
 uint64_t g_kick_n = 0, g_kick_ns = 0, g_kick_slow = 0, g_kick_max = 0;
 uint64_t g_kick_long = 0, g_kick_long_ns = 0;   // build 265: submits of 100 ms or more (LSWTCS_CORE3AB phases)   // GL thread (one channel per pushbuf; benign races)
 extern "C" Result __real_nvGpuChannelKickoff(NvGpuChannel* c);
+// Build 268 (LSWTCS_KICKWATCH, default on; =0 off): console 265p/267p lose 40-78 s a session in submits stuck 0.5-15 s inside the
+// ioctl (hwprof: the svc under nvIoctl2), the CPU nearly idle. Is the GPU still busy with earlier work (its ring full), or is the
+// service slow? A watchdog thread looks at every kick in progress each 100 ms; one running 400 ms (and again at 2 s) prints
+// [KICKWATCH] with, for each of our channels, whether the GPU has passed its last submitted fence (nvFenceWait with 0) and how
+// long that query itself took (a slow query = the service itself is slow to answer anyone).
+namespace kickwatch {
+struct Slot { std::atomic<uint64_t> t0{0}; std::atomic<NvGpuChannel*> ch{nullptr}; std::atomic<uint32_t> reported{0}; };
+Slot g_slots[8];
+std::atomic<int> g_nslots{0};
+struct Chan { NvGpuChannel* ch; NvFence last; uint64_t kicks; };
+std::mutex g_mtx;
+std::vector<Chan> g_chans;
+thread_local int t_slot = -1;
+bool on() { static const bool v = [] { const char* e = getenv("LSWTCS_KICKWATCH"); return !(e && e[0] == '0'); }(); return v; }
+void report(int si, uint64_t age_ns, uint32_t nth) {
+    std::vector<Chan> chans;
+    { std::lock_guard<std::mutex> lk(g_mtx); chans = g_chans; }
+    char buf[1024]; int k = 0;
+    for (const Chan& c : chans) {
+        if (k > 900) break;
+        NvFence f = c.last;
+        const uint64_t q0 = armTicksToNs(armGetSystemTick());
+        const Result r = nvFenceWait(&f, 0);
+        const uint64_t q = armTicksToNs(armGetSystemTick()) - q0;
+        k += snprintf(buf + k, sizeof buf - k, " | ch sp %u val %u %s (query %.1f ms, %llu kicks)", f.id, f.value, R_SUCCEEDED(r) ? "done" : "pending",
+                      q / 1e6, (unsigned long long)c.kicks);
+    }
+    NvGpuChannel* ch = g_slots[si].ch.load();
+    std::printf("[KICKWATCH] kick on channel sp %u running %.0f ms (report %u)%s\n", ch ? ch->fence.id : 0u, age_ns / 1e6, nth, buf);
+    std::fflush(stdout);
+}
+void watch_main(void*) {
+    static int lines = 0;
+    for (;;) {
+        svcSleepThread(100000000ll);
+        const uint64_t now = armTicksToNs(armGetSystemTick());
+        const int n = g_nslots.load();
+        for (int i = 0; i < n; ++i) {
+            const uint64_t t0 = g_slots[i].t0.load();
+            if (!t0 || now < t0) continue;
+            const uint64_t age = now - t0;
+            const uint32_t rep = g_slots[i].reported.load();
+            if ((rep == 0 && age >= 400000000ull) || (rep == 1 && age >= 2000000000ull)) {
+                g_slots[i].reported.store(rep + 1);
+                if (lines++ < 200) report(i, age, rep + 1);
+            }
+        }
+    }
+}
+void start_once() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        static Thread t;
+        if (R_SUCCEEDED(threadCreate(&t, watch_main, nullptr, nullptr, 0x10000, 0x2C, 2))) threadStart(&t);
+        std::printf("[KICKWATCH] on: stuck submits (400 ms+) report every channel's last fence (LSWTCS_KICKWATCH=0 off)\n");
+        std::fflush(stdout);
+    });
+}
+void begin(NvGpuChannel* c) {
+    if (t_slot < 0) {
+        const int i = g_nslots.fetch_add(1);
+        t_slot = i < 8 ? i : 8;
+        if (i >= 8) g_nslots.store(8);
+    }
+    if (t_slot >= 8) return;
+    g_slots[t_slot].ch.store(c);
+    g_slots[t_slot].reported.store(0);
+    g_slots[t_slot].t0.store(armTicksToNs(armGetSystemTick()));
+}
+void end(NvGpuChannel* c) {
+    if (t_slot >= 0 && t_slot < 8) g_slots[t_slot].t0.store(0);
+    if (!c) return;
+    std::lock_guard<std::mutex> lk(g_mtx);
+    for (Chan& x : g_chans) if (x.ch == c) { x.last = c->fence; ++x.kicks; return; }
+    if (g_chans.size() < 16) g_chans.push_back({c, c->fence, 1});
+}
+}  // namespace kickwatch
 extern "C" Result __wrap_nvGpuChannelKickoff(NvGpuChannel* c) {
     const uint32_t entries = c ? c->num_entries : 0;
+    const bool kw = kickwatch::on();
+    if (kw) { kickwatch::start_once(); kickwatch::begin(c); }
     const uint64_t t0 = armTicksToNs(armGetSystemTick());
     const Result rc = __real_nvGpuChannelKickoff(c);
     const uint64_t ns = armTicksToNs(armGetSystemTick()) - t0;
+    if (kw) kickwatch::end(c);
     ++g_kick_n;
     g_kick_ns += ns;
     if (ns >= 16000000) ++g_kick_slow;
@@ -426,7 +507,7 @@ extern "C" Result __wrap_nvGpuChannelKickoff(NvGpuChannel* c) {
         ++g_kick_long;
         g_kick_long_ns += ns;
         static uint32_t logged = 0;
-        if (logged++ < 50) {
+        if (logged++ < 300) {   // build 268: 50 -> 300 (267p's 26-minute session hit the 50 cap)
             NvNotification note{};
             NvError err{};
             // Run 128 (LOTR, emulator): a slow kickoff reached nvioctlChannel_GetErrorInfo (nvhost-gpu 0x80804816), which Ryubing does not

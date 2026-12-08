@@ -1,10 +1,18 @@
-# Handoff: where the work stands and where it goes next (8 December 2026, build 265: buffer frees without GPU waits + core-3 A/B, staged 265p)
+# Handoff: where the work stands and where it goes next (8 December 2026, build 268: the Switch's confirm button, "Xbox 360" in all text lines, [KICKWATCH]; staged 268p with the test env as env.txt)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **Build 268 (progress log):** menus confirm with the Switch's A (`LSWTCS_PADLAYOUT` default `auto`, as TCS); "Xbox 360" in
+  all 39 lines of the language table (the ¬ separator, U+00AC); `[KICKWATCH]` reports each channel's last fence while a submit
+  hangs 400 ms+ (is the GPU busy or idle?). **Staged: 268p** with the test env as `sd/lotr/env.txt` itself (MIXAB phases,
+  `GLWAITMS=50`, GPU bench from 22 min): 265p and 267p lost their test lines three sessions running because the extra file was
+  never copied over `env.txt`. Plan, in order: (1) stuck submits: read `[KICKWATCH]` + `tools/mixab_report.py`, then act on
+  the cause (core 3, worker 1, or the GPU still busy); (2) program holds in new areas: `GLWAITMS=50` as default if it holds;
+  (3) GPU bench -> the handheld 30 frames/s plan (`docs/08`); (4) crashes with corrupted game data: 265p's heap free list, and
+  run 493's string compare (`sub_8242D760` from `sub_8249A1D8`, a garbage name pointer at entry+116, emulator, 92 s).
 - **Build 265 (progress log):** `LSWTCS_CORE3AB=60` alternates guest threads between cores 0-3 and 0-2 and counts submits of
   100 ms+ per phase (`[CORE3AB]`). **Staged: 265p** (NRO bdf9de28; replaces 264p, never tested): two new-player sessions, with
   and without `LSWTCS_BODEFER=0`, both with `LSWTCS_CORE3AB=60`. Next for stutters: find the game's own shader compiler (an

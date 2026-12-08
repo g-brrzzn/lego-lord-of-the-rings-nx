@@ -636,6 +636,14 @@ For factors that cannot be A/B letters (thread placement, worker roles), `LSWTCS
 session and `tools/mixab_report.py` compares them per minute of each phase, with the loads column beside them (the stuck submits
 follow the loads).
 
+## 58. Find where a piece of game text lives before patching it
+
+A memory scan for the text after it shows on screen (`LSWTCS_TEXTSCAN=N`: every N frames all mapped guest memory searched in
+ASCII and UTF-16 both orders) can find nothing when the game keeps loaded text in an internal form. Scan the disc files instead,
+in large chunks, with a loose pattern (`(XBOX|Xbox)(.{0,3})360` and the bytes between counted): LOTR's language table is a UTF-8
+CSV in GAME.DAT that joins words with U+00AC (C2 AC, the LEGO fonts' non-breaking space), which no plain-space needle meets.
+Then count the `[TEXTPATCH]` lines against the hits in the file (39 of 39 in run 492).
+
 ## Tools added for these
 
 | Tool | What it does |

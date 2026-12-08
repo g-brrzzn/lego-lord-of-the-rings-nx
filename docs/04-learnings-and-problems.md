@@ -53,6 +53,10 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
    waits (~23 % of its samples) were `_mesa_glthread_finish` under `_mesa_marshal_GetIntegerv`, and the replay took 38-41 ms of
    wall at every scale. Fix: apply_state's shadow of those states (`LSWTCS_CLEARQUAD_GLGET=1` or letter `~` = old); 65,536 clear
    quads checked equal in the emulator. Console gain: gameplay 22. Found by the hwprof chains of the render thread's waits (recipe 36).
+- **"Xbox 360" in the game's text (build 268):** LOTR's language table (UTF-8 CSV in GAME.DAT/GAME0.DAT) joins "Xbox" and "360"
+  with U+00AC (C2 AC, the LEGO fonts' non-breaking space) in 38 of 39 lines; the TCS needle (plain space) caught one. With the
+  ¬ forms: 39 of 39 patched (run 492). The game keeps loaded text in an internal form, so a memory scan finds nothing: scan the
+  disc files for the bytes instead.
 
 ## Performance techniques measured on the console (handheld unless said; details in progress-log.md under each gameplay)
 
@@ -176,6 +180,11 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 - 265p's request asked Gabriel to add lines to `env.txt`; neither session had them (both logs list the plain 26 settings), so the
   core-3 test, the new-player sessions and the GPU bench were all lost. Stage whole env files per session
   (`sd/lotr/env-sessaoN.txt`, copied over `env.txt`) and check `[NX] env` lines first when the logs come back.
+- 267p's request again lost its lines: the read-me asked to copy `env-teste.txt`, and the game reads only `env.txt`.
+  Three sessions in a row answered no A/B question. Stage the test env as `sd/lotr/env.txt` itself (the plain one beside it as
+  `env-normal.txt`) and say in the read-me that the file replaces his `env.txt`.
+- `quick_test.py level` waited for 3,000 draws, a bar the Prologue no longer reaches with the default shadow skip: run 492 looked
+  like a hang for 600 s while the game played. A test's "in the level" bar must follow the defaults (now 2,000).
 
 ## Open problems
 0a. **Page hashing replaced by write marks (build 189, state `b`, emulator only so far):** guest stores clear a per-page byte
@@ -254,7 +263,8 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
    prebuild and a busy guest worker. Cause not shown (core 3 contention, or nvservices' own work). Tests staged: `LSWTCS_CORE3AB`,
    `LSWTCS_GLLOADHELP=0`.
 9. **Guest heap free list corrupted (console 265p session 1, 235 s):** the game's free (`sub_82431948` -> `sub_8242CA80`) met a
-   garbage link in the main heap. Once so far; writer unknown.
+   garbage link in the main heap. Writer unknown. A second case of corrupted game data in run 493 (emulator, build 268,
+   92 s): a garbage name pointer in a resource's hash table (`sub_8249A1D8` -> `sub_8242D760`), same update chain.
 7. XGTile low-pointer diagnostics (`[XGTILEBAD]`, skip off by default) and `[LOTRALLOCBAD]` are kept as diagnostics.
 
 ## Open problem (7 December 2026): the host heap fills in long sessions

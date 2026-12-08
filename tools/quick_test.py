@@ -144,9 +144,9 @@ def main():
     ap.add_argument("--warm", type=float, default=60, help="picture: seconds of CPU copies before the capture (default 60)")
     ap.add_argument("--dumpps", default="auto", help="picture: pixel shaders whose output is dumped (LSWTCS_GLDUMPPS; default auto = the level's composite chain)")
     ap.add_argument("--env", action="append", default=[], help="extra KEY=VALUE for env.txt (after the kind's own)")
-    ap.add_argument("--leveldraws", type=int, default=3000,
-                    help="draws a frame that mean 'in the level' (default 3000; build 248: 2000 when an A/B state skips draws, e.g. the "
-                         "shadow letters, whose level frames draw ~2,500 while the pause menu draws ~410)")
+    ap.add_argument("--leveldraws", type=int, default=2000,
+                    help="draws a frame that mean 'in the level' (default 2000 since build 268: with the default shadow skip the Prologue "
+                         "draws ~2,300-2,450, so 3000 never came and a level run pressed Start/Y in play for 600 s; the pause menu draws ~410)")
     ap.add_argument("--nro", default=str(ROOT / "build/switch/lotr.nro"))
     ap.add_argument("--timeout", type=int, default=None)
     a = ap.parse_args()

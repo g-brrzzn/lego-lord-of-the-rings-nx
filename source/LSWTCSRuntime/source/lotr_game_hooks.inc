@@ -137,6 +137,7 @@ PPC_FUNC(sub_8244B850) {
 
 // Run 42: the per-frame update sub_824662C8 (called from sub_8277D1D8). It tests the global at r31+5240 (r31 = 0x82F50210) and
 // sub_8277D1D8 tests the game state word at 0x83114BE4 (values 11/12 seen in its code). Print them over time.
+extern "C" void lsw_text_scan(uint8_t* base, int frame);   // hw_profiler.cpp (build 268)
 extern "C" PPC_FUNC(__imp__sub_8277D1D8);
 extern "C" PPC_FUNC(__imp__sub_8242CE98);   // heap largest free fragment (r3 heap), as the OOM report calls it
 extern "C" PPC_FUNC(__imp__sub_8242CF40);   // heap free bytes
@@ -160,6 +161,11 @@ PPC_FUNC(sub_8277D1D8) {
           printf("[LOTRHEAP] frame #%d sound heap 97BEA684: largest fragment %u KB, free %u KB | XMA contexts created %llu released %llu%c", k, largest >> 10, freeb >> 10,
                  (unsigned long long)lotr_xma_creates(), (unsigned long long)lotr_xma_releases(), 10); }
         fflush(stdout);
+    }
+    // Build 268 (DIAG, LSWTCS_TEXTSCAN=N frames): every N frames, the mapped guest memory searched for "box 360" (hw_profiler.cpp).
+    {
+        static const int every = [] { const char* e = getenv("LSWTCS_TEXTSCAN"); return e ? atoi(e) : 0; }();
+        if (every > 0 && k > 0 && (k % every) == 0) lsw_text_scan(base, k);
     }
     lotr_detail_tick(base);   // build 237: crowd LOD and draw distances per A/B state (lotr_detail.inc)
     LOTR_TIMED(0, __imp__sub_8277D1D8(ctx, base))   // build 223: the root of LSWTCS_TICKPROF (id 0 in tools/tick_prof_fns.txt)

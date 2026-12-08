@@ -933,9 +933,11 @@ DWORD WINAPI nx_xinput_get_state(DWORD slot, void* out) {
     // The layout changes only while no face button of player 1 is held, so a held button never turns into another. Hold L + R and
     // press Minus for the next layout ([PADLAYOUT]). Player 2 follows player 1's layout, single Joy-Cons too (log71).
     if (slot == 0) {
+        // LOTR build 268: auto is the default (Gabriel, 8 December 2026: the menus' confirm button as on the Switch, as in TCS, whose
+        // player profile sets auto); LSWTCS_PADLAYOUT=position gives back the old default.
         static int layout = [] {
             const char* e = getenv("LSWTCS_PADLAYOUT");
-            return e && !strcasecmp(e, "label") ? 1 : e && !strcasecmp(e, "auto") ? 2 : 0;
+            return e && !strcasecmp(e, "label") ? 1 : e && !strcasecmp(e, "position") ? 0 : 2;
         }();
         static const char* const kLayoutName[3] = {"position", "label", "auto"};
         static u64 last_switch_ns = 0;

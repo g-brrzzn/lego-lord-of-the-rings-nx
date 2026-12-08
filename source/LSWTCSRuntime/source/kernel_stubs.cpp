@@ -795,7 +795,7 @@ template <class F> static auto host_fs_call(int kind, F&& f) -> decltype(f()) {
 // ── The console's name in the game's text (log65, LSWTCS_TEXTPATCH, default on) ──────────────
 // The game's text names the "Xbox 360". Text-like data that the game reads (read-ahead refills) or that the native LZ2K decoder
 // writes (native_lz2k.cpp) is scanned for it, in ASCII and in UTF-16 of either byte order (at even file offsets), and the phrase is
-// replaced in place by one no longer than it. Its text table is a UTF-16LE CSV in GAME.DAT, uncompressed ("360_GAMELOADING",
+// replaced in place by one no longer than it. In TCS its text table is a UTF-16LE CSV in GAME.DAT (LOTR: UTF-8, see below), uncompressed ("360_GAMELOADING",
 // "360_AUTOSAVE_WARNING": English, French, Italian, German, Spanish, Danish); the same English lines are in the executable image
 // (ASCII), patched once after it loads (lsw_text_patch_image, main.cpp), only where the phrase names the console. The rest of the string moves left and its end is padded (NULs
 // before a NUL, spaces before a quote or a line end), so no other string moves. A string that runs past the end of the buffer is
@@ -808,6 +808,11 @@ const TextRep kTextRep[] = {   // longest first where one starts another
     {"Xbox 360 Hard Drive", "System Memory"}, {"Xbox 360 hard drive", "system memory"},
     {"Xbox 360 console", "Nintendo Switch"}, {"Xbox 360 Console", "Nintendo Switch"},
     {"XBOX 360", "SWITCH"}, {"Xbox 360", "Switch"},
+    // Build 268: LOTR's language table (UTF-8 CSV in GAME.DAT/GAME0.DAT, "360_GAMELOADING" and others) joins the words with
+    // U+00AC (C2 AC, the LEGO fonts' non-breaking space) in 38 of 39 lines, e.g. "Xbox¬360¬Konsole", "console¬Xbox¬360" (only the
+    // Italian line has a plain space), so the old needle missed them and one line a session was patched. UTF-8 (unit 1) only.
+    {"Xbox\xC2\xAC" "360\xC2\xAC" "Konsole", "Nintendo\xC2\xAC" "Switch"}, {"Xbox\xC2\xAC" "360\xC2\xAC" "console", "Nintendo\xC2\xAC" "Switch"},
+    {"XBOX\xC2\xAC" "360", "SWITCH"}, {"Xbox\xC2\xAC" "360", "Switch"},
 };
 std::atomic<uint32_t> g_text_patched{0};
 bool text_window(const uint8_t* p, size_t n) {
@@ -860,12 +865,11 @@ static void text_patch(uint8_t* buf, size_t n, const char* where, uint64_t file_
     static const char* const kEnc[4] = {"", "ASCII", "UTF-16LE", "UTF-16BE"};
     for (int u = 1; u <= max_unit; ++u) {
         const size_t w = u == 1 ? 1 : 2;
-        uint8_t needle[16]; size_t nl = 0;
-        for (const char* c = "box 360"; *c; ++c) { text_put(needle + nl, u, uint8_t(*c)); nl += w; }   // "Xbox"/"XBOX" checked below
-        uint8_t needle2[16]; size_t nl2 = 0;
-        for (const char* c = "BOX 360"; *c; ++c) { text_put(needle2 + nl2, u, uint8_t(*c)); nl2 += w; }
-        for (int pass = 0; pass < 2; ++pass) {
-            const uint8_t* nd = pass ? needle2 : needle; const size_t ndl = pass ? nl2 : nl;
+        // "Xbox"/"XBOX" checked below; the U+00AC forms (build 268) only in UTF-8 text (unit 1).
+        static const char* const kNeedles[4] = {"box 360", "BOX 360", "box\xC2\xAC" "360", "BOX\xC2\xAC" "360"};
+        for (int pass = 0; pass < (u == 1 ? 4 : 2); ++pass) {
+            uint8_t nd[32]; size_t ndl = 0;
+            for (const char* c = kNeedles[pass]; *c; ++c) { text_put(nd + ndl, u, uint8_t(*c)); ndl += w; }
             uint8_t* from = buf + w;
             while (from < end) {
                 uint8_t* hit = find_bytes(from, size_t(end - from), nd, ndl);

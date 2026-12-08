@@ -16,6 +16,7 @@
 // was probably calling, while pc and lr are exact.
 #include <switch.h>
 #include <algorithm>
+#include <set>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -438,5 +439,56 @@ extern "C" void lsw_hw_profiler_start() {
     const Result rc = threadCreate(&t, profiler_main, reinterpret_cast<void*>(uintptr_t(period_ms)), nullptr, 0x10000, 0x2A, 2);
     const Result rs = R_SUCCEEDED(rc) ? threadStart(&t) : rc;
     printf("[HWPROF] sampling every %d ms, code %lx..%lx (rc 0x%X / 0x%X)\n", period_ms, (unsigned long)g_code_base, (unsigned long)g_code_end, rc, rs);
+    fflush(stdout);
+}
+
+// Build 268 (DIAG, LSWTCS_TEXTSCAN, called from lotr_game_hooks.inc's per-frame hook): search the mapped guest memory for "box 360" in
+// ASCII and UTF-16 of either byte order and print where it sits with what follows, to find how LOTR's text reaches memory (console
+// 267p: the console-name patch, lsw_text_patch, met one line (the Italian loading line) in a whole session; Gabriel still reads "Xbox 360" in the game). Result: no
+// game text in memory after loading; the source is a UTF-8 CSV in GAME.DAT joining the words with U+00AC (kernel_stubs.cpp).
+extern "C" void lsw_text_scan(uint8_t* base, int k) {
+    static std::set<uint32_t> seen;
+    static int printed = 0;
+    const uint8_t* const lo = base;
+    const uint8_t* const hi = base + 0x100000000ull;
+    int found = 0;
+    for (const uint8_t* p = lo; p < hi && printed < 120;) {
+        MemoryInfo mi{}; u32 pi = 0;
+        if (R_FAILED(svcQueryMemory(&mi, &pi, reinterpret_cast<u64>(p)))) break;
+        const uint8_t* r0 = std::max(lo, reinterpret_cast<const uint8_t*>(mi.addr));
+        const uint8_t* r1 = std::min(hi, reinterpret_cast<const uint8_t*>(mi.addr + mi.size));
+        if (mi.size == 0 || r1 <= p) break;
+        if ((mi.perm & Perm_R) && mi.type != MemType_Unmapped && r1 > r0) {
+            for (int u = 0; u < 3; ++u) {
+                const size_t w = u == 0 ? 1 : 2;
+                uint8_t nd[16]; size_t nl = 0;
+                for (const char* c = "box 360"; *c; ++c) {
+                    if (u == 0) nd[nl++] = uint8_t(*c);
+                    else if (u == 1) { nd[nl++] = uint8_t(*c); nd[nl++] = 0; }
+                    else { nd[nl++] = 0; nd[nl++] = uint8_t(*c); }
+                }
+                const uint8_t* s = r0;
+                while (s + nl <= r1 && printed < 120) {
+                    const uint8_t* h = static_cast<const uint8_t*>(memmem(s, size_t(r1 - s), nd, nl));
+                    if (!h) break;
+                    s = h + 1;
+                    const uint32_t ga = uint32_t(h - base);
+                    ++found;
+                    if (!seen.insert(ga).second) continue;
+                    char ctxs[90]; size_t m = 0;
+                    const uint8_t* q = h >= r0 + w * 12 ? h - w * 12 : r0;
+                    for (; q + w <= r1 && m < 80; q += w) {
+                        const unsigned ch = u == 0 ? q[0] : u == 1 ? unsigned(q[0] | (q[1] << 8)) : unsigned((q[0] << 8) | q[1]);
+                        ctxs[m++] = ch >= 0x20 && ch < 0x7F ? char(ch) : '.';
+                    }
+                    ctxs[m] = 0;
+                    printf("[TEXTSCAN] frame #%d %s at %08X: %s\n", k, u == 0 ? "ASCII" : u == 1 ? "UTF-16LE" : "UTF-16BE", ga - unsigned(w), ctxs);
+                    ++printed;
+                }
+            }
+        }
+        p = r1;
+    }
+    printf("[TEXTSCAN] frame #%d: %d hits in mapped guest memory (%d new printed so far)\n", k, found, printed);
     fflush(stdout);
 }

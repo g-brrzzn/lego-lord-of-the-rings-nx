@@ -4621,3 +4621,65 @@ Gabriel: "não dá pra fazer uma unica sessão A/B/C que fica trocando?". Code i
   LSWTCS_GPUBENCH_AT=1320`. Request: one handheld session of ~28 min with many loads; from ~22 min the bench (a level, then the
   open world). The three env files of the earlier request are kept in `keep/env-265p-sessoes/`, its read-me as
   `keep/LEIA-ME-265p-b.md`.
+
+
+## Console 267p analysed; build 268: the Switch's confirm button, "Xbox 360" in all 39 text lines, a watchdog on stuck submits (8 December 2026)
+
+Gabriel: "trouxe os logs", plus three asks: the menus' confirm button as on the Switch (as in TCS), "Xbox 360" in the text
+replaced by the Switch (as in TCS), and a plan for performance and stutters.
+
+**Console 267p (one handheld session, 1,539 s = 25.7 min, no crash).** Archived `private/runs/console-play-build267p` (ELF
+`keep/build267p.elf`).
+- **The test lines were missing again:** `[NX] 26 env settings from sdmc:/lotr/env.txt`, no `[MIXAB]` or `[GPUBENCH]` line. The
+  read-me asked to copy `env-teste.txt`; the game reads only `env.txt`. Third session in a row with the request's lines lost
+  (265p twice). From 268p on the staged `env.txt` is itself the test env (the plain one kept as `env-normal.txt`).
+- Route: boot, Prologue, the open world (Hobbiton, Bree), Black Rider B and D, Bree Midtro, WeatherTop's area (new to the card),
+  Trollshores, WeatherTop A and B. Warm caches except the new areas.
+- `tools/hitch_context.py`: 337 hitches of 100 ms+; loads 105.7 s (159), menu or frozen scene 93.2 s (84), play 48.9 s (94).
+- **Stuck submits stay the largest cause:** the worst outside loads are `fence` waits of 7.6, 6.5, 5.6, 4.9, 4.6, 3.4, 2.8 s
+  (in menus or cutscenes and at boot), with compile worker 1 and the XAudio guest thread (82CD4B40) the busiest threads, both
+  light. `[GPUSUBMIT]` stopped at its 50-line cap (first lines 1.5, 2.8, 4.9 s); the cap is 300 from build 268.
+- **Second: program holds in the new area:** 10.05 s (`program`, WeatherTop Incidental, a menu), 5.1 s in play, 2.2 s in the
+  Bree Midtro cutscene. `LSWTCS_GLWAITMS=50` (in the lost lines) is meant for exactly this.
+- Frame rate in heavy scenes as in 265p (27-35 frames/s); nothing to compare A/B against without the phases.
+
+**Build 268:**
+- **Confirm button (`win32_switch.cpp`): `LSWTCS_PADLAYOUT` defaults to `auto`** (TCS's player profile setting): face buttons by
+  label (Switch A confirms, B goes back) while frames are light or a frozen-scene menu, by position in play. `=position` gives
+  the old default. Run 491: `[PADLAYOUT]` switches between label and position with the menus.
+- **"Xbox 360" in the text (`kernel_stubs.cpp`, `lsw_text_patch`):** a guest memory scan (`LSWTCS_TEXTSCAN=N`, new, diag:
+  every N frames `lsw_text_scan` in `hw_profiler.cpp` searches all mapped guest memory for "box 360" in ASCII and UTF-16 both
+  orders) found no game text in memory after loading (only "Xbox 360 audio device"): the text is kept in an internal form. A scan
+  of the disc files found the source: the language table, a UTF-8 CSV in GAME.DAT (+0x19d12b) and GAME0.DAT, where 38 of the
+  39 "Xbox 360" lines join the words with U+00AC (bytes C2 AC, the LEGO fonts' non-breaking space: "Xbox¬360¬Konsole",
+  "console¬Xbox¬360"); only the Italian loading line has a plain space, so the old needle patched one line a session. Added
+  needles "box¬360"/"BOX¬360" (UTF-8 only) and replacements "Xbox¬360¬Konsole"/"Xbox¬360¬console" -> "Nintendo¬Switch",
+  "XBOX¬360" -> "SWITCH", "Xbox¬360" -> "Switch" (replacements may only be shorter: "console¬Xbox¬360" becomes
+  "console¬Switch"). Run 492: `[TEXTPATCH]` #1-#39, every line of the table (storage, loading, saving warnings in 12 languages).
+  Other "Xbox" text (Xbox LIVE, the Xbox Guide button: 342 + 59 + 36 hits in GAME.DAT) is left as it is, as in TCS.
+- **`[KICKWATCH]` (`bo_check.cpp`, default on, `LSWTCS_KICKWATCH=0` off):** a watchdog thread (core 2, 100 ms poll) sees a
+  `nvGpuChannelKickoff` running 400 ms and again at 2 s, and prints each known channel's last fence: done or pending, and how long
+  a zero-timeout `nvFenceWait` query took. Tells whether the GPU is still busy with earlier work while the submit hangs (pending)
+  or idle (all done: the wait is inside nvservices).
+- `[GPUSUBMIT]` cap 50 -> 300 lines.
+- **Run 491** (build 268a, `picture`): level at 182 s, 0 crash lines, `[KICKWATCH] on`, `[PADLAYOUT]` switching; `[TEXTSCAN]`
+  result above. Archived `private/runs/run491-build268a-textscan`.
+- **Run 492** (build 268b, `level`): the game reached the Prologue (frame 1045) and played, 0 crash lines, `[TEXTPATCH]` 39
+  lines; the script timed out at 600 s because `level` waited for 3,000+ draws and the Prologue draws ~2,300-2,450 with the
+  default shadow skip, so it kept pressing Start and Y in play. `tools/quick_test.py --leveldraws` default 3000 -> 2000.
+  Archived `private/runs/run492-build268b-textnbsp-leveltimeout`.
+- **Run 493** (build 268b, `level`, same ELF as 492): **crash at 92 s** before the level, on a guest thread: invalid access at guest
+  0x001B1000 in `sub_8242D760` (the game's case-insensitive string compare) from `sub_8249A1D8`, a name lookup in a resource's
+  hash table (FNV-1a 0x811C9DC5, 64 buckets of 16-bit chains, 160-byte entries, the name pointer at +116): an entry's name
+  pointer was garbage, so the table or its owner was freed or overwritten while in use. Chain up to `sub_8244E608` and the game's
+  update, as 265p session 1's heap free-list crash: the second sign of corrupted game data, the first in the emulator. Not in
+  runs 491, 492 or 494 (1 of 4 runs of build 268). Not shown whether build 268 changes the odds (its only guest-memory change is
+  the text patch inside the language table's read buffer, which also ran before, for one line). Archived
+  `private/runs/run493-build268b-crash-stricmp`.
+- **Run 494** (build 268b, `level`, `--leveldraws` now 2000): level at 179 s, 0 crash lines, `[TEXTPATCH]` 39. Archived
+  `private/runs/run494-build268b-level`.
+- **Staged 268p** (NACP 0.0.1-r268p checked in the NRO; NRO 52ff0098..., 58,640,210 bytes; ELF `keep/build268p.elf`) with the
+  test env as `sd/lotr/env.txt` itself (cbb78b41...: the plain settings + `LSWTCS_MIXAB=60 LSWTCS_GLWAITMS=50 LSWTCS_GPUBENCH=20
+  LSWTCS_GPUBENCH_AT=1320`), the plain one beside it as `env-normal.txt` (97438b5d...). Request: the 267p session again
+  (handheld, ~28 min, many loads, a new area, the bench from ~22 min), plus a look at the menus' A and the loading text. Read-me
+  in `private/console/LEIA-ME.md` (267p's kept as `keep/LEIA-ME-267p.md`, its env in `keep/env-267p/`).
