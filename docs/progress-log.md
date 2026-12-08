@@ -4337,3 +4337,7 @@ saying whose.
 - **Run 471** (native, `LSWTCS_HITCHMS=60`): 10,562 calls all native (314.7 MB out), 0 fell back, 0 crash lines, level at 180 s
   (frame 8,496), sound normal. Hitch time 21.4 s (game part 15.7 s) against run 466's 26.2 s (18.8): one run each, suggestive only.
   The emulator runs both codes under its JIT; the console's ratio is not known (native ARM code against recompiled PowerPC).
+- **Run 472** (`level`, PGO build 260p, NACP 0.0.1-r260p, NRO 45d4cf33..., 58,603,346 bytes; ELF `keep/lotr-build260p.elf`): the four
+  Prologue levels, 589 s, 0 crash lines, 10,525 decompressions native (0.254 ms each), 0 fell back; "timeout" only from the
+  `level` kind's 3,000-draw criterion, as run 465. **Staged** (replaces 258p; env.txt unchanged; read-me in Portuguese, 258p's
+  in `keep/LEIA-ME-258p.md`).

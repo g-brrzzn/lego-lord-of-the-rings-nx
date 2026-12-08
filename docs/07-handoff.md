@@ -9,7 +9,7 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   shader caches in `sdmc:/lotr/mesacache` (254; the first console session after it is cold), LOTR's level names (255), the
   level's saved programs below the memory floor and re-read from the card (256), `LSWTCS_GLWAITMS` bounded wait (257, default
   off until the console says), `[HITCH]` lines with plan parts and what each interval made (257), worker 1 building saved
-  programs during loading screens and menus (258, `LSWTCS_GLLOADHELP`). **Staged: 258p** (NRO 812b9f8c). Its console session
+  programs during loading screens and menus (258, `LSWTCS_GLLOADHELP`), native inflate (260). **Staged: 260p** (NRO 45d4cf33). Its console session
   answers: hitches by cause vs 251p/252p (`tools/hitch_causes.py`), what fence hitches made, whether plan hitches are untile.
   Dropped after checking the record: nvc0 pre-warm draw, the pipeline `$`, the GPU bench (done), TCS's packed program file.
   Open: the nvc0 table's 16 MB cap needs our own Mesa build (the libraries are in the TCS checkout).
