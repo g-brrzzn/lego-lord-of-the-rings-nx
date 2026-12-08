@@ -4592,3 +4592,32 @@ MHz (`>` in the release state). Archived `private/runs/console-play-build265p-s1
 - **Run 488** (build 266, `picture`, session 2's lines with `LSWTCS_CORE3AB=20`): level at 182 s, 0 crash lines; `[NX] env` shows
   the three lines, `[GLWAIT]` gave up and held at least once, no loading-screen prebuild; `[CORE3AB]` silent (no core 3 in the
   emulator, as in run 484). Archived `private/runs/run488-build266-sessao2env`.
+
+## Build 267: one console session instead of three (LSWTCS_MIXAB, LSWTCS_GPUBENCH_AT); runs 489-490; staged 267p (8 December 2026)
+
+Gabriel: "não dá pra fazer uma unica sessão A/B/C que fica trocando?". Code in `gl_backend.cpp`:
+- **`LSWTCS_MIXAB=seconds` (`mixab_tick`, after `core3ab_tick`):** four phases in turn: A cores 0-3 + compile worker 1 on (the
+  default), B cores 0-2 (`lsw_guest_nocore3_set`), C worker 1 idle, D both. Each phase's end prints `[MIXAB] phase X ended: from-to
+  s, replays r0-r1, frames, submits of 100 ms+ N (ms)`. Without core 3 only the worker half changes.
+- **Worker 1 idle (`g_loadhelp_rt`):** in C and D compile worker 1 neither helps a waiting frame nor prebuilds on loading screens.
+  The first form (run 489) turned off only the prebuild; with `LSWTCS_GLWAITMS` the frame-wait flag stays on, so worker 1 built
+  as the helper and the prebuild never ran in any phase (0 `worker 1 built` lines against run 487's 41): the phases would have
+  differed in nothing. The 265p sessions' largest stalls came with compile worker 1 busy, whichever role.
+- **`LSWTCS_GPUBENCH_AT=S`:** bench rounds only from S s after the first heavy frame; the first round prints `[GPUBENCH] starting`
+  and stops the MIXAB cycle in A (`ended by the GPU bench`).
+- **`tools/mixab_report.py`** (new): per phase minutes, frames/s, loads (1 MB+), hitches, seconds lost and stuck-submit seconds
+  per minute, and the two halves compared (cores 0-3 vs 0-2, worker 1 on vs off); the phase the bench cut short is left out.
+- **Run 489** (first form, `LSWTCS_MIXAB=20 LSWTCS_GLWAITMS=50 LSWTCS_GPUBENCH=15 LSWTCS_GPUBENCH_AT=120`): level at 181 s, 0 crash
+  lines; 7 phase lines, the bench started at 120 s and ended the cycle; found the prebuild problem above. Its ELF was overwritten
+  by the relink (archive `private/runs/run489-build267a-mixab` has a note instead).
+- **Run 490** (build 267, same lines + `LSWTCS_HITCHMS=100`, bench at 140 s): level at 151 s, 0 crash lines; 8 phases, bench
+  started on time. Emulator hitches per phase mean nothing (no stuck submits there, no core 3). Archived
+  `private/runs/run490-build267-mixab` (ELF `keep/build267-emu.elf`).
+- **The NACP version of builds 262p-265p was "0.1.0", not 0.0.1-r26Np as written above:** `build/switch-pgo3`'s cache kept
+  `LSW_RELEASE_VERSION=0.1.0` from the release, which overrides `LSW_NACP_VERSION` (`lotr.nacp` dated 7 December). Cleared
+  (`-DLSW_RELEASE_VERSION=`); a release build must pass it again.
+- **Staged 267p** (NACP 0.0.1-r267p checked in the NRO, NRO e5c7edb8..., 58,632,018 bytes; ELF `keep/build267p.elf`) with one env
+  file, `sd/lotr/env-teste.txt` (e6a7695e...) = `env.txt` + `LSWTCS_MIXAB=60 LSWTCS_GLWAITMS=50 LSWTCS_GPUBENCH=20
+  LSWTCS_GPUBENCH_AT=1320`. Request: one handheld session of ~28 min with many loads; from ~22 min the bench (a level, then the
+  open world). The three env files of the earlier request are kept in `keep/env-265p-sessoes/`, its read-me as
+  `keep/LEIA-ME-265p-b.md`.

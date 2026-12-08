@@ -1199,6 +1199,9 @@ void pin_to_core(int core, const char* what) {
     fflush(stdout);
 }
 
+// Build 267: LSWTCS_MIXAB (mixab_tick) keeps compile worker 1 idle in its phases C and D (no frame-wait help, no loading-screen
+// prebuild); worker 0 and the render thread's own wait are unchanged.
+std::atomic<bool> g_loadhelp_rt{true};
 void compile_worker_main(int index) {
     lsw_prof_register(index ? "compile_1" : "compile_0", -1);
     // Worker 0 on core 2 (idle). Worker 1 on core 0 at the lowest priority: the guest threads live there
@@ -1258,6 +1261,9 @@ void compile_worker_main(int index) {
                 }
             } else if (helper) {   // own condition variable: a notify_one for a new job always reaches worker 0
                 for (;;) {
+                    // Build 267: LSWTCS_MIXAB's phases C and D keep worker 1 idle (no helping, no prebuild): run 489 showed that with
+                    // LSWTCS_GLWAITMS the frame-wait flag stays on and worker 1 builds as the helper, not as the prebuild.
+                    if (!g_loadhelp_rt.load(std::memory_order_relaxed)) { g_prog_cv1.wait_for(lk, std::chrono::milliseconds(50)); continue; }
                     if (!g_prog_queue.empty() && g_prog_frame_wait.load(std::memory_order_relaxed)) break;
                     if (load_help && g_frame_light.load(std::memory_order_relaxed)) {   // build 258: a loading screen or a menu
                         for (auto q = g_prog_queue.rbegin(); q != g_prog_queue.rend(); ++q) {
@@ -4777,6 +4783,58 @@ void core3ab_tick() {
     lsw_guest_nocore3_set(phase);
     phase_t0 = now; n0 = n; ns0 = ns; frames0 = g_frames_posted;
 }
+// Build 267: LSWTCS_MIXAB=seconds, one console session instead of three (Gabriel, 8 December: "não dá pra fazer uma unica sessão
+// A/B/C que fica trocando?"). Four phases in turn, each N seconds: A cores 0-3 + compile worker 1 on (the default), B cores 0-2 +
+// worker 1 on, C cores 0-3 + worker 1 idle, D cores 0-2 + worker 1 idle. Each phase's end prints [MIXAB] with its replays (to bin [HITCH]
+// lines by replay), frames and submits of 100 ms or more. Console 265p: submits stuck 0.5-15 s in nvservices, 39.6 s in 12 min,
+// the largest beside worker 1's loading-screen prebuild and a busy guest worker. When the timed GPU bench starts (LSWTCS_GPUBENCH_AT) the cycle stops
+// in A. Without core 3 (the emulator, hbloader) only the worker half changes. Not used with LSWTCS_CORE3AB.
+std::atomic<bool> g_bench_started{false};
+void mixab_tick() {
+    static const uint64_t period_ns = [] { const char* e = getenv("LSWTCS_MIXAB"); return uint64_t(e ? atoi(e) : 0) * 1000000000ull; }();
+    if (!period_ns) return;
+    static const bool proc_core3 = [] { u64 m = 0; return R_SUCCEEDED(svcGetInfo(&m, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0)) && (m & 8); }();
+    static bool started = false, stopped = false;
+    static int phase = 0;
+    static uint64_t phase_t0 = 0, n0 = 0, ns0 = 0, frames0 = 0, replay0 = 0, t_start = 0;
+    static const char* const kName[4] = {"A cores 0-3, worker 1 on", "B cores 0-2, worker 1 on", "C cores 0-3, worker 1 off",
+                                         "D cores 0-2, worker 1 off"};
+    if (stopped) return;
+    const uint64_t now = gp_now();
+    uint64_t n = 0, ns = 0;
+    if (lsw_gpu_kick_long_stats) lsw_gpu_kick_long_stats(&n, &ns);
+    auto apply = [](int p) {
+        if (proc_core3) lsw_guest_nocore3_set(p & 1);
+        g_loadhelp_rt.store(p < 2, std::memory_order_relaxed);
+    };
+    auto end_line = [&](const char* why) {
+        std::printf("[MIXAB] phase %s %s: %.0f to %.0f s, replays %llu-%llu, %llu frames, submits of 100 ms+ %llu (%.0f ms)%s\n",
+                    kName[phase], why, (phase_t0 - t_start) / 1e9, (now - t_start) / 1e9, (unsigned long long)replay0,
+                    (unsigned long long)g_replays, (unsigned long long)(g_frames_posted - frames0), (unsigned long long)(n - n0),
+                    (ns - ns0) / 1e6, proc_core3 ? "" : " (no core 3: cores unchanged)");
+        std::fflush(stdout);
+    };
+    if (!started) {
+        started = true;
+        t_start = phase_t0 = now; n0 = n; ns0 = ns; frames0 = g_frames_posted; replay0 = g_replays;
+        apply(0);
+        std::printf("[MIXAB] on: four phases of %llu s (A cores 0-3 + worker 1, B cores 0-2 + worker 1, C cores 0-3, D cores 0-2)%s\n",
+                    (unsigned long long)(period_ns / 1000000000ull), proc_core3 ? "" : "; no core 3 in this process");
+        std::fflush(stdout);
+        return;
+    }
+    if (g_bench_started.load(std::memory_order_relaxed)) {
+        end_line("ended by the GPU bench");
+        stopped = true;
+        apply(0);
+        return;
+    }
+    if (now - phase_t0 < period_ns) return;
+    end_line("ended");
+    phase = (phase + 1) & 3;
+    apply(phase);
+    phase_t0 = now; n0 = n; ns0 = ns; frames0 = g_frames_posted; replay0 = g_replays;
+}
 void ab_cycle_tick() {
     // LOTR (30 Nov 2026, console gameplay 4): without LSWTCS_ABCYCLE the measured state below is applied, as TCS's player profile
     // does with ABCYCLE=6 and one state (one state = the same settings re-applied every period). LSWTCS_ABCYCLE=0: none of them (as before).
@@ -6767,6 +6825,19 @@ PresentSrc gpu_bench(const PresentSrc& shown) {
         if (!over_ns) { if (!lsw_script_over()) return shown; over_ns = gp_now(); }
         if (gp_now() - over_ns < uint64_t(after_s) * 1000000000ull) return shown;
     }
+    // Build 267: LSWTCS_GPUBENCH_AT=S, rounds only from S seconds after the first heavy frame (a console session's A/B part first,
+    // without the bench's 1 s holds; then the bench, which also stops LSWTCS_MIXAB in its default phase).
+    static const int64_t at_s = [] { const char* e = getenv("LSWTCS_GPUBENCH_AT"); return int64_t(e ? atoi(e) : -1); }();
+    if (at_s >= 0) {
+        static uint64_t first_ns = 0;
+        if (!first_ns) first_ns = gp_now();
+        if (gp_now() - first_ns < uint64_t(at_s) * 1000000000ull) return shown;
+        if (!g_bench_started.exchange(true)) {
+            printf("[GPUBENCH] starting at %lld s after the first heavy frame (LSWTCS_GPUBENCH_AT), every %llu s\n", (long long)at_s,
+                   (unsigned long long)every_s);
+            fflush(stdout);
+        }
+    }
     next_ns = gp_now() + every_s * 1000000000ull;
     const bool early0 = g_early_z;
     const int dedupe0 = lsw_nvc0_cb_dedupe;
@@ -7665,6 +7736,7 @@ void render_thread_main() {
         }
         ab_cycle_tick();
         core3ab_tick();
+        mixab_tick();
         if (const bool want_pipe = g_glpipe_ok && (g_glpipe_env || g_glpipe_ab); want_pipe != g_glpipe) {   // $ (build 234)
             if (g_glpipe) {   // off: the worker runs everything queued first (uploads, fences, swaps), so only this thread uses them after
                 RpScope rp(RP_PIPE);

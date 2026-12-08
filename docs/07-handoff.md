@@ -300,6 +300,10 @@ Status 8 December, 265p played (two sessions, the extra lines missing): the larg
 (39.6 s in 12 min; up to 14.8 s at boot), then program holds in a level new to the card. One crash: the game's main heap free
 list corrupted (first time). Re-staged with ready-made env files (`env-sessao1/2/3.txt`): core-3 A/B + `GLWAITMS=50`, the same
 without the loading-screen prebuild, the GPU bench.
+Status 8 December (build 267): replaced by one session: 267p + `env-teste.txt` (`LSWTCS_MIXAB=60`: cores 0-3/0-2 x compile
+worker 1 on/idle in 60 s phases; `LSWTCS_GLWAITMS=50`; the GPU bench from 22 min). Read it with `tools/mixab_report.py`, then
+`tools/bench_report.py --from-replay` for the bench. `build/switch-pgo3` no longer carries `LSW_RELEASE_VERSION` (pass it for a
+release).
 
 ## Open threads (check these first)
 
