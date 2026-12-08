@@ -597,6 +597,22 @@ what it showed, and why it works.
   rest are made at run time by the game's own HLSL compiler (TT's material shaders, ATI's compiler "AtiSSM" in the image), so
   no file on the disc holds them. `[SHADERNEW]` also prints the guest address now.
 
+## 55. A load hitch "waiting for Mesa's GL thread": find what that thread waited on, by function, per window (build 264)
+
+- **When:** `[GLSYNCLONG]` / `[GLSTALL]` say a GL call (MapBufferRange, BindBufferRange) waited seconds for Mesa's GL thread,
+  and `[HITCH]` files it under upload or bind.
+- **How:** symbolise the GL threads' top stacks per hwprof window (render and `mesa_worker`), then count one suspect
+  function's samples in every window with `tools/hwprof_infunc.py <run> <elf> <function>`; samples per thread are ~8.7 ms
+  each (60 s / ~7,000), not the nominal 2 ms. Pair each `[GPUSUBMIT] kickoff took N ms` with the `[HITCH]` after it to see
+  what else ran (its `cpu ms` list).
+- **Found (263p):** the render thread spent ~13.8, 5.3 and 2.0 s (windows 0-2, the level loads) in `nouveau_bo_ref`: libdrm on
+  the Switch waits in a buffer's last release until the GPU is done with it, and Mesa frees buffers as soon as their fence is
+  flushed, so each free drained the GPU (MapBufferRange 9.2 and 5.2 s). Play windows: ~0. 251p: 5.7 s in window 0. Build
+  264 holds such buffers and releases them after a later submit sees the fence pass (`LSWTCS_BODEFER`, `[BODEFER]`).
+- **Not explained yet:** in play, kickoffs of 1-2 s (`[GPUSUBMIT]`) with nothing in `nouveau_bo_ref`; 6 of the 12 of 1 s or
+  more came with one guest worker (`guest_8244C688/8`) using 0.5-2.4 s of CPU in the same hitch (the guest threads have mask
+  0xF on the forwarder launch, so they may run on core 3 beside the system services). Suggestive, not shown.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -609,6 +625,7 @@ what it showed, and why it works.
 | `tools/sharpness.py` | Laplacian variance of pictures (whole and 3x3 grid): the step where it drops is the pass that softens |
 | `tools/capture_passes.py` | One capture frame's passes, clear rectangles and resolves; flags depth clears no draw uses |
 | `tools/bench_report.py` | GPU bench rounds (`LSWTCS_GPUBENCH`): each change's GPU ms against the same frame drawn plainly |
+| `tools/hwprof_infunc.py` | Samples per hwprof window and thread whose stack passes through a named function, with approximate seconds (recipe 55) |
 | `tools/ucode_where.py` | Finds dumped guest microcode (`LSWTCS_UCODEDUMP=1`) byte for byte in the image or disc files (recipe 54) |
 | `tools/hwprof_inclusive.py` | One function's samples split by the callee each went through, with the share its chains never reach (recipe 29) |
 | `tools/tick_tree.py` | A guest function's direct callees N levels down, from the generated code (the list C1 times) |

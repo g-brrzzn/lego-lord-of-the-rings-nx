@@ -185,6 +185,7 @@ extern "C" void lsw_bo_check_finish() {
 extern "C" volatile int lsw_nvc0_rt_compress;   // mesa_compress_edits.py
 extern "C" uint32_t lsw_heap_free_mb();          // platform_switch.cpp
 extern "C" int lsw_glthread_call(void (*fn)(void*), void* arg);   // mesa_glthread_edits.py: fn on Mesa's GL thread, in order
+extern "C" void lsw_bo_defer_poll();   // build 264, below: releases held buffers after a submit
 
 // ---- LOTR 4 December 2026: stale buffer references (open problem 3, the rare nouveau_bo_del crash with a NULL device) ----
 // LSWTCS_BOSTALE=1 (off by default): remembers every BO's creation and deletion (call chain, thread) and every bufctx entry
@@ -437,6 +438,7 @@ extern "C" Result __wrap_nvGpuChannelKickoff(NvGpuChannel* c) {
             std::fflush(stdout);
         }
     }
+    lsw_bo_defer_poll();   // build 264: release held buffers the GPU is done with
     return rc;
 }
 extern "C" void lsw_gpu_kick_stats(uint64_t* n, uint64_t* ns, uint64_t* slow, uint64_t* max_ns) {
@@ -498,8 +500,122 @@ extern "C" int __wrap_nouveau_bo_name_ref(nouveau_device* d, uint32_t name, nouv
     if (!rc && out && *out) Observe([&] { g_ledger.Created(reinterpret_cast<uintptr_t>(*out), reinterpret_cast<uintptr_t>(d), Read(reinterpret_cast<uintptr_t>(*out)), Here(caller)); });
     return rc;
 }
+// ---- LOTR build 264 (8 December 2026): buffer frees that do not wait for the GPU (LSWTCS_BODEFER=0 turns it off) ----
+// Console session of 263p: in its first minute the render thread had ~1,600 profile samples (about 14 s) inside
+// nouveau_buffer_destroy -> nouveau_bo_ref -> nvFenceWait(-1): libdrm_nouveau on the Switch waits, in the last reference's
+// release, until the GPU is done with the buffer (no kernel keeps it alive as on a PC). Mesa frees buffers as soon as their
+// fence is flushed, so each free during a level load drained the GPU while the CPU sat idle; the load hitches (MapBufferRange
+// waiting 9.2 and 5.2 s for Mesa's GL thread) were mostly that. Now the last reference of a buffer the GPU still uses is kept on a
+// list with its fence, and released by a later submit's poll (nvFenceWait with 0, as libdrm's own NOBLOCK wait) once the GPU is
+// done: the same release, later, on whichever thread submits. Holding the reference is also safe against a stale bufctx entry
+// (it raises the count instead of reaching a freed block). Bounded: past 160 MB held, or with less than 256 MB of heap free, a
+// free waits as before. Not used while the BO checker or LSWTCS_BOSTALE diagnostics are on (TEXTKEEP is fine).
+namespace {
+struct DeferBo { nouveau_bo* bo; uint64_t size; };
+std::mutex g_def_mtx;
+std::vector<DeferBo> g_def;            // under g_def_mtx, oldest first (fences retire roughly in order)
+size_t g_def_head = 0;                 // under g_def_mtx: entries before it are released
+uint64_t g_def_bytes = 0, g_def_peak = 0, g_def_n = 0, g_def_released = 0, g_def_waited = 0;
+uint64_t g_def_last_poll = 0, g_def_last_log = 0;
+constexpr uint64_t kDeferCap = 160ull << 20;
+constexpr uint32_t kDeferMinFreeMb = 256;
+// 1 (default): only buffers the GPU still uses; 2 (test): every submitted buffer, so the emulator (whose fences have always passed
+// by the time Mesa frees) runs the list and the release path; 0: off.
+int defer_mode() {
+    static const int mode = [] {
+        const char* e = getenv("LSWTCS_BODEFER");
+        const int v = e && e[0] == '0' ? 0 : e && e[0] == '2' ? 2 : 1;
+        std::printf("[BODEFER] buffer frees %s (LSWTCS_BODEFER=%d)\n",
+                    v == 0 ? "wait for the GPU (off)" : v == 2 ? "all deferred (test)" : "deferred until the GPU is done", v);
+        return v;
+    }();
+    return mode;
+}
+bool defer_wanted() {
+    // Run 482: TEXTKEEP (bit 2, on in every console and test profile) is compatible: it only acts when the code-segment resize drops
+    // the screen's reference, and the pushbuf still holds one then (count 2 or more), so that release is never deferred. The
+    // diagnostics (bits 0-1) and the BO checker want every release where it happens.
+    return defer_mode() && !(stale_hooks() & 3) && !g_ledger.enabled.load(std::memory_order_relaxed);
+}
+// true: the GPU is done with it (the fence is cleared so libdrm's release does not ask again).
+bool fence_done(BoPriv* p) {
+    if (int32_t(p->fence.id) < 0) return true;
+    if (R_FAILED(nvFenceWait(&p->fence, 0))) return false;
+    p->fence.id = UINT32_MAX;
+    p->fence.value = 0;
+    return true;
+}
+// Releases the oldest held buffers the GPU is done with. Called after each submit and from each deferred free; at most one
+// poll of a busy fence each 0.5 ms (a busy check is three service calls).
+void defer_reap(bool force_check) {
+    for (int i = 0; i < 32; ++i) {
+        nouveau_bo* bo = nullptr;
+        uint64_t size = 0;
+        {
+            std::lock_guard<std::mutex> lk(g_def_mtx);
+            if (g_def_head >= g_def.size()) {
+                g_def.clear();
+                g_def_head = 0;
+                return;
+            }
+            const uint64_t now = armGetSystemTick();
+            if (!force_check && i == 0 && now - g_def_last_poll < armNsToTicks(500000)) return;
+            g_def_last_poll = now;
+            BoPriv* p = reinterpret_cast<BoPriv*>(g_def[g_def_head].bo);
+            if (!fence_done(p)) return;
+            bo = g_def[g_def_head].bo;
+            size = g_def[g_def_head].size;
+            ++g_def_head;
+            g_def_bytes -= size;
+            ++g_def_released;
+            if (g_def_head >= 4096 && g_def_head * 2 >= g_def.size()) {   // a steady stream never empties the list
+                g_def.erase(g_def.begin(), g_def.begin() + g_def_head);
+                g_def_head = 0;
+            }
+        }
+        nouveau_bo* q = bo;
+        __real_nouveau_bo_ref(nullptr, &q);   // the held reference; libdrm deletes it (or a stale entry still counts it)
+    }
+}
+void defer_log() {
+    const uint64_t now = armGetSystemTick();
+    if (now - g_def_last_log < armNsToTicks(30000000000ull)) return;
+    g_def_last_log = now;
+    std::printf("[BODEFER] held %llu frees (%llu released after the GPU, %llu waited: cap or low heap), now %zu / %.1f MB, peak %.1f MB\n",
+                (unsigned long long)g_def_n, (unsigned long long)g_def_released, (unsigned long long)g_def_waited,
+                g_def.size() - g_def_head, g_def_bytes / 1048576.0, g_def_peak / 1048576.0);
+}
+// true: the last reference of `last` is now held on the list (the caller must not release it).
+bool defer_free(nouveau_bo* last) {
+    BoPriv* p = reinterpret_cast<BoPriv*>(last);
+    if (__atomic_load_n(&p->refcnt, __ATOMIC_ACQUIRE) != 1) return false;
+    if (int32_t(p->fence.id) < 0) return false;   // never submitted, or already waited: the release will not wait
+    if (defer_mode() != 2 && fence_done(p)) return false;
+    const uint64_t size = last->size;
+    {
+        std::lock_guard<std::mutex> lk(g_def_mtx);
+        if (g_def_bytes + size > kDeferCap || lsw_heap_free_mb() < kDeferMinFreeMb) { ++g_def_waited; return false; }
+        g_def.push_back({last, size});
+        g_def_bytes += size;
+        if (g_def_bytes > g_def_peak) g_def_peak = g_def_bytes;
+        ++g_def_n;
+        defer_log();
+    }
+    return true;
+}
+} // namespace
+extern "C" void lsw_bo_defer_poll() {   // after each submit
+    if (__atomic_load_n(&g_def_n, __ATOMIC_RELAXED)) defer_reap(false);
+}
+
 extern "C" void __wrap_nouveau_bo_ref(nouveau_bo* bo, nouveau_bo** out) {
     const auto caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
+    if (out && *out && *out != bo && defer_wanted() && defer_free(*out)) {   // build 264: held, released after the GPU
+        if (bo) { nouveau_bo* taken = nullptr; __real_nouveau_bo_ref(bo, &taken); }   // +1 on the new one, nothing released
+        *out = bo;
+        defer_reap(false);
+        return;
+    }
     if (out && *out && *out != bo && g_pool_state == 1 && pool_wanted()) {   // log78 pool: the last reference of a pooled buffer
         nouveau_bo* const last = *out;
         PoolKey key{};

@@ -169,6 +169,10 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
   `$` test were built on it. The same line said the render thread was idle at 60 of 60 posts, which (recipe 37) means the game side
   sets the frame; `[PARALLEL]` showed the guest turn held 95-98 %. Console 245p: neither letter moved frames/s. Before naming the
   limiting chain, read idle-at-post, the turn's held share and the main thread's lock wait together (recipe 47).
+- Build 264's first form turned itself off whenever `stale_hooks()` was non-zero, and `LSWTCS_TEXTKEEP=1` (on in every console
+  and test profile) makes it non-zero: the first 264p staged would have changed nothing on the console. Run 481 hid it, because
+  the emulator gives the change nothing to do anyway. A change whose default path the emulator never takes gets a test mode
+  that forces it (`LSWTCS_BODEFER=2`), and its log line must show it acting there before staging.
 
 ## Open problems
 0a. **Page hashing replaced by write marks (build 189, state `b`, emulator only so far):** guest stores clear a per-page byte

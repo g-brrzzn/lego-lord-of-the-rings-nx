@@ -4441,3 +4441,46 @@ Logs archived in `private/runs/console-hang-build262p` (ELF hardlinked). Not a c
   the read-me says to turn off the other 262 changes (`LSWTCS_GLSLONCE=0`, `LSWTCS_GLWAITCOLDMS=0`).
 - **Lesson (04-learnings):** heavy SD card work (many small files) from a background thread can hang the console's system services;
   the emulator does not show it. Do bulk file work only where the user expects a wait, and measure it on the console first.
+
+## Console 263p: 10.5 minutes, no crash; build 264 frees GPU buffers without waiting for the GPU (run 481, 8 December 2026)
+
+Gabriel's 263p session (handheld, normal caches, not the new-player mode): boots and plays; he asks for as few stutters as
+possible for a new player. Archived `private/runs/console-play-build263p` (ELF hardlinked).
+- **Caches:** `[GLSLONCE] on`; nvc0 2,237 translations loaded, 1,971 used, 288 saved; 2,762 programs in 140.9 s of worker time
+  (51 ms each); `[GLCOLD]` once (average 406 ms at the start), 1 frame held. The black screen of 262p did not come back.
+- **Stutters (`hplay.py` split, draws > 1,000 = play):** 4.2 hitches of 250 ms or more a minute in play, against 10.8 in 260p
+  (cold) and 6.9 in 251p; 252p in Hobbiton (warm) 1.5. Time lost in play 69.3 s: game 27.3, upload 18.7 (3 hitches), bind 10.5
+  (16), program 4.5, resolve 3.4, state 2.1. Frames/s per draw band like 260p and 251p (2000-2499 draws: 36.4 / 34.5 / 35.4), so
+  no steady GPU cost from GLSL-once shows.
+- **The big ones are level loads waiting for the GPU:** replay 204 (t 29, before the first level) MapBufferRange waited 9,151 ms
+  for Mesa's GL thread; replay 2742 (Hobbiton\Incidental) 5,212 ms; t 4.3 3,690 ms. hwprof: the render thread (running GL work
+  there) had ~13.8, 5.3 and 2.0 s (windows 0-2) inside `nouveau_bo_ref` -> `nvFenceWait(-1)`: libdrm_nouveau on the Switch waits
+  in a buffer's last release until the GPU is done with it (disassembled: `fence.id >= 0` -> wait, then unmap, close, free), and
+  Mesa's `nouveau_buffer_destroy` releases a buffer as soon as its fence is flushed. Each free in a load drained the GPU while the
+  CPU waited. Windows 3-9 (play): ~0. 251p window 0: 5.7 s. Measured GPU time of those first frames: 256-409 ms (17 clear
+  rectangles alone 125-175 ms), so the waits were the serialisation, not one long GPU frame.
+- **Not explained:** 50 submits of 100 ms or more (`[GPUSUBMIT]`), 12 of 1 s or more, 40.6 s in all (251p 25.8 s, 260p 17.4 s);
+  in play they are the bind hitches (Mesa's GL thread in `nvGpuChannelKickoff`). 6 of the 12 long ones came with one guest worker
+  (`guest_8244C688/8`) using 0.5-2.4 s of CPU in the same hitch; the guest threads have mask 0xF on the forwarder launch, so they
+  may run on core 3 beside the system services. Suggestive, not shown.
+- **Build 264 (`bo_check.cpp`, `LSWTCS_BODEFER`, default on, `=0` off):** in the `nouveau_bo_ref` wrapper, a last reference
+  whose fence has not passed (`nvFenceWait(fence, 0)`, libdrm's own NOBLOCK check) is kept on a list instead of released; each
+  later submit (and each new deferral, at most one busy check per 0.5 ms) releases the oldest ones whose fences passed, through
+  libdrm's own release. Bounded: past 160 MB held or under 256 MB of free heap, a free waits as before. Not used with the BO
+  checker or `LSWTCS_BOSTALE`. `[BODEFER]` every 30 s: frees held, released, waited, now held, peak MB. Holding the reference is
+  also safe against a stale bufctx entry (the count goes up instead of reaching a freed block).
+- New tool `tools/hwprof_infunc.py` (samples per window and thread through a named function; recipe 55).
+- **Runs 481-483 (emulator, "nothing broke"; Ryubing's fences have always passed when Mesa frees, so mode 1 defers nothing there):**
+  - Run 481 (`picture`, `LSWTCS_NEWPLAYER=1`): level at 158 s, 0 crash lines, clean capture; no `[BODEFER] held` line.
+  - Run 482 (`play`, `LSWTCS_BODEFER=2`, the test mode that defers every submitted buffer): still nothing held. Cause: the
+    condition left the deferral off whenever `stale_hooks()` was non-zero, and `LSWTCS_TEXTKEEP=1` (bit 2) is on in every
+    console and test profile, so **the first 264p staged would have changed nothing on the console**. Now only the
+    diagnostics (bits 0-1) turn it off: TEXTKEEP acts only when the code-segment resize drops the screen's reference, while
+    the pushbuf still holds one (count 2 or more), so that release is never deferred. Stopped at the `play` kind's known
+    3,000-draw wait in `1_1PrologueB`, 0 crash lines.
+  - Run 483 (`picture`, `LSWTCS_BODEFER=2`, fixed): level at 182 s, 0 crash lines; 957 frees held, 956 released after the
+    GPU, 0 waited, peak 50.2 MB held (in a level load). Its capture is the CPU-resolve noise the toolbox describes (copies not
+    yet redone); build 263's run 480 and a 5 December run show the same noise, so not this change.
+- **Staged 264p** (NACP 0.0.1-r264p, NRO 154dc863..., 58,619,730 bytes; ELF `keep/build264p.elf`; 263p's read-me in
+  `keep/LEIA-ME-263p.md`). Console request: two new-player sessions on the same route (`LSWTCS_NEWPLAYER=1`, then also
+  `LSWTCS_BODEFER=0`). Archived `private/runs/run481-build264a-newplayer`, `run482-build264b-bodefer2`, `run483-build264-bodefer2`.

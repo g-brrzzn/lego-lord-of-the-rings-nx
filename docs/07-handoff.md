@@ -1,10 +1,16 @@
-# Handoff: where the work stands and where it goes next (8 December 2026, build 263: 262p hang fixed (likely), staged 263p)
+# Handoff: where the work stands and where it goes next (8 December 2026, build 264: buffer frees without GPU waits, staged 264p)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **Console 263p + build 264 (progress log):** 263p played 10.5 min with no crash (the 262p black screen gone): 4.2 hitches of
+  250 ms+ a minute in play (260p cold 10.8, 251p 6.9). The big load hitches (9.2, 5.2, 3.7 s) were Mesa freeing buffers the GPU
+  still used: libdrm on the Switch waits in the last release (~21 s of the render thread in the first three minutes). Build 264
+  holds those buffers and releases them after a later submit sees the fence pass (`LSWTCS_BODEFER`, `=0` off, `=2` test mode
+  that defers every submitted buffer). **Staged: 264p** (NRO 154dc863); console: a new-player session with it and one with `LSWTCS_BODEFER=0`.
+  Open: 1-2 s submits (`[GPUSUBMIT]`) in play, not explained (recipe 55).
 - **Build 263 (progress log):** 262p hung the console at boot twice (black screen, HOME dead); the GLSL cache copy of build
   261-262 is the likely cause and is removed. **Staged: 263p** (NRO fe50081a). Fallback in the read-me: `LSWTCS_GLSLONCE=0`,
   `LSWTCS_GLWAITCOLDMS=0`.
@@ -278,6 +284,9 @@ first hours need ~1,200-2,000 programs. Shipping caches is out (built from the g
 Status 8 December (build 262): steps 1-3 done, 4 needed nothing, 5 not feasible as planned (see progress log). Next for new
 players: the GPU cost of GLSL-once on the console; caching the game's own HLSL compiles; a smaller generated GLSL
 (redundant fetch-constant and endian code per vertex fetch) if the console's compile/link split says so.
+Status 8 December (build 264): 263p's remaining big stutters for a new player were level loads waiting on buffer frees (fixed in
+264, not measured on the console yet) and 1-2 s GPU submits in play (open; a test with the guest threads kept off core 3 would
+check the one lead).
 
 ## Open threads (check these first)
 
