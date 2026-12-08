@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cctype>
 #include <cmath>
 #include <condition_variable>
 #include <deque>
@@ -218,6 +219,175 @@ PFN_BufferStorage p_glBufferStorage = nullptr;   // GL 4.4 / ARB_buffer_storage 
 #define GL_DYNAMIC_STORAGE_BIT 0x0100
 #endif
 
+// Build 261: the shader caches of sdmc:/lswtcs/mesacache (the folder before build 254, shared with the TCS port) brought over
+// to sdmc:/lotr/mesacache. Console session of 260p (the first with the new folder): both caches empty, ~630 ms of worker time
+// per program against ~33 ms in 252p (3,705 nvc0 translations loaded, 1,111 used), 175 s lost to programs. Nothing is
+// deleted in the old folder (TCS still uses it). LSWTCS_CACHEMIGRATE=0 turns it off.
+// - nvc0 (lsw_nvc0.bin): the old file's records not already in the new one are added, last ones first (LOTR's were appended
+//   after TCS's), until the file holds kMigrateNvc0Bytes, so the in-memory table (16 MB, ~1.14 bytes per file byte) keeps room
+//   for the session's new translations. Only when both headers are the same (same Mesa and codegen settings); every record
+//   is checked (size, FNV-1a), as Mesa drops a bad record and everything after it. Before Mesa reads the file.
+// - Mesa's GLSL cache (mesa_shader_cache/xx/<38 hex>): files the new folder lacks are copied by a low-priority thread,
+//   each through a temporary name, so Mesa sees whole files only. A missing file is only a cache miss.
+// A marker file per part (lsw_migrated_nvc0, lsw_migrated_glsl) stops it once done; an interrupted copy resumes.
+namespace {
+constexpr long kMigrateNvc0Bytes = 10L << 20;
+constexpr const char* kOldCache = "sdmc:/lswtcs/mesacache";
+constexpr const char* kNewCache = "sdmc:/lotr/mesacache";
+
+bool file_exists(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0; }
+
+void touch_marker(const std::string& p, const char* text) {
+    if (FILE* f = fopen(p.c_str(), "wb")) { fputs(text, f); fclose(f); }
+}
+
+bool read_whole(const std::string& p, std::vector<unsigned char>& out) {
+    FILE* f = fopen(p.c_str(), "rb");
+    if (!f) return false;
+    out.clear();
+    unsigned char buf[64 << 10];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) out.insert(out.end(), buf, buf + n);
+    fclose(f);
+    return true;
+}
+
+struct Nvc0Rec { size_t off, bytes; };
+constexpr size_t kNvc0Head = 32, kNvc0RecHead = 44;   // lsw_disk_head, lsw_disk_rec (mesa_nvc0disk_edits.py)
+
+// The whole, checked records of a lsw_nvc0.bin image (after its header); stops at the first bad one, as Mesa does.
+std::vector<Nvc0Rec> nvc0_records(const std::vector<unsigned char>& b) {
+    std::vector<Nvc0Rec> recs;
+    size_t at = kNvc0Head;
+    while (at + kNvc0RecHead <= b.size()) {
+        uint32_t bytes, sum;
+        memcpy(&bytes, &b[at], 4);
+        memcpy(&sum, &b[at + 4], 4);
+        if (bytes < kNvc0RecHead || bytes > (16u << 20) || at + bytes > b.size()) break;
+        // FNV-1a over the payload only (after the 44-byte record header), as lsw_disk_fnv is called.
+        uint32_t h = 2166136261u;
+        for (size_t i = at + kNvc0RecHead; i < at + bytes; ++i) { h ^= b[i]; h *= 16777619u; }
+        if (h != sum) break;
+        recs.push_back({at, bytes});
+        at += bytes;
+    }
+    return recs;
+}
+
+std::string nvc0_key(const std::vector<unsigned char>& b, const Nvc0Rec& r) {
+    return std::string(reinterpret_cast<const char*>(&b[r.off + 8]), 24);   // sha, type, num_ucps, chipset
+}
+
+void migrate_nvc0() {
+    const std::string marker = std::string(kNewCache) + "/lsw_migrated_nvc0";
+    if (file_exists(marker)) return;
+    const auto t0 = std::chrono::steady_clock::now();
+    std::vector<unsigned char> oldb, newb;
+    if (!read_whole(std::string(kOldCache) + "/lsw_nvc0.bin", oldb) || oldb.size() < kNvc0Head) {
+        printf("[CACHEMIGRATE] nvc0: no old file in %s\n", kOldCache);
+        touch_marker(marker, "no old file\n");
+        return;
+    }
+    const std::string newp = std::string(kNewCache) + "/lsw_nvc0.bin";
+    const bool had_new = read_whole(newp, newb) && newb.size() >= kNvc0Head;
+    if (had_new && memcmp(oldb.data(), newb.data(), kNvc0Head) != 0) {
+        printf("[CACHEMIGRATE] nvc0: the old file is from another Mesa or other codegen settings; not brought over\n");
+        touch_marker(marker, "other identity\n");
+        return;
+    }
+    std::vector<Nvc0Rec> new_recs;
+    if (had_new) new_recs = nvc0_records(newb);
+    const std::vector<Nvc0Rec> old_recs = nvc0_records(oldb);
+    std::unordered_set<std::string> have;
+    size_t total = kNvc0Head;
+    for (const auto& r : new_recs) { have.insert(nvc0_key(newb, r)); total += r.bytes; }
+    std::vector<const Nvc0Rec*> add;
+    for (auto it = old_recs.rbegin(); it != old_recs.rend(); ++it) {
+        if (total + it->bytes > static_cast<size_t>(kMigrateNvc0Bytes)) continue;
+        if (!have.insert(nvc0_key(oldb, *it)).second) continue;
+        add.push_back(&*it);
+        total += it->bytes;
+    }
+    if (add.empty()) {
+        printf("[CACHEMIGRATE] nvc0: nothing to add (%zu old, %zu new records)\n", old_recs.size(), new_recs.size());
+        touch_marker(marker, "nothing to add\n");
+        return;
+    }
+    const std::string tmp = newp + ".mig";
+    FILE* f = fopen(tmp.c_str(), "wb");
+    bool ok = f != nullptr;
+    if (ok) ok = fwrite(oldb.data(), 1, kNvc0Head, f) == kNvc0Head;
+    for (const auto& r : new_recs) if (ok) ok = fwrite(&newb[r.off], 1, r.bytes, f) == r.bytes;
+    for (auto it = add.rbegin(); it != add.rend(); ++it)   // back in the old file's order
+        if (ok) ok = fwrite(&oldb[(*it)->off], 1, (*it)->bytes, f) == (*it)->bytes;
+    if (f && fclose(f) != 0) ok = false;
+    if (ok) { remove(newp.c_str()); ok = rename(tmp.c_str(), newp.c_str()) == 0; }
+    if (!ok) remove(tmp.c_str());
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    printf("[CACHEMIGRATE] nvc0: %zu of %zu old translations added to the %zu already there (%zu KB) in %.0f ms%s\n",
+           add.size(), old_recs.size(), new_recs.size(), total >> 10, ms, ok ? "" : "; write FAILED, file left as it was");
+    if (ok) touch_marker(marker, "done\n");
+}
+
+bool is_cache_name(const char* n, size_t len) {
+    if (strlen(n) != len) return false;
+    for (size_t i = 0; i < len; ++i) if (!isxdigit(static_cast<unsigned char>(n[i]))) return false;
+    return true;
+}
+
+void migrate_glsl_thread() {
+    svcSetThreadPriority(CUR_THREAD_HANDLE, 0x3B);   // lowest application priority: after the game and the shader workers
+    const std::string marker = std::string(kNewCache) + "/lsw_migrated_glsl";
+    const std::string src = std::string(kOldCache) + "/mesa_shader_cache", dst = std::string(kNewCache) + "/mesa_shader_cache";
+    const auto t0 = std::chrono::steady_clock::now();
+    DIR* top = opendir(src.c_str());
+    if (!top) { printf("[CACHEMIGRATE] GLSL: no old cache in %s\n", src.c_str()); touch_marker(marker, "no old cache\n"); return; }
+    mkdir(dst.c_str(), 0777);
+    unsigned copied = 0, had = 0, failed = 0;
+    uint64_t bytes = 0;
+    std::vector<char> buf(256 << 10);
+    while (dirent* d = readdir(top)) {
+        if (!is_cache_name(d->d_name, 2)) continue;
+        const std::string sdir = src + "/" + d->d_name, ddir = dst + "/" + d->d_name;
+        DIR* sub = opendir(sdir.c_str());
+        if (!sub) continue;
+        mkdir(ddir.c_str(), 0777);
+        while (dirent* e = readdir(sub)) {
+            if (!is_cache_name(e->d_name, 38)) continue;
+            const std::string to = ddir + "/" + e->d_name;
+            if (file_exists(to)) { ++had; continue; }
+            const std::string from = sdir + "/" + e->d_name, tmp = to + ".mig";
+            FILE* in = fopen(from.c_str(), "rb");
+            FILE* out = in ? fopen(tmp.c_str(), "wb") : nullptr;
+            bool ok = in && out;
+            size_t n;
+            while (ok && (n = fread(buf.data(), 1, buf.size(), in)) > 0) { ok = fwrite(buf.data(), 1, n, out) == n; bytes += n; }
+            if (in) fclose(in);
+            if (out && fclose(out) != 0) ok = false;
+            if (ok && rename(tmp.c_str(), to.c_str()) == 0) ++copied;
+            else { remove(tmp.c_str()); ++failed; }   // also when Mesa wrote the same entry meanwhile
+        }
+        closedir(sub);
+    }
+    closedir(top);
+    const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    printf("[CACHEMIGRATE] GLSL: %u files copied (%llu KB), %u already there, %u not copied, in %.1f s\n", copied,
+           static_cast<unsigned long long>(bytes >> 10), had, failed, s);
+    fflush(stdout);
+    if (failed == 0) touch_marker(marker, "done\n");
+}
+
+void migrate_old_caches() {
+    if (!env_on("LSWTCS_CACHEMIGRATE", true)) return;
+    const char* dir = getenv("MESA_GLSL_CACHE_DIR");
+    if (!dir || strcmp(dir, kNewCache) != 0) return;   // env.txt chose another folder
+    struct stat st;
+    if (stat(kOldCache, &st) != 0) return;   // no old folder (the emulator, a new card)
+    migrate_nvc0();
+    if (!file_exists(std::string(kNewCache) + "/lsw_migrated_glsl")) std::thread(migrate_glsl_thread).detach();
+}
+}  // namespace
+
 bool egl_init() {
     // Mesa's shader disk cache (switch-mesa rebuilt with it: switch/tools/build_mesa.sh): compiled
     // programs persist on the SD card, so a program is compiled once per console, not once per
@@ -230,6 +400,7 @@ bool egl_init() {
     mkdir("sdmc:/lotr", 0777);
     mkdir("sdmc:/lotr/mesacache", 0777);
     setenv("MESA_GLSL_CACHE_DIR", "sdmc:/lotr/mesacache", 0);
+    migrate_old_caches();   // build 261
     // The compile benchmark (gl_bench) measures the full pipeline: no cache hits.
     if (env_on("LSWTCS_GLBENCH", false)) setenv("MESA_GLSL_CACHE_DISABLE", "true", 1);
     // Xenos 0 * anything = 0 by Maxwell's FMZ multiply (switch/mesa/mesa_fmz_edits.py) instead of

@@ -1,10 +1,13 @@
-# Handoff: where the work stands and where it goes next (8 December 2026, build 260: native inflate, staged 260p)
+# Handoff: where the work stands and where it goes next (8 December 2026, build 261: old shader caches migrated, staged 261p)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **Build 261 (progress log):** 260p's extra stutters were the cache folder move of build 254 (both caches empty: ~630 ms a
+  program against 33 ms in 252p). 261 copies the old folder's caches into `sdmc:/lotr/mesacache` once (`LSWTCS_CACHEMIGRATE`).
+  **Staged: 261p** (NRO 9a083097). New players still start cold: see "New players" below.
 - **Console 260p, cold session (progress log, 8 December):** native inflate 0.30 against 0.97 ms a call (3.2x); the game's hitch
   time -60 % against 251p; programs 85 % of the time lost because both shader caches started empty (~630 ms a program). Waiting
   for a warm second session on the same card.
@@ -248,6 +251,22 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   fix) and `...1i375+`, every 15 s; captures of both. The combo buttons alone no longer end the script. Read: the captures (no
   black rocks, fallen objects or Ring; `[TEXSRCBC]` lines), `ab_windows.py --from <script end> --skip-gaps 1.0` (`+` against
   base, ~2x gameplay 20's windows), base frames/s against gameplay 20's 19.18 (across sessions: suggestive only).
+
+## New players: the cold first session (plan, 8 December 2026)
+
+A new card has no cache: each program costs ~630 ms of worker time on the console (260p) against 33 ms warm (252p), and the
+first hours need ~1,200-2,000 programs. Shipping caches is out (built from the game's shaders: game data). In order:
+1. **Measure where the 630 ms goes** (one cold console session, or `MESA_GLSL_CACHE_DISABLE` + `LSWTCS_NVC0DISK=0` to fake it):
+   time the GLSL front end (compile and link, Mesa's IR optimisation loop), the TGSI step and nv50_ir apart. With the GLSL cache
+   only, a program cost ~95-115 ms, so the front end looks like ~500 ms: the main target.
+2. **Cheaper GLSL to compile** (if 1 says front end): smaller generated source (`lsw_glsl_fold.h`, dead constants and branches
+   out before Mesa sees them), fewer and shorter Mesa optimisation passes on first build. Check against picture dumps.
+3. **No freeze for a cold program:** when the caches are cold, the bounded wait (`LSWTCS_GLWAITMS`, build 257) on by default, so a
+   draw whose program is not ready is held for a few frames (short pop-in) instead of stopping the frame for 300-700 ms.
+4. **More cores while cold:** worker 1 on during play, not only loading screens, while the cold queue is long.
+5. **Research: a first-boot preparation step from the player's own disc:** find where the game keeps its shader microcode (the
+   DAT files or the XEX), and the state combinations the game uses, so a "preparing shaders" screen can build them before play.
+   Only numbers (hashes, combinations) could ship with the port, never shader code. Days of work, uncertain.
 
 ## Open threads (check these first)
 

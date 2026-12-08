@@ -4361,3 +4361,29 @@ Rider story. Archived `private/runs/console-cold-build260p` (ELF hardlinked). 0 
 - **Frames/s by draw band (`tools/fps_by_draws.py`):** within the noise of 251p/252p (2,000-2,499: 34.5 vs 35.4/36.6; 5,000-5,499:
   18.4 vs 19.1/19.3); 4,000-4,499 26.2 vs 22.0/21.2 on 43 s against ~20 s, not shown. These builds aim at hitches, not steady frames.
 - **Next:** a second session on the same card (warm caches) decides the program part; the level lists are now saved too.
+
+## Build 261: the old shader caches brought over to sdmc:/lotr/mesacache (runs 473-474, 8 December 2026)
+
+Why 260p's console session stuttered more: build 254 moved both caches from `sdmc:/lswtcs/mesacache` (shared with TCS) to
+`sdmc:/lotr/mesacache`, which started empty. Per program, worker time was **~630 ms in 260p against 33 ms in 252p** (1,828 in
+59.7 s, 3,705 translations loaded, 1,111 used) and 115 ms in 251p. The new folder kept nvc0 out of the 16 MB cap, as meant, but
+lost every GLSL cache entry and every translation.
+- **Build 261 (`gl_backend.cpp`, `migrate_old_caches`, `LSWTCS_CACHEMIGRATE`, default on):** when the old folder exists and
+  `MESA_GLSL_CACHE_DIR` is the new one:
+  - nvc0: the old file's records the new one lacks are added before Mesa reads it, last first (LOTR's were appended after TCS's),
+    up to 10 MB of file (the table's 16 MB holds ~1.14 bytes per file byte, so ~4.5 MB stays for new translations). Same header
+    required; every record checked (size, FNV-1a over the payload), since Mesa drops a bad record and all after it.
+  - GLSL: `mesa_shader_cache/xx/<38 hex>` files the new folder lacks are copied by a thread at priority 0x3B, each through a
+    `.mig` name and a rename. A marker per part (`lsw_migrated_nvc0`, `lsw_migrated_glsl`) ends it; an interrupted copy resumes.
+  - The old folder is left as it was.
+- **Run 473** (`level`; the emulator's cache moved to `sdmc:/lswtcs/mesacache` to stand for the old folder, backup in
+  `private/emu-cache-keep`): `[CACHEMIGRATE] nvc0: 1516 of 1516 old translations added ... in 368 ms`; `GLSL: 1964 files copied
+  (14774 KB), 23 already there, 0 not copied, in 25.0 s`; all 1,516 loaded translations used. 1,990 programs in 89.6 s of worker
+  time (45 ms each; the GLSL copy was still running for the first part).
+- **Run 474** (`play`, markers present, no migration): 1,990 programs in **12.3 s** of worker time (6 ms each). 0 crash lines.
+- Both runs stopped after `1_1Prologue_IntroB` at 412 draws (the script's 3,000-draw wait); build 260's 11:07 run before this change
+  stopped at the same place, so it is the emulated save or the script, not this build. Archived `private/runs/run473-474-build261`.
+- **Staged 261p** (NACP 0.0.1-r261p, NRO 9a083097..., 58,615,634 bytes; ELF `keep/build261p.elf`; 260p's read-me in
+  `keep/LEIA-ME-260p.md`). On the console it is not measured yet.
+- **What it does not fix:** a new player has no old folder. A first session pays ~630 ms per program on the console (~1,200-2,000
+  programs in the first hours). Plan in `07-handoff.md`, "New players".
