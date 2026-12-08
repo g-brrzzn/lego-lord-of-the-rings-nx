@@ -294,6 +294,8 @@ check the one lead).
 Status 8 December (build 266): caching the game's own shader compiles is dropped: the game builds its shaders from data at
 0.3 ms a pair (emulator, runs 485-486), not with a costly compiler. What remains for new players is our side: 264/265p on the
 console, then a smaller generated GLSL if the console's compile/link split says so.
+265p's request now has a third session: the GPU bench (`LSWTCS_GPUBENCH=20`, normal caches, a level and the open world) to
+re-price the handheld GPU per item under today's defaults (gameplay 15's prices predate no-shadows and 3/4 scale).
 
 ## Open threads (check these first)
 

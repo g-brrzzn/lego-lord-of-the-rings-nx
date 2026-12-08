@@ -4534,3 +4534,17 @@ Item (2) of build 265 (cache the game's own shader compiles), done as emulator h
   verified: what the 79 ms pair spent its time on.
 - Archived `private/runs/run485-build266a-shadercreate`, `run486-build266b-shadercompile` (ELFs `keep/build266a-emu.elf`,
   `keep/build266b-emu.elf`). Nothing staged: 265p stays the console build (the hooks are off by default and change nothing).
+
+## The GPU bench added to 265p's console request as a third session (run 487, 8 December 2026)
+
+Gabriel asked for the GPU measurement to go with the new-player sessions. The bench (`LSWTCS_GPUBENCH=N`, build 218) was last run
+on the console in gameplay 15 (221p era: full scale, shadows on; plain 43.56 ms). Since then the defaults changed (no shadows `"`,
+3/4 scale `6`, `*`, `|`), so its prices are stale. No code change: 265p already has it.
+- **Run 487** (build 266, `picture`, `LSWTCS_GPUBENCH=15`, default profile): level at 181 s, 0 crash lines; 13 rounds on frames
+  of 1,304-3,486 records (the 1,300-record floor still fires with shadows off), all 18 variants; `tools/bench_report.py` reads
+  them (emulator GPU times ~0, as always).
+- **Console request, session 3** (`private/console/LEIA-ME.md`): handheld, normal caches, `LSWTCS_GPUBENCH=20`, ~3 min in a level
+  and ~5 min in the open world; each round holds the game ~1 s. Read with `python tools/bench_report.py <stdout.log>` per place
+  (`--from-replay`), against gameplay 15's table; `[GLGPU]`/`[GLPASS]` from `LSWTCS_GLGPUPROF=150` (already in env.txt) price
+  the passes (E5's sky with `tools/glpass_sum.py`).
+- Archived `private/runs/run487-build266-gpubench` (ELF `keep/build266-emu.elf`).
