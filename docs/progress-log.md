@@ -4179,3 +4179,26 @@ saying whose.
   stay); 102 byte-identical ELFs replaced by hardlinks (SHA-256); `build/switch-pgo`, `build/vsstale` and two stale side-session
   worktrees removed (their branches kept; their work is in main); `private/runs`, `keep` and `emu-runs` LZX-compressed.
 
+## Stutters by cause; the shader caches move to LOTR's own folder (sdmc:/lotr/mesacache); build 254 (8 December 2026, runs 457-459)
+
+- **What the console's hitches were (`[HITCH]` lines, each by its largest replay part, time over the normal frame):** 251p's
+  play session 255 hitches, 161 s (loads included): waiting for programs 53 % (85 s in 88), fence 14 %, plan 9 %, GPU wait 7 %,
+  resolve 5 %, texture upload 4 %. 252p's Hobbiton session 79 hitches, 15.9 s: programs 35 %, fence 23 %, plan 15 %, GPU wait 12 %.
+- **Why programs: the caches were not growing.** 251p compiled 3,090 programs (355 s of worker time, ~115 ms each), 0 from a cache
+  of Mesa's GL binaries (off by design). The nvc0 translation file `lsw_nvc0.bin` (mesa_nvc0disk_edits.py, from TCS) lived in
+  TCS's `sdmc:/lswtcs/mesacache` and was shared with that port: 3,705 translations (14.4 MB) loaded at boot, 1,934 of them used
+  by LOTR, and they filled the 16 MB in-memory table (`[NVC0DEDUP] ... 16383 KB kept`), so new translations were neither kept nor
+  saved (`[NVC0DISK] 0 saved this session` in both console sessions): ~1,150 made again each session. In the emulator nothing made
+  `sdmc:/lswtcs`, so neither Mesa's GLSL cache nor the nvc0 file ever wrote (`cannot write ...`).
+- **Build 254:** `egl_init` makes `sdmc:/lotr/mesacache` and points `MESA_GLSL_CACHE_DIR` there (env.txt still wins: the old folder
+  is `sdmc:/lswtcs/mesacache`). The first console session after it is a cold one (both caches start empty).
+- **Runs 457/458** (emulator, `play --secs 60`, build 254, cold then warm; ELF `keep/lotr-build254-emu.elf`): 0 crash lines, sound
+  normal. Cold: 1,011 translations saved, 1,010 programs compiled in 234.4 s of worker time (232 ms each). Warm: 1,011 loaded and
+  all used, 399 more saved, 1,798 programs (the boot queue got further) in 183.7 s (**102 ms each, -56 %**); Mesa's own
+  `mesa_shader_cache` folder now exists beside the file. Build 253b's run 455 (old folder): 208.8 s for 1,023 (204 ms each), 0 saved.
+- **Still open:** the 16 MB table will fill again once LOTR alone passes ~16 MB of translations (6.4 MB after two emulator runs);
+  the per-level warm-up is dead in LOTR (`[GLPROG] programs by level: 0 levels`: `lsw_level_name` gives no name); hitches by
+  fence and plan are not broken down yet.
+- **Run 459** (`level`, PGO build 254p, NACP 0.0.1-r254p, NRO c83a4aea...; ELF `keep/lotr-build254p.elf`): level at 180 s, 0 crash
+  lines. Not staged: build 255 follows at once.
+

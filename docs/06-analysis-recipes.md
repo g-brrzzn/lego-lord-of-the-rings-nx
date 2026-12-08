@@ -570,6 +570,14 @@ what it showed, and why it works.
 - **Read it with the counts:** "N blocks, M made" tells a one-time pool (made = live) from churn (made >> live); a site with many
   equal blocks made at boot (build 253: 320 XMA decoders, ~25 used) is a candidate for making on demand.
 
+## 53. Stutters by cause, then check the caches actually grow (build 254)
+
+- **When:** "it stutters" with no other clue.
+- **How:** `tools/hitch_causes.py <stdout.log>` sorts `[HITCH]` time by its largest replay part. If "program" leads, read
+  `[NVC0DISK] ... N saved this session` and `[NVC0DEDUP] ... KB kept` at the end: 0 saved with ~16383 KB kept means the in-memory
+  table is full (build 254: TCS's shared file filled it), and `cannot write` means the cache folder is missing. A warm session should
+  load what the cold one saved and its `[GLPROG]` worker time per program should drop (emulator: 232 -> 102 ms).
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -604,6 +612,7 @@ what it showed, and why it works.
 | `tools/glsync_states.py` | `[GLSYNC]` (LSWTCS_GLSYNCLOG=1) per A/B state: glthread finishes per GL call, count and ms a replay, first line after each switch dropped (recipe 48) |
 | `tools/glpass_kinds.py` | GL draws per replay by pass kind from `[GLPASS]` (shadow cascades, pre-pass, G-buffer, early scene render, other) and median shares (recipe 49) |
 | `tools/hwprof_lines.py` | Runtime hot lines of one or more threads (`--sched 1,7`), named by the real function's line (inlines folded), and library leaves (memmove, memcmp, memset, memchr) by calling line; `--fn` narrows to one function |
+| `tools/hitch_causes.py` | `[HITCH]` time lost by its largest replay part (program, fence, plan, gpuwait, ...), loads included (recipe 53) |
 | `tools/fps_by_draws.py` | Game frames/s per 500-draw band for one or more sessions, loads left out (recipe 51) |
 | `tools/fps_stretches.py` | Game frames/s from frames.log in time windows (frame serials), the slowest 1 s slot and median draws; `--from/--to` for one stretch (recipe 51) |
 | `tools/str_xref.py` | A string of the image: its address, big-endian pointers to it (with the next word, a handler in key tables) and the generated functions that build it with lis + addi (recipe 44) |

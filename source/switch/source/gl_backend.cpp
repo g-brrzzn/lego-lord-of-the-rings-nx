@@ -222,7 +222,14 @@ bool egl_init() {
     // Mesa's shader disk cache (switch-mesa rebuilt with it: switch/tools/build_mesa.sh): compiled
     // programs persist on the SD card, so a program is compiled once per console, not once per
     // launch. Must be set before the screen is created. Ignored by the stock switch-mesa.
-    setenv("MESA_GLSL_CACHE_DIR", "sdmc:/lswtcs/mesacache", 0);
+    // Build 254: LOTR's own folder (sdmc:/lotr/mesacache), made here. It was TCS's sdmc:/lswtcs/mesacache, shared with that port:
+    // on Gabriel's card its lsw_nvc0.bin held 3,705 translations (14.4 MB, about half of them used by LOTR), which filled the
+    // 16 MB in-memory table at boot ([NVC0DEDUP] 16383 KB kept), so the ~1,150 new translations of each session were never kept
+    // nor saved ([NVC0DISK] 0 saved) and were made again every session. In the emulator the folder did not exist at all (nothing
+    // made sdmc:/lswtcs), so neither cache wrote. MESA_GLSL_CACHE_DIR in env.txt still wins (the old folder: sdmc:/lswtcs/mesacache).
+    mkdir("sdmc:/lotr", 0777);
+    mkdir("sdmc:/lotr/mesacache", 0777);
+    setenv("MESA_GLSL_CACHE_DIR", "sdmc:/lotr/mesacache", 0);
     // The compile benchmark (gl_bench) measures the full pipeline: no cache hits.
     if (env_on("LSWTCS_GLBENCH", false)) setenv("MESA_GLSL_CACHE_DISABLE", "true", 1);
     // Xenos 0 * anything = 0 by Maxwell's FMZ multiply (switch/mesa/mesa_fmz_edits.py) instead of
