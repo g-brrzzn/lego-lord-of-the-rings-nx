@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/iosupport.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <algorithm>
 #include <atomic>
@@ -265,3 +266,104 @@ static bool bg_submit(size_t bytes, std::function<void()> run, bool capture) {
 bool lsw_bg_submit(size_t bytes, std::function<void()> run) { return bg_submit(bytes, std::move(run), bytes != 0); }
 // The same queue and bound for file work that is not a capture.
 bool lsw_bg_submit_other(size_t bytes, std::function<void()> run) { return bg_submit(bytes, std::move(run), false); }
+
+// ── Build 269 (DIAG): LSWTCS_SDSTRESS=seconds, do SD card writes bring the stuck GPU submits? ─────────────────────────────────
+// Console 268p: [KICKWATCH] found the GPU idle and a zero-timeout fence query blocked for 0.3-21 s while a kickoff hung (the whole
+// GPU service stops answering), and per minute the stuck seconds followed our SD writes (hwprof samples in fsFileWrite: ~1,500-2,000
+// a minute -> ~0-1 s stuck; 7,000-11,500 -> 11-28 s), the heavy minutes being boot and new areas, when Mesa's shader cache writes
+// one small file per program. Loads bring both at once, so that is not causal. This writes on purpose, in phases of N seconds in
+// turn: 0 nothing extra, 1 small files as the shader cache does (create a .tmp, write 32 KB, rename to .bin, delete the oldest past
+// 200; 10 a second), 2 appends to one file (256 KB a write, 1 MB a second, as a busy log). Each phase's end prints [SDSTRESS] with
+// what was written, the longest write and the submits of 100 ms or more (bo_check.cpp's counters). A thread of its own on core 2 at
+// priority 0x3C (below the game's), files in sdmc:/lotr/sdstress (deleted at each phase 1 start, at most ~6.4 MB on the card).
+extern "C" void lsw_gpu_kick_long_stats(uint64_t* n, uint64_t* ns) __attribute__((weak));   // bo_check.cpp
+namespace {
+std::atomic<int> g_sd_phase{-1};
+struct SdCount { std::atomic<uint64_t> files{0}, bytes{0}, write_ns{0}, longest_ns{0}; };
+SdCount g_sd;
+void sd_note(uint64_t bytes, uint64_t ns) {
+    g_sd.bytes += bytes; g_sd.write_ns += ns;
+    uint64_t l = g_sd.longest_ns.load();
+    while (ns > l && !g_sd.longest_ns.compare_exchange_weak(l, ns)) {}
+}
+void sd_stress_main() {
+    svcSetThreadCoreMask(CUR_THREAD_HANDLE, 2, 1u << 2);
+    svcSetThreadPriority(CUR_THREAD_HANDLE, 0x3C);
+    lsw_prof_register("sd_stress", -1);
+    mkdir("sdmc:/lotr/sdstress", 0777);
+    static uint8_t buf[256 << 10];
+    for (size_t i = 0; i < sizeof buf; ++i) buf[i] = uint8_t(i * 131 + 7);
+    uint32_t serial = 0, oldest = 0;
+    int last_phase = -1;
+    int append_fd = -1;
+    char path[96], tmp[96];
+    for (;;) {
+        const int p = g_sd_phase.load(std::memory_order_relaxed);
+        if (p != last_phase) {
+            if (append_fd >= 0) { close(append_fd); append_fd = -1; unlink("sdmc:/lotr/sdstress/append.bin"); }
+            if (p == 1) {   // start clean: the previous round's files
+                for (; oldest < serial; ++oldest) { snprintf(path, sizeof path, "sdmc:/lotr/sdstress/f%06u.bin", oldest); unlink(path); }
+            }
+            last_phase = p;
+        }
+        if (p == 1) {
+            const uint64_t t0 = armTicksToNs(armGetSystemTick());
+            snprintf(tmp, sizeof tmp, "sdmc:/lotr/sdstress/f%06u.tmp", serial);
+            snprintf(path, sizeof path, "sdmc:/lotr/sdstress/f%06u.bin", serial);
+            const int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+            if (fd >= 0) {
+                (void)!write(fd, buf, 32 << 10);
+                close(fd);
+                rename(tmp, path);
+                ++serial;
+                while (serial - oldest > 200) { snprintf(tmp, sizeof tmp, "sdmc:/lotr/sdstress/f%06u.bin", oldest++); unlink(tmp); }
+                ++g_sd.files;
+            }
+            sd_note(32 << 10, armTicksToNs(armGetSystemTick()) - t0);
+            svcSleepThread(100000000);   // 10 a second
+        } else if (p == 2) {
+            if (append_fd < 0) append_fd = open("sdmc:/lotr/sdstress/append.bin", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+            const uint64_t t0 = armTicksToNs(armGetSystemTick());
+            if (append_fd >= 0) {
+                (void)!write(append_fd, buf, sizeof buf);
+                if (lseek(append_fd, 0, SEEK_CUR) > (off_t(8) << 20)) lseek(append_fd, 0, SEEK_SET);   // stays at 8 MB
+            }
+            sd_note(sizeof buf, armTicksToNs(armGetSystemTick()) - t0);
+            svcSleepThread(250000000);   // 1 MB a second
+        } else {
+            svcSleepThread(100000000);
+        }
+    }
+}
+}  // namespace
+
+// Render thread, once a frame (gl_backend.cpp, beside mixab_tick).
+extern "C" void lsw_sdstress_tick() {
+    static const uint64_t period_ns = [] { const char* e = getenv("LSWTCS_SDSTRESS"); return uint64_t(e ? atoi(e) : 0) * 1000000000ull; }();
+    if (!period_ns) return;
+    static const char* const kName[3] = {"0 no extra writes", "1 small files (shader-cache-like)", "2 appends (log-like)"};
+    static uint64_t t_start = 0, phase_t0 = 0, n0 = 0, ns0 = 0;
+    static int phase = 0;
+    const uint64_t now = armTicksToNs(armGetSystemTick());
+    uint64_t n = 0, ns = 0;
+    if (lsw_gpu_kick_long_stats) lsw_gpu_kick_long_stats(&n, &ns);
+    if (!t_start) {
+        t_start = phase_t0 = now; n0 = n; ns0 = ns;
+        g_sd_phase.store(0);
+        std::thread(sd_stress_main).detach();
+        printf("[SDSTRESS] on: three phases of %llu s in turn (0 none, 1 small files 10/s x 32 KB, 2 appends 1 MB/s)\n",
+               (unsigned long long)(period_ns / 1000000000ull));
+        fflush(stdout);
+        return;
+    }
+    if (now - phase_t0 < period_ns) return;
+    printf("[SDSTRESS] phase %s ended: %.0f to %.0f s, files %llu, %.1f MB written, %.1f s writing, longest write %.0f ms, "
+           "submits of 100 ms+ %llu (%.0f ms)\n", kName[phase], (phase_t0 - t_start) / 1e9, (now - t_start) / 1e9,
+           (unsigned long long)g_sd.files.load(), g_sd.bytes.load() / 1048576.0, g_sd.write_ns.load() / 1e9, g_sd.longest_ns.load() / 1e6,
+           (unsigned long long)(n - n0), (ns - ns0) / 1e6);
+    fflush(stdout);
+    g_sd.files = 0; g_sd.bytes = 0; g_sd.write_ns = 0; g_sd.longest_ns = 0;
+    phase = (phase + 1) % 3;
+    g_sd_phase.store(phase);
+    phase_t0 = now; n0 = n; ns0 = ns;
+}

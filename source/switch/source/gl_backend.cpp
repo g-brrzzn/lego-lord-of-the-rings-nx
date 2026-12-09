@@ -53,7 +53,9 @@ extern std::atomic<uint32_t> g_frame_marks;   // win32_switch.cpp: tester marks 
 extern std::atomic<uint32_t> g_capture_request;   // win32_switch.cpp: capture combos, 1 light, 2 full
 extern std::atomic<uint32_t> g_ab_toggle_request;   // win32_switch.cpp: A/B toggle combo (L + R + left stick)
 extern std::atomic<uint32_t> g_resolve_cpu_on;      // win32_switch.cpp: script step resolvecpu (gl_rt.inc do_resolve)
-extern std::atomic<bool> g_frame_light;   // win32_switch.cpp: pad layout "auto" reads it (light or frozen frames: a menu)
+extern std::atomic<bool> g_frame_light;   // win32_switch.cpp: light or frozen frames, or button prompts: a menu
+extern std::atomic<bool> g_pad_menu;      // win32_switch.cpp (build 269): the same without button prompts; pad layout "auto" reads it
+extern "C" void lsw_sdstress_tick();      // log_async.cpp (build 269): LSWTCS_SDSTRESS, SD writes on purpose in phases
 std::atomic<uint32_t> g_last_frame_draws{0};   // 30 Nov 2026 (LOTR): draws of the frame being replayed, for the input script's waitdraws
 extern "C" void lsw_load_light_edge(uint32_t replay);   // kernel_stubs.cpp: a light stretch began, the load mode moves on
 extern "C" void lsw_boot_mark(const char* what);   // main.cpp: [BOOT] milliseconds since the process started (log67)
@@ -5723,6 +5725,7 @@ PresentSrc replay() {
             else if (heavy_run >= 3 && live_run * fe >= 3 && live_run && scene_check && now.size() >= 30) menu = false;
             if (icon_run >= 10) prompts = true;
             else if (no_icon_run >= 10) prompts = false;
+            if (menu != g_pad_menu.load(std::memory_order_relaxed)) g_pad_menu.store(menu, std::memory_order_relaxed);   // build 269
             if ((menu || prompts) != shown) {
                 shown = menu || prompts;
                 g_frame_light.store(shown, std::memory_order_relaxed);
@@ -7737,6 +7740,7 @@ void render_thread_main() {
         ab_cycle_tick();
         core3ab_tick();
         mixab_tick();
+        lsw_sdstress_tick();   // build 269: LSWTCS_SDSTRESS (log_async.cpp)
         if (const bool want_pipe = g_glpipe_ok && (g_glpipe_env || g_glpipe_ab); want_pipe != g_glpipe) {   // $ (build 234)
             if (g_glpipe) {   // off: the worker runs everything queued first (uploads, fences, swaps), so only this thread uses them after
                 RpScope rp(RP_PIPE);

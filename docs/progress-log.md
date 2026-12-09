@@ -4683,3 +4683,54 @@ replaced by the Switch (as in TCS), and a plan for performance and stutters.
   LSWTCS_GPUBENCH_AT=1320`), the plain one beside it as `env-normal.txt` (97438b5d...). Request: the 267p session again
   (handheld, ~28 min, many loads, a new area, the bench from ~22 min), plus a look at the menus' A and the loading text. Read-me
   in `private/console/LEIA-ME.md` (267p's kept as `keep/LEIA-ME-267p.md`, its env in `keep/env-267p/`).
+
+
+## Console 268p analysed: the stuck submits follow our SD card writes; build 269: menu-only button swap, LSWTCS_SDSTRESS (8-9 December 2026)
+
+Gabriel: the buttons swapped in play too ("só deve trocar no menu ... se não der pra fazer de forma boa, destroque"), and the logs.
+The test lines were in this time (`[NX] 30 env settings`, MIXAB, KICKWATCH, bench). Handheld, 1,930 s, no crash; route: boot,
+Prologue, the open world at night (WeatherTop, Bree, Trollshores), WeatherTop A, B, C (C new to the card). Archived
+`private/runs/console-play-build268p` (ELF `keep/build268p.elf`).
+- **The button swap in play:** `[PADLAYOUT]` follows `g_frame_light`, which TCS's menu probe sets on four rules. Its "button prompts"
+  rule (2+ button icons for 10 replays: TCS's shop menus) fires in LOTR's story levels, whose HUD shows 2-4 icons: in WeatherTop A/B
+  the layout flipped to label every 1-2 s (replays 4924-5261, 29101-29399) and for ~1 min at 53845-55822. The other rules ("no
+  scene": the pause menu, as the emulator's script showed pressing Start in play; "frozen scene": the title and intro cutscenes;
+  "light": loads) fired only at boot, loads and menus.
+- **A 283 s "frame" at t=1860 is the console asleep or on the HOME menu** (`[CLOCK]` gpu 76.8 MHz, the temperature down, the guest
+  audio thread's last call at t=1584): left out of everything below.
+- **`[KICKWATCH]` (62 reports, each at 400-500 ms):** every channel's last fence was **done** (the GPU had finished all earlier
+  work), and the zero-timeout fence query itself took 0.05-21.6 s. hwprof (`tools/hwprof_nvcalls.py`, new): in the boot minutes only
+  the render thread and Mesa's worker were in nvservices calls (kickoffs, fence waits), no map or allocation call beside them. So a
+  kickoff hangs inside nvservices with the GPU idle, and any other call to the service queues behind it.
+- **MIXAB (22 phases of 60 s):** boot's first phase A alone had 55.8 s of submits of 100 ms+; without it A 1.44, B 5.6, C 4.35, D
+  4.4 s a minute, the stuck seconds sitting in a few phases (boot, 665-725 s: 17.7 s). Neither core 3 nor compile worker 1 explains
+  them. (The XAudio guest thread kept core 3 in B and D: its mask is core 3 only.)
+- **What they follow: SD card writes.** Per hwprof minute, samples in `fsFile*`/`fsFs*` (any thread) against stuck seconds:
+  writes ~1,500-2,000 a minute (the log writer alone) -> 0-1 s; 2,400-4,200 -> 3-7 s; 7,000-11,500 -> 11-28 s (boot 51 s with
+  heavy reads too). The heavy minutes are boot and new areas, when compile_0 writes Mesa's shader cache (one small file per
+  program, 50 % of its time in `fsFileWrite`), `bg_files` writes hwprof windows (39 MB this session) and the game reads. Loads bring
+  writes and kickoffs together, so not causal yet. Mechanism guessed, not shown: the file service and nvservices share the system
+  core, or the card's write stalls hold something nvservices needs.
+- **GPU bench (14 rounds from 1,326 s):** plain 28.92 ms a frame (gameplay 15, 221p era: 43.56): pixel shading ~12-14 ms (trivial
+  pixel shaders -12.3, pixels off -14.4), vertices ~2.4, resolves -5.0, textures unbound -4.7; ~10 ms remain with everything off
+  (per-draw and state cost). Under the 33.3 ms of 30 frames/s, median; frames/s per phase 35.7-38.9.
+- **Hitches** (`tools/hitch_context.py`, the sleep left out): menus/frozen ~110 s, loads 112.5 s, play 60.9 s. The worst "play"
+  one (14 s at t=1453, `program` 10.3 s) was a load (no game frame posted, 768 KB read). `LSWTCS_GLWAITMS=50` gave up and held
+  the picture 751 times.
+
+**Build 269:**
+- **Pad layout auto reads `g_pad_menu`** (`win32_switch.cpp`, set in `gl_backend.cpp`'s menu probe): the probe's `menu` without the
+  button prompts rule. `g_frame_light` (worker 1's loading-screen prebuild) keeps all four rules, as measured.
+- **`LSWTCS_SDSTRESS=seconds` (DIAG, `log_async.cpp`, ticked beside `mixab_tick`):** a thread of its own (core 2, 0x3C) writes in
+  phases in turn: 0 nothing, 1 small files as Mesa's cache does (create .tmp, 32 KB, rename, delete past 200; 10 a second), 2
+  appends to one 8 MB file (1 MB a second). `[SDSTRESS] phase ... ended` with files, MB, write seconds, the longest write and the
+  submits of 100 ms+. If phase 1 (or 2) brings stuck submits in a quiet, warm area, the cause is shown and the fix is to write
+  the caches differently (fewer files, later, slower); if neither does, writes are only a companion of loads.
+- **Run 495** (build 269, `play --secs 90`, `LSWTCS_SDSTRESS=20`): level at 180 s, 0 crash lines; 6 phases, 173-192 files a
+  small-file phase (5.4-6.0 MB), 20 MB an append phase, 0 submits of 100 ms+ (the emulator has none); `[PADLAYOUT]` by position
+  through the 100 s of scripted play, label only in the menus and intro cutscenes before it. Archived
+  `private/runs/run495-build269-sdstress-play` (ELF `keep/build269-emu.elf`).
+- **Staged 269p** (NACP 0.0.1-r269p checked in the NRO; NRO 70baac53..., 58,648,402 bytes; ELF `keep/build269p.elf`) with the test
+  env as `sd/lotr/env.txt` (cf6a746b...: the plain settings + `LSWTCS_SDSTRESS=60 LSWTCS_GLWAITMS=50`), `env-normal.txt` beside it.
+  Request: handheld, ~15 min in a warm, quiet area (no new level, few loads), so the test's writes are the only heavy ones. 268p's
+  env and read-me kept in `keep/env-268p/` and `keep/LEIA-ME-268p.md`.

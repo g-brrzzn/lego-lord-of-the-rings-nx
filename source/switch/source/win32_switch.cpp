@@ -33,7 +33,10 @@ std::atomic<uint32_t> g_resolve_cpu_on{0};       // script step resolvecpu (emul
 std::atomic<bool> g_script_over{false};
 extern "C" bool lsw_script_over() { return g_script_over.load(std::memory_order_relaxed); }
 extern std::atomic<uint32_t> g_last_frame_draws;   // gl_backend.cpp (30 Nov 2026): the input script's waitdraws
-std::atomic<bool> g_frame_light{false};   // set by gl_backend.cpp: the frames are light (title, menus, loading); pad layout "auto"
+std::atomic<bool> g_frame_light{false};   // set by gl_backend.cpp: the frames are light (title, menus, loading)
+// Build 269: pad layout "auto" reads this instead: g_frame_light without the "button prompts" rule. In LOTR the play HUD shows 2-4
+// button icons (console 268p: WeatherTop A/B), so the face buttons flipped to label every 1-2 s in play and for a minute at a time.
+std::atomic<bool> g_pad_menu{false};
 
 namespace {
 
@@ -955,7 +958,7 @@ DWORD WINAPI nx_xinput_get_state(DWORD slot, void* out) {
         // The D-pad too: on a sideways left Joy-Con those are the face buttons.
         const u64 face = HidNpadButton_A | HidNpadButton_B | HidNpadButton_X | HidNpadButton_Y | HidNpadButton_Up | HidNpadButton_Down |
                          HidNpadButton_Left | HidNpadButton_Right;
-        const bool want = layout == 1 || (layout == 2 && g_frame_light.load(std::memory_order_relaxed));
+        const bool want = layout == 1 || (layout == 2 && g_pad_menu.load(std::memory_order_relaxed));
         if (want != g_by_label && !(b & face)) {
             g_by_label = want;
             if (lines++ < 400) { printf("[PADLAYOUT] face buttons by %s (layout %s)\n", g_by_label ? "label" : "position", kLayoutName[layout]); fflush(stdout); }

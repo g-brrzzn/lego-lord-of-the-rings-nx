@@ -185,6 +185,9 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
   `env-normal.txt`) and say in the read-me that the file replaces his `env.txt`.
 - `quick_test.py level` waited for 3,000 draws, a bar the Prologue no longer reaches with the default shadow skip: run 492 looked
   like a hang for 600 s while the game played. A test's "in the level" bar must follow the defaults (now 2,000).
+- Build 268's pad layout "auto" reused TCS's menu probe whole; its "button prompts" rule (TCS's shop menus) fires in LOTR's play HUD,
+  so the face buttons flipped every 1-2 s in story levels. Run 491 checked the switching only in the title menus and the Prologue,
+  which shows no prompts. A probe carried over from TCS needs a check in the place it could misfire (a story level's HUD) first.
 
 ## Open problems
 0a. **Page hashing replaced by write marks (build 189, state `b`, emulator only so far):** guest stores clear a per-page byte
@@ -258,7 +261,7 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 5. **"Skip (Y)" (answered in the emulator, run 167):** Y at poll 541 skips the intro cutscene ("Load Successful" follows). Not yet checked on the console.
 6. **State word 0x83114BE4 stays 12** while the game runs on; 12 is also the value through the level in run 177, so it is a normal in-game state, not a stall (written by `sub_8274AEC0`).
 7. ~~The 7e3 HDR target as R11F_G11F_B10F breaks the composite~~ (build 229, state `^`): **not shown.** Runs 388 and 390 (with `^`) were noisy and 387, 389 clean, but build 230's runs 396-398 were noisy without `^` too (5 noisy of 7 at `--warm 90`): the emulator's composite noise (problem 2). The console judges `^` (gameplay 22).
-8. **GPU submits stuck in nvservices (console 265p, 8 December):** `nvGpuChannelKickoff` blocked 0.5-15 s in the ioctl's svc
+8. **GPU submits stuck in nvservices (console 265p, 8 December; 268p: they follow our SD writes, test staged):** `nvGpuChannelKickoff` blocked 0.5-15 s in the ioctl's svc
    (50 times, 39.6 s in a 12-minute session), mostly in loads and boot, the GPU idle; the largest beside the loading-screen
    prebuild and a busy guest worker. Cause not shown (core 3 contention, or nvservices' own work). Tests staged: `LSWTCS_CORE3AB`,
    `LSWTCS_GLLOADHELP=0`.

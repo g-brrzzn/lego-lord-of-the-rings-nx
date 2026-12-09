@@ -1,10 +1,15 @@
-# Handoff: where the work stands and where it goes next (8 December 2026, build 268: the Switch's confirm button, "Xbox 360" in all text lines, [KICKWATCH]; staged 268p with the test env as env.txt)
+# Handoff: where the work stands and where it goes next (9 December 2026, build 269: menu-only button swap, LSWTCS_SDSTRESS; staged 269p)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **Build 269 (progress log):** console 268p found the stuck submits with the GPU idle and the whole GPU service unresponsive, and
+  per minute they follow our SD card writes (shader caches at boot and in new areas, hwprof, logs). **Staged: 269p** with
+  `LSWTCS_SDSTRESS=60` (none / small files / appends in turn) as `env.txt`: a quiet, warm area for ~15 min answers whether writes
+  cause them. If small files do: pack or defer the shader-cache writes (Mesa's per-program files, our `glcache/*.bin`). Buttons:
+  swap only in menus (`g_pad_menu`). GPU bench: 28.9 ms a frame handheld (fits 30 frames/s; stutters are what is left).
 - **Build 268 (progress log):** menus confirm with the Switch's A (`LSWTCS_PADLAYOUT` default `auto`, as TCS); "Xbox 360" in
   all 39 lines of the language table (the ¬ separator, U+00AC); `[KICKWATCH]` reports each channel's last fence while a submit
   hangs 400 ms+ (is the GPU busy or idle?). **Staged: 268p** with the test env as `sd/lotr/env.txt` itself (MIXAB phases,

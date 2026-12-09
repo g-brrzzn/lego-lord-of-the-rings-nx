@@ -644,6 +644,16 @@ in large chunks, with a loose pattern (`(XBOX|Xbox)(.{0,3})360` and the bytes be
 CSV in GAME.DAT that joins words with U+00AC (C2 AC, the LEGO fonts' non-breaking space), which no plain-space needle meets.
 Then count the `[TEXTPATCH]` lines against the hits in the file (39 of 39 in run 492).
 
+## 59. A system service that stops answering: what our process was doing, minute by minute
+
+When a system call hangs with the hardware idle (`[KICKWATCH]`: the GPU's last fence done, a zero-timeout query blocked for seconds),
+the service is stuck, not the device. First `python tools/hwprof_nvcalls.py <hwprof.txt> <elf> --windows 0,1,2`: which of our
+threads were inside that service's calls at the time (a map or allocation call beside the kickoff would be the suspect). Then put
+another resource's use per hwprof window beside the stuck seconds per window (time from `[CLOCK] t=...ms`, the same clock as the
+window bounds): for 268p, samples in `fsFile*`/`fsFs*` per minute rose and fell with the stuck seconds (writes 1,500-2,000 -> ~0 s,
+7,000-11,500 -> 11-28 s). A dose-response over windows is a lead, not a cause when loads bring both: make the suspect happen on
+purpose in timed phases (`LSWTCS_SDSTRESS`) where nothing else does.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -686,4 +696,5 @@ Then count the `[TEXTPATCH]` lines against the hits in the file (39 of 39 in run
 | `tools/mixab_report.py` | Per `[MIXAB]` phase (build 267): minutes, frames/s, loads, hitches, seconds lost and stuck submits per minute; the halves compared (recipe 57) |
 | `tools/hitch_context.py` | `[HITCH]` per context (load, menu or frozen scene, play) with the worst outside loads (recipe 57) |
 | `tools/hwprof_leaf_under.py` | Leaf functions of the hwprof samples under a function, per window and thread: blocked in a svc or busy (recipe 57) |
+| `tools/hwprof_nvcalls.py` | Per thread, the nvservices / nouveau calls hwprof samples sat in (outermost) and their caller, per window (recipe 59) |
 | `tools/str_xref.py` | A string of the image: its address, big-endian pointers to it (with the next word, a handler in key tables) and the generated functions that build it with lis + addi (recipe 44) |
