@@ -160,10 +160,12 @@ void lsw_sdio_env_ready() {
     g_nvc0buf.store(!b || b[0] != '0', std::memory_order_relaxed);   // build 273: on by default (272p 0.067 ms/KB, 12 sessions 0.19-0.25)
     const char* wb = getenv("LSWTCS_WRITEBATCH");
     const char* wa = getenv("LSWTCS_WRITEAB");
-    const int mode = (wa && wa[0] == '1') ? 2 : (wb && wb[0] == '1') ? 1 : 0;
+    // Build 274: batched by default (console 273p, A/B by minute: hitch time 1.4 against 13.7 s a minute, 90 % +4.5 .. +20.2;
+    // card write time 3.6 against 70.6 s). LSWTCS_WRITEBATCH=0 turns it off; LSWTCS_WRITEAB=1 keeps the A/B.
+    const int mode = (wa && wa[0] == '1') ? 2 : (wb && wb[0] == '0') ? 0 : 1;
     g_batch_mode.store(mode, std::memory_order_relaxed);
     g_batched_now.store(mode != 0, std::memory_order_relaxed);
-    if (mode) printf("[WRITEBATCH] %s (LSWTCS_%s)\n", mode == 2 ? "A/B by minute: A batched (even minutes), B as before" : "on: our small writes batched",
+    if (mode) printf("[WRITEBATCH] %s (LSWTCS_%s)\n", mode == 2 ? "A/B by minute: A batched (even minutes), B as before" : "on: our small writes batched (default; LSWTCS_WRITEBATCH=0 for off)",
                      mode == 2 ? "WRITEAB" : "WRITEBATCH");
 }
 

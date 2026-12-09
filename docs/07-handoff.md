@@ -5,7 +5,13 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 
 ## Where it stands
 
-- **Build 273, staged 273p (progress log):** one handheld launch, ~20-25 min of play. `LSWTCS_WRITEAB` alternates by minute
+- **Build 274, staged 274p (progress log):** one handheld launch, ~20-25 min. `LSWTCS_WRITEAB` again (273p: card write
+  time 3.6 against 70.6 s a minute; hitches 1.4 against 13.7 s, but only 2 + 2 minutes clean of captures: not shown). Read
+  `tools/sdio_report.py` (captures left out). If it holds, the write batching stays default (on since 274) and the next card
+  items are Mesa's nvc0 appends and the log's volume. `LSWTCS_GLHISTORY=30`: Gabriel presses ZL + ZR after a one-frame
+  texture pop; read `hist_<replay>/` frame by frame (blurry-then-sharp = the game's mip streaming; black or wrong = ours).
+  Memory is tight late in a session (279 MB free, 1,331 programs not compiled for low memory in 273p): worth a look.
+- ~~Build 273, staged 273p:~~ (done)  one handheld launch, ~20-25 min of play. `LSWTCS_WRITEAB` alternates by minute
   our small writes batched (A) and as before (B); read with `tools/sdio_report.py` (stuck submits in play, hitch time). If A
   wins: `LSWTCS_WRITEBATCH` on by default, then look at Mesa's nvc0 appends (single writes of up to 6.7 s in 272p) and at log
   volume (XMA lines every 5 s). The first launch also packs Mesa's GLSL entries (272's migration bug): check `lsw_glsl.pack`

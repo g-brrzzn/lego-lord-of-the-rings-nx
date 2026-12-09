@@ -206,6 +206,10 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
   so Mesa's entries never reached their pack on the console. The emulator could not show it: its pack was already full. When a
   test changes which branch runs, test that branch from an empty starting state (move the pack away first, as run 517 did).
 - Our own debug log is not free on the console: ~1 MB a minute in ~1 KB writes kept the card busy 16-35 s a minute (272p).
+- Captures write hundreds of MB and fall in whichever A/B phase is on; 273p's win shrank to "not shown" once those minutes
+  were left out. Tools comparing card or stall phases must drop capture minutes (`sdio_report.py` does now); tell Gabriel to
+  space captures in such sessions.
+- A capture taken after a one-frame glitch cannot show it: use the frame history (`LSWTCS_GLHISTORY`).
 
 ## Open problems
 0a. **Page hashing replaced by write marks (build 189, state `b`, emulator only so far):** guest stores clear a per-page byte

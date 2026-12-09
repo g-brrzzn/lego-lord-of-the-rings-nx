@@ -4951,3 +4951,37 @@ Gabriel: "trouxe logs de 2 gameplays, pode seguir". Handheld, two launches inste
 - **Staged: 273p** (NRO f5c7fc31, 58,693,458 bytes, 0.0.1-r273p; `env.txt` a9e31446 = plain settings + `LSWTCS_WRITEAB=1`, `LSWTCS_SDIO=1`, `LSWTCS_GLWAITMS=50`). Handheld, one
   launch, ~20-25 min of play (10+ minutes a phase); the first launch packs Mesa's entries once. Kept: `keep/env-272p/`,
   `keep/LEIA-ME-272p.md`.
+
+## Console 273p analysed: the write A/B; Mesa's entries packed; Gabriel's one-frame texture pops (9 December 2026)
+
+Gabriel: "trouxe os logs. achei uns pops visuais de textura, imagino que seja lod ou sei la, tentei capturar, mas não sei se
+pegou, é coisa de 1 frame e tal. ademais, pode analisar e seguir". One handheld launch, ~7 min, four full captures
+(`private/runs/console-play-build273p/`).
+- **`LSWTCS_WRITEAB` (`tools/sdio_report.py`), minutes 1-6 (3 A, 3 B):** card writes 140 against 3,097 a minute, write time
+  3.6 against 70.6 s (log writer 0.5 against 35.7 s, `bg_files` 2.6 against 31.5 s). Hitch time lost 1.4 against 13.7 s a
+  minute (B - A +12.3, 90 % +4.5 .. +20.2); stuck submits 0.2 against 7.2 s (+7.0, +0.1 .. +13.9). But the four captures fell in
+  minute 5 (B) and their 169 MB of files reached the card into minute 6 (A). Without those two minutes (2 + 2): hitches +10.1
+  (-2.0 .. +22.3), stuck submits +7.1 (-4.9 .. +19.1): not shown. The three A minutes all had less hitch time than the three
+  B minutes (0.4, 2.5, 1.3 against 4.3, 18.9, 17.9). The card time is shown; the stall link is suggestive, not shown.
+  Batching made default in 274 (it costs nothing: the crash path and HOME still write the rings); 274p repeats the A/B.
+  `sdio_report.py` now leaves out a minute with a capture and the minute after (`--keepcap` keeps them).
+- **Mesa's GLSL entries packed (273's fix):** 3,192 entries, 93.8 MB raw, 26.7 MB stored, in minute 0 (appends 27 s); the
+  compile threads' file opens fell from ~1,600 a minute each to 0 after minute 0. Frame 300 at 14.0 s (272p's packs launch
+  17.8 s). nvc0 load 965 ms (default on).
+- **Texture pops:** the four captures (`shot_*`, at replays 10608-11139) show normal pictures: a capture runs after the combo,
+  so a one-frame event is gone. The log has no skipped draws, no draw without a program, 3 `[GLWAIT]` give-ups (those hold the
+  previous frame, not a pop), and textures are made before their draws (`[TEXCOST]`: none left late). Cause unknown; could be
+  the game's own LOD/mip streaming. `LSWTCS_GLHISTORY=N` (from TCS, never used in LOTR) keeps the last N presented frames at
+  640x360 and the full capture saves them as `hist_<replay>/`: run 519 saved 30 frames, holding the game 122 ms (the emulator's
+  pictures are broken as always). Memory at the session's end: 279 MB free, 1,331 programs not compiled (low memory), so 30
+  frames (~27 MB), not more.
+
+## Build 274: write batching on by default; runs 519-520; staged 274p
+
+- `LSWTCS_WRITEBATCH` default on (=0 turns it off; `LSWTCS_WRITEAB=1` still alternates). Another heredoc slip on the way (a
+  Python edit with `\n` asserted and wrote nothing; redone through the Edit tool and a script file).
+- **Run 519** (274a, `quick_test picture --warm 20`, `LSWTCS_GLHISTORY=30`): `hist_6895/` with 30 frames; `[WRITEBATCH] on`
+  with no switch set. **Run 520** (the staged 274p NRO and env).
+- **Staged: 274p** (NRO 461c8646, 58,693,458 bytes, 0.0.1-r274p; `env.txt` 2168b8c2 = plain settings + `LSWTCS_WRITEAB=1`,
+  `LSWTCS_SDIO=1`, `LSWTCS_GLHISTORY=30`, `LSWTCS_GLWAITMS=50`). Handheld, one launch, ~20-25 min with loads; ZL + ZR right
+  after a pop, a minute apart; describe the pop. Kept: `keep/env-273p/`, `keep/LEIA-ME-273p.md`.
