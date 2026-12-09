@@ -188,6 +188,13 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 - Build 268's pad layout "auto" reused TCS's menu probe whole; its "button prompts" rule (TCS's shop menus) fires in LOTR's play HUD,
   so the face buttons flipped every 1-2 s in story levels. Run 491 checked the switching only in the title menus and the Prologue,
   which shows no prompts. A probe carried over from TCS needs a check in the place it could misfire (a story level's HUD) first.
+- Build 270: the emulator ELF was copied to one name (`build270a-emu.elf`) after each rebuild, so the ELFs of runs 497-500
+  (two earlier builds) were overwritten, run 497's unexplained hang among them. Copy each build's ELF to its own name
+  (a, b, c) before running it.
+- Build 270: a Python edit run from a Bash heredoc lost its `\n` again (the fifth time); the script failed its own assert
+  and wrote nothing. Edits with backslashes go through Write/Edit, as CLAUDE.md says.
+- A test switch read with `env_on` takes only "1": a new value (`LSWTCS_NEWPLAYER=2`) needs its own parse, or the run
+  silently uses the default (run 500 read the real caches).
 
 ## Open problems
 0a. **Page hashing replaced by write marks (build 189, state `b`, emulator only so far):** guest stores clear a per-page byte
@@ -262,9 +269,12 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 6. **State word 0x83114BE4 stays 12** while the game runs on; 12 is also the value through the level in run 177, so it is a normal in-game state, not a stall (written by `sub_8274AEC0`).
 7. ~~The 7e3 HDR target as R11F_G11F_B10F breaks the composite~~ (build 229, state `^`): **not shown.** Runs 388 and 390 (with `^`) were noisy and 387, 389 clean, but build 230's runs 396-398 were noisy without `^` too (5 noisy of 7 at `--warm 90`): the emulator's composite noise (problem 2). The console judges `^` (gameplay 22).
 8. **GPU submits stuck in nvservices (console 265p, 8 December; 268p: they follow our SD writes; handheld only so far: 0 in LOTR's two docked sessions, 237p, and 0 of 3 docked in TCS):** `nvGpuChannelKickoff` blocked 0.5-15 s in the ioctl's svc
-   (50 times, 39.6 s in a 12-minute session), mostly in loads and boot, the GPU idle; the largest beside the loading-screen
+   (50 times, 39.6 s in a 12-minute session), mostly in loads and boot, the GPU idle; 269p: in play, small-file test writes came with ~5 s stuck a minute against ~1.5 s without (one round each). Build 270 packs the shader caches (`LSWTCS_SDPACK`, A/B staged as 270p); the largest beside the loading-screen
    prebuild and a busy guest worker. Cause not shown (core 3 contention, or nvservices' own work). Tests staged: `LSWTCS_CORE3AB`,
    `LSWTCS_GLLOADHELP=0`.
+10. **The game stopped presenting once in the emulator (run 497, build 270a, 9 December):** ~150 s in, right after new
+   shaders with a button press in the level; audio on, the main guest thread running; the shader packs idle. Not seen
+   in 9 runs after. If it recurs: `emu_run.py --gdb-at S` for the threads.
 9. **Guest heap free list corrupted (console 265p session 1, 235 s):** the game's free (`sub_82431948` -> `sub_8242CA80`) met a
    garbage link in the main heap. Writer unknown. A second case of corrupted game data in run 493 (emulator, build 268,
    92 s): a garbage name pointer in a resource's hash table (`sub_8249A1D8` -> `sub_8242D760`), same update chain.

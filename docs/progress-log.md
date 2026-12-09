@@ -4768,3 +4768,40 @@ Gabriel: "fiz uma gameplay curta". ~7 min, all handheld (no docked half), boot, 
 - **The card itself is slow under our writes:** phase 1 spent 24-37 s of its 60 s writing 231-322 files of 32 KB (longest one
   4.0 s); phase 2 15-16 s for 44 MB (one 256 KB write 5.7 s). The game's loads read at 11-16 MB/s.
 - The docked half was not done. Still open: a longer handheld stretch in play (several rounds) and the docked comparison.
+
+## Build 270: the shader caches packed into one append-only file each (LSWTCS_SDPACK, 9 December 2026)
+
+Gabriel, after 269p: "pode fazer da melhor forma, acho que otimizar a escrita do sd não faz mal de nenhuma forma".
+- **Why:** each new program cost two small files on the card, each a create, a write and a rename: Mesa's GLSL cache entry
+  (`disk_cache_put` -> `cache_put`, synchronous on the compiling thread on the Switch, ~7 KB) and our `glprogs2/KEY.glsl3`
+  (~49 KB, `program_list_save` on `bg_files`). 269p (one round each, not shown): small files 10 a second came with ~5 s stuck a
+  minute in play, appends ~2.8 s, none ~1.5 s; one 32 KB file took 4 s.
+- **What (`source/switch/source/sd_pack.cpp`):** `mesacache/lsw_glsl.pack` and `glprogs2/progs.pack`, records "LSWK" + key
+  length + stored/raw sizes + CRC-32, then key and bytes (zlib level 1; GLSL sources ~4:1). New entries wait in RAM (served from
+  there) and `bg_files` appends them when 256 KB wait, every 15 s, and when the game loses focus (HOME). Torn tail cut at the
+  next open; a bad CRC reads as a miss. Mesa through a link wrap (`-Wl,--wrap=disk_cache_put,--wrap=disk_cache_get`, only when
+  the cache-enabled Mesa is linked; the libraries live in the TCS checkout, not rebuilt); ours in `program_list_save`, the boot
+  reader (order first, then the pack's keys, then the old folder, skipping by key) and `prog_level_reread`
+  (`program_saved_read`). Old files stay readable; nothing is converted. Pack cap 256 MB each, then files as before.
+- **Switches:** `LSWTCS_SDPACK=1` on (**off by default until the console measures it**); `LSWTCS_SDPACK_AB=seconds` in-session
+  A/B (phase A packs, phase B files; reads from both always), `[SDPACK]` per phase: entries, appends, file writes and their
+  time, pack reads, GPU submits of 100 ms+. Without A/B a line per minute that had cache traffic.
+- `LSWTCS_NEWPLAYER=2` keeps the new-player folder (a warm second run over what the first one saved); `=1` empties it as before.
+- **Emulator runs 497-506** (`private/runs/run497...run506`; ELFs kept for 270c and 270p only, see learnings):
+  - 497 (270a, real caches, pack on, A/B 30): menus and level fine, then at ~150 s (swap 7037, just after new shaders came in
+    with a button press in the level) the game stopped presenting for the rest of the 600 s; audio went on, the main guest thread
+    "running" ([LOTRWAIT]). No thread dump. Every logged phase had 0 pack and 0 file writes. Not seen again in the 9 runs after
+    (5 with heavy pack writes); run 492 (268b, same kind of level timeout) did not stall. **Open, cause unknown.**
+  - 498 (270a, same env): no hang; the level reached, the 2,000-draw bar not met (timeout at 260 s by my limit).
+  - 499 (270b, new player cold, pack on): level reached; 791 entries packed (33 MB raw, ~7.7 MB stored) in ~46 appends, longest
+    136 ms. 500: a warm run meant over it read the real caches (`env_on` takes only "1"; fixed for `=2`).
+  - 501 (270c, warm over 499's packs): 404 programs from the pack at boot, 810 pack reads, no bad CRC, no cut. 221 new programs
+    (the cold run had reached the level after fewer programs: its compile stalls let the script skip more of the intro).
+  - 502-503 (270c, pack off, cold then warm): 574 programs, then 622 compiled with 48 new, 11.4 s worker time: the reference.
+  - 504-505 (270c, pack on, warm over 503's files): 5 new programs packed (10 entries), no old-style file written; then 0 new,
+    all 627 programs from cache (5 from the pack), worker time 3.0 s. Old files and pack mixed read correctly.
+  - 506 (270p PGO NRO, new player, A/B 60): phase A packed 665 entries in 27 appends (0.41 s in all, longest 286 ms); phase B
+    wrote 184 files in 5.0 s (longest 189 ms). The PC's disk under the emulator: says nothing about the card.
+- **Staged: 270p** (NRO b12aa30c, 58,681,170 bytes, 0.0.1-r270p; `env.txt` 921da896 = plain settings + `LSWTCS_SDPACK=1`,
+  `LSWTCS_SDPACK_AB=60`, `LSWTCS_NEWPLAYER=1`, `LSWTCS_GLWAITMS=50`). A new player so both phases write a lot; ~15 min handheld,
+  then ~10 min docked if possible. Kept: `keep/env-269p/`, `keep/LEIA-ME-269p.md`, `keep/build270c-emu.elf`, `keep/build270p.elf`.

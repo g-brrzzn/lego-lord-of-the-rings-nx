@@ -654,6 +654,19 @@ window bounds): for 268p, samples in `fsFile*`/`fsFs*` per minute rose and fell 
 7,000-11,500 -> 11-28 s). A dose-response over windows is a lead, not a cause when loads bring both: make the suspect happen on
 purpose in timed phases (`LSWTCS_SDSTRESS`) where nothing else does.
 
+## 60. A cache format change: cold/warm pairs, on and off, then over the old format
+
+A change in how a cache is written (build 270's packs) can lose entries silently: the game still runs, only slower the next
+time. One `level` run says nothing (run 498 wrote 0 entries: everything was cached). The order that showed it works:
+1. **Cold with the change** (`LSWTCS_NEWPLAYER=1`: an empty folder of its own): entries written, appends, failures.
+2. **Warm over it** (`LSWTCS_NEWPLAYER=2` keeps the folder): entries read back ("from the pack"), bad CRCs, cut records.
+3. **The same pair with the change off**: how many programs a warm run still compiles anyway (runs 502-503: 48 of 622). Compare
+   the warm runs' new entries with that, not with 0: a cold run whose stalls let the script skip more of a scene leaves more
+   new programs for the warm one (run 501: 221 new, all explained by the path taken).
+4. **With the change, warm over the old format, twice:** the first writes only the new entries in the new format (no old-style
+   file appears: count the folder's files), the second finds nothing new (runs 504-505: 0 new, 627 from cache).
+Count the folders on the emulator's SD (`private/emu/ryubing-1.3.3/portable/sdcard/lotr/newplayer`) after each run.
+
 ## Tools added for these
 
 | Tool | What it does |

@@ -1,10 +1,16 @@
-# Handoff: where the work stands and where it goes next (9 December 2026, build 269: menu-only button swap, LSWTCS_SDSTRESS; staged 269p)
+# Handoff: where the work stands and where it goes next (9 December 2026, build 270: shader caches packed, LSWTCS_SDPACK; staged 270p)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
 
+- **Build 270 (progress log):** the shader caches packed into one append-only file each (`sd_pack.cpp`; Mesa via a link
+  wrap, ours in `program_list_save` and the boot reader), off by default (`LSWTCS_SDPACK=1`). Console 269p (short,
+  handheld): small-file test writes came with ~5 s stuck a minute in play against ~1.5 s without, one round each.
+  **Staged: 270p** with `SDPACK_AB=60` and a new player (both phases write a lot): `[SDPACK]` phase lines give the stuck
+  submits per phase. If A is clearly lower: SDPACK on by default; then consider moving the old files into the packs (boot
+  reads ~2,000 small files each). Open: run 497's one-off emulator hang (learnings, open problem 10).
 - **Build 269 (progress log):** console 268p found the stuck submits with the GPU idle and the whole GPU service unresponsive, and
   per minute they follow our SD card writes (shader caches at boot and in new areas, hwprof, logs). **Staged: 269p** with
   `LSWTCS_SDSTRESS=60` (none / small files / appends in turn) as `env.txt`: a quiet, warm area for ~15 min answers whether writes

@@ -83,3 +83,6 @@ summary. Keep it under ~8 minutes, or it is not a quick test.
 - **Do not run `LSWTCS_HWPROF` in the emulator:** run 269 (build 197 with HWPROF=2) stopped drawing at replay 525 (menu, 15 s)
   and never reached the level; the same build without it (run 270) played normally. On the console it has run since
   gameplay 2.
+- **`LSWTCS_NEWPLAYER=1` / `=2`** (build 262 / 270): the shader caches, program list and bopool in `sdmc:/lotr/newplayer`,
+  emptied at start (`=1`, a first session) or kept (`=2`, a second session over what the first saved). The real caches are not
+  touched. Through `emu_run.py --env` (quick_test passes `--env` too). Recipe 60 for a cache format change.
