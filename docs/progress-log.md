@@ -4734,3 +4734,18 @@ Prologue, the open world at night (WeatherTop, Bree, Trollshores), WeatherTop A,
   env as `sd/lotr/env.txt` (cf6a746b...: the plain settings + `LSWTCS_SDSTRESS=60 LSWTCS_GLWAITMS=50`), `env-normal.txt` beside it.
   Request: handheld, ~15 min in a warm, quiet area (no new level, few loads), so the test's writes are the only heavy ones. 268p's
   env and read-me kept in `keep/env-268p/` and `keep/LEIA-ME-268p.md`.
+- **Before 269p's session (9 December), the record says the stuck submits are a handheld thing.** LOTR's only docked sessions
+  (`private/runs/console-play-build237p`, 46 and 9 min, `[CLOCK]` op=docked throughout) had **0** `[GPUSUBMIT]` lines, the first
+  with 248 load episodes and 711 nvc0 translations saved (new programs: Mesa's cache and `glprogs2` written), so heavy card writes
+  docked brought none; every handheld session of that era had some (237p handheld: 4). TCS (`$TCS_ROOT` progress log, runs
+  131-133, log141-143): slow submits in 42 of 43 handheld sessions and 0 of 3 docked; the boot's card reads varied nothing while
+  the stall varied twentyfold between launches; a probe found the GPU service answering a syncpoint read in under 1 ms while
+  `nvGpuGetTimestamp` (needs the GPU) waited out each stall, no clock change, none of the port's GPU memory work overlapping;
+  closed there as a known handheld issue (0.1-0.6 s at the title). LOTR's differ: up to 22 s, all through the session, a
+  zero-timeout `nvFenceWait` blocked too, and per minute they follow our writes. So: handheld is the condition, writes may be
+  the trigger. 269p's request gained a docked half (~10 min, same place, without closing the game), so `[SDSTRESS]` phases split
+  by `[CLOCK]` op= answer both. Card contents in the emulator for scale: `mesacache` 2,016 files (28 MB, median 7 KB),
+  `glprogs2` 2,010 files (98 MB, ~49 KB each), `lsw_nvc0.bin` 7 MB (appends, 256 KB buffer); per new program Mesa writes one
+  entry on the compiling thread and `program_list_save` one `.glsl3` on the background thread, each as a temp file and a rename
+  (the program binary cache is off by default). Fix options if writes are shown: hold new cache entries in RAM and write them in
+  a trickle or at a quiet moment; pack them into one append-only file as `lsw_nvc0.bin` does (TCS's pack, log141, was for reads).

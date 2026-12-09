@@ -261,7 +261,7 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 5. **"Skip (Y)" (answered in the emulator, run 167):** Y at poll 541 skips the intro cutscene ("Load Successful" follows). Not yet checked on the console.
 6. **State word 0x83114BE4 stays 12** while the game runs on; 12 is also the value through the level in run 177, so it is a normal in-game state, not a stall (written by `sub_8274AEC0`).
 7. ~~The 7e3 HDR target as R11F_G11F_B10F breaks the composite~~ (build 229, state `^`): **not shown.** Runs 388 and 390 (with `^`) were noisy and 387, 389 clean, but build 230's runs 396-398 were noisy without `^` too (5 noisy of 7 at `--warm 90`): the emulator's composite noise (problem 2). The console judges `^` (gameplay 22).
-8. **GPU submits stuck in nvservices (console 265p, 8 December; 268p: they follow our SD writes, test staged):** `nvGpuChannelKickoff` blocked 0.5-15 s in the ioctl's svc
+8. **GPU submits stuck in nvservices (console 265p, 8 December; 268p: they follow our SD writes; handheld only so far: 0 in LOTR's two docked sessions, 237p, and 0 of 3 docked in TCS):** `nvGpuChannelKickoff` blocked 0.5-15 s in the ioctl's svc
    (50 times, 39.6 s in a 12-minute session), mostly in loads and boot, the GPU idle; the largest beside the loading-screen
    prebuild and a busy guest worker. Cause not shown (core 3 contention, or nvservices' own work). Tests staged: `LSWTCS_CORE3AB`,
    `LSWTCS_GLLOADHELP=0`.
