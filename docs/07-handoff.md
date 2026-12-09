@@ -5,7 +5,7 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 
 ## Where it stands
 
-- **Build 274, staged 274p (progress log):** one handheld launch, ~20-25 min. `LSWTCS_WRITEAB` again (273p: card write
+- **Build 274, staged 274p (progress log):** restaged without the A/B (Gabriel does not want it repeated; batching stays default). Was: `LSWTCS_WRITEAB` again (273p: card write
   time 3.6 against 70.6 s a minute; hitches 1.4 against 13.7 s, but only 2 + 2 minutes clean of captures: not shown). Read
   `tools/sdio_report.py` (captures left out). If it holds, the write batching stays default (on since 274) and the next card
   items are Mesa's nvc0 appends and the log's volume. `LSWTCS_GLHISTORY=30`: Gabriel presses ZL + ZR after a one-frame

@@ -4985,3 +4985,6 @@ pegou, é coisa de 1 frame e tal. ademais, pode analisar e seguir". One handheld
 - **Staged: 274p** (NRO 461c8646, 58,693,458 bytes, 0.0.1-r274p; `env.txt` 2168b8c2 = plain settings + `LSWTCS_WRITEAB=1`,
   `LSWTCS_SDIO=1`, `LSWTCS_GLHISTORY=30`, `LSWTCS_GLWAITMS=50`). Handheld, one launch, ~20-25 min with loads; ZL + ZR right
   after a pop, a minute apart; describe the pop. Kept: `keep/env-273p/`, `keep/LEIA-ME-273p.md`.
+- **Restaged 274p without the A/B** (Gabriel, 9 December: "não quero testar mais da mesma coisa, por mim parece provado"):
+  `env.txt` c0ff009b = plain settings + `LSWTCS_SDIO=1`, `LSWTCS_GLHISTORY=30`, `LSWTCS_GLWAITMS=50`; play as he likes, ZL + ZR
+  after a pop. Write batching stays the default on the card-time evidence; the stall link is recorded as suggestive.
