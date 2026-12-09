@@ -5043,3 +5043,29 @@ Gabriel asked whether E1 could be done mostly in the emulator, and to start. Cen
   console; but with this profile hand rewrites pay too little. Options put to him: (a) one native version of the render-list
   path (82522978 and its callers, ~3 ms own, ~9 ms inclusive a frame), or (b) a code-generation study of the loads (what
   `[x0]` is in the hot functions, whether values could stay in registers), which helps every guest thread.
+
+## The main thread's guest code by memory kind; build 276: hot guest functions together (`hot_order.ld` generated at last); run 524 (9 December 2026)
+
+Gabriel: attack the loads "da forma mais inteligente", emulator first; the console test waits for a build with more in it.
+- **273p, main thread, guest code by the leaf instruction's base register** (ctx and base registers from each function's
+  prologue moves; scratchpad script, now recipe 63): guest memory loads ~46 % (base+reg 24 %, derived pointers 22 %), the
+  PPCContext 27 % (argument registers r3-r12 loads 7.5 % and stores 3.5 %, **the quantum counter `gil_ctr` (+328) 5.0 %**,
+  f/v registers 5.3 %, r1 2.2 %, fpscr 0.9 % (the flush toggles' test), lr stores 0.6 %), host stack 9 %, ALU/FP 13 %. Sched 7
+  the same shape (args 13.4 %, `gil_ctr` 4.6 %). Context offsets from the cross compiler (`offsetof`, PPC_CONFIG_CTX_ALL_REGISTERS
+  keeps every field: r3 0, r1 16, r4-r10 32-80, lr 256, fpscr 324, gil_ctr 328, f0 336, v0 592).
+- **The counter's samples are function entries:** 1,109 of its 1,340 samples sit at instruction 0 (the first instruction of
+  nearly every prologue), and **9.6 % of all guest-code samples are on a function's first instruction**: the cost of reaching
+  the code (instruction cache / TLB, indirect-branch targets), not the counter. 4,819 guest functions sampled; 90 % of the
+  samples in 1,207 functions (2.5 MB), 78 % in the first 4 MB of `.text` (PGO's `.text.hot`), the rest over 36 MB.
+- **The order file was never made for LOTR:** CMake passed `--section-ordering-file=hot_order.ld` since M0.5 (from TCS) but
+  the file was the empty placeholder. TCS's order (run 37, docked) showed no visible frame effect (under 2 %, noisy).
+- **Build 276 (`tools/hot_order.py`, CMake `LSW_HOT_ORDER`, default ON):** 1,942 guest functions holding 95 % of 8 console
+  sessions' guest samples (263p-273p, each session normalised to the same total), hottest first after `.crt0`, 4.31 MB; each
+  pattern also names `.text.hot.X` and `.text.unlikely.X` (PGO's section names, which TCS's `.text.X` alone would miss). Layout
+  only, relink only. Checked: `_start` at 0, the hottest at 0x130, 1,940 of 1,942 under 5 MB.
+- **Run 524** (emulator, `level`, 276a): the level in 154 s, frame 7,309, 0 crash lines. The gain needs the console: by ns per
+  guest call and the main thread's CPU against 273p (Gabriel tests it later, with other changes).
+- **What is left in the 27 % of context traffic:** arguments go through memory by design (calls read r3-r10 from the
+  context), so cutting it means a different calling convention, not a pass. Small, separate cuts: the counter in a fixed host
+  register (`-ffixed-x28` in GameCode: no load and store a call, one register fewer for big functions), the flush toggles as
+  compile-time no-ops while `LSWTCS_FPCRFIXED` is the default (~1 %), the `lr` stores (`PPC_CONFIG_SKIP_LR`, if nothing reads it).

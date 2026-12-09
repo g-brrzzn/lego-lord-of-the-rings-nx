@@ -688,6 +688,16 @@ submits in play is a hint only (loads share those minutes); turn it into an in-s
 Also check the census for a cache that a fix was meant to retire: 272p's compile threads still opened ~1,600 Mesa files a
 minute, which showed the migration had never run.
 
+## 63. Guest code by what it waits on: the leaf instruction's base register, and samples on a function's first instruction
+
+When a guest thread's profile is flat, classify each guest-code sample by its leaf instruction instead of by function: a load
+or store through the context register (the prologue's `mov xN, x0`), through the guest base (`mov xN, x1`), through `sp`, or
+through another pointer; then the context accesses by field offset (get the offsets from the cross compiler with
+`offsetof`, since the config can keep every field). Then count samples on each function's first instruction: in 273p it was
+9.6 % of the main thread's guest code, which is the cost of reaching code (instruction fetch), not whatever instruction
+happens to come first (there, the quantum counter's load, which looked like a 5 % hot spot). A share like that points at code
+layout (`tools/hot_order.py`), not at the instruction.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -734,4 +744,6 @@ minute, which showed the migration had never run.
 | `tools/sdpack_report.py` | Per `[SDPACK]` A/B phase (build 270): entries packed or files written and their time, loads, stuck submits (in a load or in play), hitches; A against B with a 90 % interval, `--skip N` for the boot (recipe 61) |
 | `tools/sdio_report.py` | Per `[SDIO]` minute (build 272): card writes and their time (all, the log writer, `bg_files`), the longest write, creates/renames/deletes, stuck submits in loads and in play, hitch time; `LSWTCS_WRITEAB` phases A against B with a 90 % interval (recipe 62) |
 | `tools/boot_ab.py` | One row per launch of an `LSWTCS_SDPACK_BOOTAB` session (build 272): the boot reader (files / pack), frame 300, stuck submits and hitches in the first 120 s; files against packs (recipe 62) |
+| `tools/hwprof_hotinsn.py` | One function's hottest instructions in hwprof.txt with the instructions before each and the generated source line (recipe 63) |
+| `tools/hot_order.py` | The section-ordering file for ld: the guest functions holding a share of several console sessions' guest samples, hottest first, with PGO's `.text.hot`/`.text.unlikely` names (build 276, recipe 63) |
 | `tools/str_xref.py` | A string of the image: its address, big-endian pointers to it (with the next word, a handler in key tables) and the generated functions that build it with lis + addi (recipe 44) |

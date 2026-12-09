@@ -433,8 +433,13 @@ target_link_options(lotr PRIVATE
     -Wl,--wrap=__cxa_throw                 # log libstdc++ throws (no EH in the runtime)
     -Wl,--wrap=__malloc_lock               # DIAG: malloc lock contention (platform_switch.cpp)
     -Wl,--wrap=thrd_create                 # newlib thrd_success = 4, Mesa expects 0 (platform_switch.cpp)
-    -Wl,--section-ordering-file=${CMAKE_CURRENT_SOURCE_DIR}/hot_order.ld   # sampled guest functions together, hottest first (tools/make_hot_order.py)
     -Wl,-Map=lotr.map)
+# Build 276: the guest functions that hold 95 % of 8 console sessions' guest samples together, hottest first
+# (tools/hot_order.py writes hot_order.ld; layout only). OFF = no ordering file (the layout of builds up to 275).
+option(LSW_HOT_ORDER "Place the console's hottest guest functions together (hot_order.ld)" ON)
+if(LSW_HOT_ORDER)
+    target_link_options(lotr PRIVATE -Wl,--section-ordering-file=${CMAKE_CURRENT_SOURCE_DIR}/hot_order.ld)
+endif()
 # rpmalloc as the process allocator (third_party/rpmalloc/rpmalloc_switch.c): per-thread caches instead
 # of newlib's single malloc lock, which serialised parallel shader builds. -DLSW_RPMALLOC=OFF = newlib.
 option(LSW_RPMALLOC "Use rpmalloc for malloc/free" ON)
