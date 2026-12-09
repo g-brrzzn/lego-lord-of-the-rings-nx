@@ -11777,6 +11777,10 @@ extern "C" void lsw_flush_ab_set(int on) {
     const int fixed = (env || on) ? 1 : 0;
     __atomic_store_n(&lsw_flush_mask, fixed ? 0u : ((1u << 19) | (1u << 24)), __ATOMIC_RELAXED);
     if (fixed != shown) { shown = fixed; printf("[FPCRFIXED] %s%c", fixed ? "FZ stays off, no flush toggles" : "flush toggles as generated", 10); fflush(stdout); }
+#if LSW_FPCR_CONST_BUILD   // build 276: the game code was compiled with LSW_FPCR_CONST (flush_mask.py stage 2): no toggles at all
+    static bool told = false;
+    if (!fixed && !told) { told = true; printf("[FPCRFIXED] this build has no flush toggles (LSW_FPCR_CONST); LSWTCS_FPCRFIXED=0 and '!' do nothing%c", 10); fflush(stdout); }
+#endif
 }
 // Build 227, A/B letter '+' (or LSWTCS_FINESLEEP=1): the free main thread's 1 ms sleeps last LSWTCS_FINESLEEP_US (default 100) us
 // instead. Gameplay 19's timers: once a frame the update (824662C8 > 825070B8 > 824EB288) sleeps 1 ms at a time while its frame

@@ -16,6 +16,12 @@ What it changes in nv/ (run after quantum_tramp.py): ppc_context.h only.
   the default mask it writes exactly when the generated form did.
 - disableFlushMode(): unchanged (with m = 0 a thread left with FZ on clears it at its next FPU op).
 
+Build 276, stage 2 (its own mark): `LSW_FPCR_CONST` (CMake option, GameCode only, default ON) makes all four toggles empty at
+compile time: `if constexpr (LSW_FPCR_CONST != 0) return;` at the top of each. FZ is then never set by guest code, so the
+disables have nothing to clear. Why: with the run-time mask each of the ~67,000 sites still loads the mask and ctx.fpscr.csr
+and branches (273p: the csr load 0.9 % of the main thread's guest-code samples) and adds code to fetch. LSWTCS_FPCRFIXED=0 has
+no effect in such a build (kernel_stubs.cpp says so); build with -DLSW_FPCR_CONST=OFF for the toggles.
+
 Usage: python tools/passes/flush_mask.py <nv dir> [--check]
 --check: exits 1 if the header is not in the rewritten form. Idempotent.
 """
@@ -69,9 +75,30 @@ EDITS = [
 ]
 
 
+MARK2 = "// ---- flush_mask.py stage 2"
+HDR2 = MARK2 + """ (LSW_FPCR_CONST: the toggles empty at compile time; GameCode sets it, the runtime does not) ----
+#ifndef LSW_FPCR_CONST
+#define LSW_FPCR_CONST 0
+#endif
+"""
+METHODS = ("enableFlushModeUnconditional", "disableFlushModeUnconditional", "enableFlushMode", "disableFlushMode")
+
+
+def stage2(t):
+    if MARK2 in t:
+        return t
+    t = t.replace(ANCHOR, HDR2 + ANCHOR, 1)
+    for m in METHODS:
+        head = f"    inline void {m}() noexcept\n    {{\n"
+        if t.count(head) != 1:
+            sys.exit(f"ppc_context.h: {m} not found once")
+        t = t.replace(head, head + "        if constexpr (LSW_FPCR_CONST != 0) return;\n", 1)
+    return t
+
+
 def rewrite(t):
     if MARK in t:
-        return t
+        return stage2(t)
     if t.count(ANCHOR) != 1:
         sys.exit("ppc_context.h: PPCFPSCRRegister not found once")
     t = t.replace(ANCHOR, HDR + ANCHOR, 1)
@@ -79,7 +106,7 @@ def rewrite(t):
         if t.count(old) != 1:
             sys.exit("ppc_context.h: a flush-mode method is not in the generated form:\n" + old)
         t = t.replace(old, new, 1)
-    return t
+    return stage2(t)
 
 
 def main():

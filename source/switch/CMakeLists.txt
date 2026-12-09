@@ -158,6 +158,14 @@ target_compile_definitions(GameCode PRIVATE LSW_BASE_FOLD=${LSW_BASE_FOLD})
 # frame. The CFG is unchanged: PGO profiles still match. 0 = the plain call.
 set(LSW_QUANTUM_TRAMP "1" CACHE STRING "Prologue quantum call through lsw_quantum_tramp: 1 on, 0 off")
 target_compile_definitions(GameCode PRIVATE LSW_QUANTUM_TRAMP=${LSW_QUANTUM_TRAMP})
+# Build 276 (tools/passes/flush_mask.py stage 2): the generated flush-to-zero toggles empty at compile time (FZ never set by
+# guest code, as LSWTCS_FPCRFIXED's default since build 230 already does at run time). OFF = the run-time mask (LSWTCS_FPCRFIXED=0
+# and the letter '!' work again).
+option(LSW_FPCR_CONST "Generated flush toggles compiled out (FZ stays off)" ON)
+if(LSW_FPCR_CONST)
+    target_compile_definitions(GameCode PRIVATE LSW_FPCR_CONST=1)
+    set_property(SOURCE "${LOTR_REPO}/source/LSWTCSRuntime/source/kernel_stubs.cpp" APPEND PROPERTY COMPILE_DEFINITIONS LSW_FPCR_CONST_BUILD=1)
+endif()
 
 # ---- XMA audio decoding: FFmpeg subset (aarch64 files instead of x86) + Xenia XmaContextNew ----
 set(XENIA_ROOT "${LSW_DEPS_ROOT}/xenia-canary")

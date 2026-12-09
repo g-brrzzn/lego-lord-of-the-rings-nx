@@ -5069,3 +5069,20 @@ Gabriel: attack the loads "da forma mais inteligente", emulator first; the conso
   context), so cutting it means a different calling convention, not a pass. Small, separate cuts: the counter in a fixed host
   register (`-ffixed-x28` in GameCode: no load and store a call, one register fewer for big functions), the flush toggles as
   compile-time no-ops while `LSWTCS_FPCRFIXED` is the default (~1 %), the `lr` stores (`PPC_CONFIG_SKIP_LR`, if nothing reads it).
+
+## Build 276b: the flush toggles compiled out (`LSW_FPCR_CONST`); the counter-in-a-register and lr ideas dropped; runs 525-526 (9 December 2026)
+
+Gabriel: "Sim, siga" (the three small context cuts).
+- **Dropped, the quantum counter in a fixed register (`-ffixed-x28`):** the runtime forces a turn holder to its quantum by
+  writing another thread's counter (`g_sched_ctxp[holder]->gil_ctr |= 0x3FF`, kernel_stubs.cpp), which a register cannot
+  take; and host code calling into guest code would see x28 changed. Also dropped: counting only in non-leaf or looping
+  functions, since a spin loop whose body calls a leaf would then never reach a quantum.
+- **Dropped, `PPC_CONFIG_SKIP_LR`:** the runtime reads `ctx.lr` in spinlocks, critical sections and waits, and the generated
+  code reads it (202 reads in one unit; mflr); 0.6 % is not worth that.
+- **Built: `tools/passes/flush_mask.py` stage 2** (its own mark; `ppc_context.h` only): `LSW_FPCR_CONST` (CMake option, GameCode
+  only, default ON) puts `if constexpr (LSW_FPCR_CONST != 0) return;` at the top of the four toggles. Same behaviour as the
+  default since build 230 (mask 0: FZ never set); the runtime keeps the mask form and prints a notice if `LSWTCS_FPCRFIXED=0` is
+  asked in such a build. **The NRO 55.75 -> 53.50 MB** (2.3 MB less code); `msr fpcr` in the ELF 50,964 -> 5.
+- **Runs 525-526** (emulator, 276b = 276a + this): `level` reached in 168 s, 0 crash lines; `play --secs 90` 8,609 frames over
+  291 s, 0 crash lines. The gain needs the console (the main thread's csr loads were 0.9 % of its guest code in 273p, plus the
+  code fetch the smaller code saves).
