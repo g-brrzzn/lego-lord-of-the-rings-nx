@@ -5007,3 +5007,23 @@ pegou, é coisa de 1 frame e tal. ademais, pode analisar e seguir". One handheld
 - **Cheap headroom if needed:** prebuild only the current level's saved programs plus the first part of the order list,
   instead of all ~3,190 (most are deleted unused later): ~300-400 MB less at the peak and ~50 s less boot worker time, at the
   price of more first-visit program waits. A switch for a later console A/B, not built.
+
+## Build 275: the boot prebuild capped (`LSWTCS_GLPREBUILD`); runs 521-523; staged 275p; the 30 frames/s candidates re-ranked (9 December 2026)
+
+Gabriel: "ve se da pra pre compilar alguma coisa pra aliviar a memoria se for a ação mais inteligente, e me diga os proximos
+canditatos para o passo dos 30 fps".
+- **Why:** 273p built all 3,190 saved programs at boot (54 s of worker time, ~475 MB); the eviction later deleted 2,603 of them
+  "idle since replay 0", never drawn (82 %). Each level's list (`levels.bin`, 350-450 programs per open-world area) is already
+  moved ahead or read again from the pack at the level's start (`prog_queue_level_first`, `prog_level_reread`).
+- **`LSWTCS_GLPREBUILD=N` (`gl_backend.cpp` read_list; 0 = all, the default):** the boot reader queues only the first N of the last
+  session's first-use order, then skips the rest of the pack and the folder; `[GLPROG] boot prebuild capped at N`.
+- **Runs 521-522** (emulator, `play --secs 90`, build 275a, cap 400 against 0): cap 400 queued 400 in 377 ms (all 2,007 in 1,199 ms),
+  each Prologue level read its missing ones again from the pack (138, 183, 186), 932 programs compiled against 2,007, heap free
+  833 against 618 MB at the end, 0 hitches in both. The emulator does not price compiles: the console's first-visit cost is the
+  question. **Run 523**: the staged 275p NRO and env.
+- **Staged: 275p** (NRO 9a16c74d, 0.0.1-r275p; `env.txt` 7b1859e9 = 274p's + `LSWTCS_GLPREBUILD=600`). Replaces 274p (never run).
+  Read: heap free over the session against 273p, program waits in `tools/hitch_causes.py` (273p: 1.9 s of 48.9), level-start
+  rereads, and any `hist_<replay>/` for the pops. Kept: `keep/env-274p/`, `keep/LEIA-ME-274p.md`.
+- **Where the frame stands (273p, mixed areas, 161 windows of 60 frames):** swap-to-swap p50 31.4 ms, p90 38.9; 24 % of windows
+  over 33.3 ms (mostly the open world). CPU per frame: main 23.8 ms, the turn (sched 7 15.7 + sched 1 8.3) 24, render 16.2, Mesa
+  10.1; GPU draws..present 21.3 p50 (28 in the open world). CPU clock 1785 MHz in this session.

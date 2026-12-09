@@ -5,6 +5,14 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 
 ## Where it stands
 
+- **Build 275, staged 275p (replaces 274p):** `LSWTCS_GLPREBUILD=600` (boot builds only the first 600 saved programs; 273p built
+  3,190 and never drew 2,603) plus `LSWTCS_GLHISTORY=30` for the pops. Read heap free and program waits against 273p; if no new
+  waits, make it the default.
+- **30 frames/s candidates (9 December, 273p numbers: p50 31.4 ms, p90 38.9, 24 % of windows over 33.3):** (1) the main thread's
+  hottest guest functions in native C++ behind a guard (E1, doc 08; main 23.8 ms CPU a frame); (2) the game's busy-waits in its D3D
+  layer as real waits (E4); (3) the walk/record per draw on the turn (put_block compare/copy, the zero fill, pm4_extract_ib ~20 %;
+  idea 6 below); (4) GPU in the open world: the sky late (E5, ~3 ms), PS 4AC0A42C (4.2-4.6 ms for one additive draw), adaptive
+  resolution for the p90 (A2). First step for (1)-(2): a fresh hwprof census of the main thread in the open world.
 - **Memory reviewed (9 December, no build):** no leak, free heap levels off at ~200-330 MB since build 253; program waits 4 % of
   hitch time. Optional later: prebuild only the level's saved programs (~300-400 MB headroom). Next front: 30 frames/s in the
   open world (doc 08).

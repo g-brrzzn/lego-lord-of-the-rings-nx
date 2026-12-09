@@ -1621,7 +1621,14 @@ void program_cache_init() {
             return queue_sources(std::move(s));
         };
         const bool files_first = lsw_pack_files_first();   // build 272: LSWTCS_SDPACK_BOOTAB's odd launches
+        // Build 275: LSWTCS_GLPREBUILD=N, only the first N saved programs of the last session's order are built at boot (0 = all,
+        // as before). Console 273p built all 3,190 (54 s of worker time, ~475 MB) and 2,603 of them were never drawn: the eviction
+        // deleted them unused. A level's own list still comes in at its start (prog_queue_level_first reads what is not queued from
+        // the pack), and a program the game asks for is built on request as before.
+        static const uint32_t cap = [] { const char* e = getenv("LSWTCS_GLPREBUILD"); return e ? uint32_t(atoi(e)) : 0u; }();
+        const auto capped = [&] { return cap && queued >= cap; };
         for (uint64_t k : g_prog_prev_order) {   // a file is named by the key it was asked for with
+            if (capped()) break;
             if (done.count(k)) continue;
             if (files_first) {
                 char n[32];
@@ -1645,17 +1652,20 @@ void program_cache_init() {
             ordered += queued - before;
         }
         auto pack_rest = [&] {
+            if (capped()) return;
             for (uint64_t k : lsw_pack_prog_keys()) {
+                if (capped()) break;
                 if (done.insert(k).second) queue_packed(k);
             }
         };
         if (!files_first) pack_rest();
-        if (DIR* d = opendir(LSW_PROGLIST_DIR)) {
+        if (DIR* d = capped() ? nullptr : opendir(LSW_PROGLIST_DIR)) {
             while (dirent* de = readdir(d)) {
                 const char* n = de->d_name;
                 if (strlen(n) != 22 || strcmp(n + 16, ".glsl3") != 0) continue;
                 const uint64_t k = strtoull(std::string(n, 16).c_str(), nullptr, 16);
                 if (done.count(k)) continue;
+                if (capped()) break;
                 if (queue_file(n)) done.insert(k);
             }
             closedir(d);
@@ -1665,6 +1675,8 @@ void program_cache_init() {
                " | %u from files | reading files %llu ms, the pack %llu ms, folding and keys %llu ms\n",
                queued, (unsigned long long)((gp_now() - t0) / 1000000), ordered, g_prog_prev_order.size(), from_pack, from_files,
                (unsigned long long)(file_ns / 1000000), (unsigned long long)(pack_ns / 1000000), (unsigned long long)(cpu_ns / 1000000));
+        if (cap) printf("[GLPROG] boot prebuild capped at %u programs (LSWTCS_GLPREBUILD): %s\n", cap,
+                        capped() ? "the rest come with their level or on request" : "fewer saved than the cap");
         fflush(stdout);
         {
             std::lock_guard<std::mutex> lk(g_prog_mtx);
