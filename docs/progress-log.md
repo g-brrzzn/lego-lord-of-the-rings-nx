@@ -5027,3 +5027,19 @@ canditatos para o passo dos 30 fps".
 - **Where the frame stands (273p, mixed areas, 161 windows of 60 frames):** swap-to-swap p50 31.4 ms, p90 38.9; 24 % of windows
   over 33.3 ms (mostly the open world). CPU per frame: main 23.8 ms, the turn (sched 7 15.7 + sched 1 8.3) 24, render 16.2, Mesa
   10.1; GPU draws..present 21.3 p50 (28 in the open world). CPU clock 1785 MHz in this session.
+
+## E1 (native main-thread functions) checked against 273p's profile: not worth it as hand rewrites (9 December 2026)
+
+Gabriel asked whether E1 could be done mostly in the emulator, and to start. Census first (`tools/hwprof_report.py --band 2`,
+273p, minutes of play; `--nm` must be the devkitA64 nm under msys2/opt):
+- **The main thread is still flat:** the largest guest function is 1.2 % of its samples (sub_82512620), the top 40 sum ~25 %;
+  13.7 % is blocked on the D3D lock (rmutexLock) and 3.8 % in the game's 1 ms sleeps (KeDelayExecutionThread). The top ones are
+  big game functions (260-2,460 generated lines, up to 43 calls and 113 branches): a guarded hand rewrite of one would take
+  ~1 % of the thread at best; gameplay 20's flat table gave the same picture (82522978 2.9 ms own a frame, the rest ~1.2 ms).
+- **By instruction (`tools/hwprof_classes.py --sched 0 --band 2`):** guest code 70 % of the thread; of it, loads 67 % and
+  stores 20 %; the leaf `ldr` alone 55 %; loads at `[x0 + imm<1024]` 13 %. The cost is memory traffic spread over all guest
+  code, which points at code generation (how values travel through memory), not at single functions.
+- **Answer to Gabriel:** correctness of a native function can be checked in the emulator (the guard), the gain only on the
+  console; but with this profile hand rewrites pay too little. Options put to him: (a) one native version of the render-list
+  path (82522978 and its callers, ~3 ms own, ~9 ms inclusive a frame), or (b) a code-generation study of the loads (what
+  `[x0]` is in the hot functions, whether values could stay in registers), which helps every guest thread.
