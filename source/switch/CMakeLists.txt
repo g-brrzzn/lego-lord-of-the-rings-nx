@@ -307,7 +307,7 @@ option(LSW_DEKO_BACKEND "Use the live native Deko renderer" OFF)
 if(LSW_DEKO_BACKEND)
     set(LSW_RENDERER_SOURCES source/deko_backend.cpp source/deko_resources.cpp)
 else()
-    set(LSW_RENDERER_SOURCES source/gl_backend.cpp source/mesa_shim.cpp source/bo_check.cpp source/sd_pack.cpp)
+    set(LSW_RENDERER_SOURCES source/gl_backend.cpp source/mesa_shim.cpp source/bo_check.cpp source/sd_pack.cpp source/sd_io.cpp)
 endif()
 if(LSW_DEKO_BACKEND)
     # Reuse Xenia's interpreter in isolation; it reads through checked snapshots.
@@ -415,6 +415,10 @@ else()
         # LOTR 4 December 2026: stale bufctx entries (LSWTCS_BOSTALE, LSWTCS_TEXTKEEP; bo_check.cpp). Off: one flag test a call.
         -Wl,--wrap=nouveau_bufctx_refn -Wl,--wrap=nouveau_bufctx_del -Wl,--wrap=nouveau_pushbuf_validate
         -Wl,--wrap=nouveau_pushbuf_kick -Wl,--wrap=nouveau_pushbuf_space -Wl,--wrap=nouveau_pushbuf_refn)
+    # LOTR build 272: the card traffic per thread and minute (sd_io.cpp, LSWTCS_SDIO=1; off: one flag test a call).
+    target_link_options(lotr PRIVATE -Wl,--wrap=fsFileRead -Wl,--wrap=fsFileWrite -Wl,--wrap=fsFileFlush -Wl,--wrap=fsFsCreateFile
+        -Wl,--wrap=fsFsRenameFile -Wl,--wrap=fsFsDeleteFile -Wl,--wrap=fsFsOpenFile
+        -Wl,--wrap=fopen)   # LSWTCS_NVC0BUF
     if(EXISTS "${LSW_MESA_CACHE_LIB}/libEGL.a")
         # LOTR build 270: Mesa's GLSL cache entries into one append-only file (sd_pack.cpp, LSWTCS_SDPACK). Stock Mesa has no disk cache.
         target_compile_definitions(lotr PRIVATE LSW_MESA_DISK_CACHE_WRAP=1)

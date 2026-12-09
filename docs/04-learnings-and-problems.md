@@ -195,6 +195,13 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
   and wrote nothing. Edits with backslashes go through Write/Edit, as CLAUDE.md says.
 - A test switch read with `env_on` takes only "1": a new value (`LSWTCS_NEWPLAYER=2`) needs its own parse, or the run
   silently uses the default (run 500 read the real caches).
+- Build 272: the sixth heredoc slip (`[BOOTAB]`'s printf got a real newline; caught by reading the line back before the build).
+  A Python script that inserts C code goes into a file through Write, then runs; never inline in Bash.
+- A setting read through a cached static in a function that the file-system wrap calls is cached on the first file call,
+  which is the read of env.txt itself (build 272a's `LSWTCS_SDIO` stayed off): settings for always-called hooks are set
+  after `load_env_file` (`lsw_sdio_env_ready`).
+- A ranked idea in the handoff said "never tried in LOTR" for `LSWTCS_GLPIPE` after 245p had measured it (state `$`, no gain);
+  it was proposed to Gabriel again. Before proposing an idea, grep the progress log for its switch and its letter.
 
 ## Open problems
 0a. **Page hashing replaced by write marks (build 189, state `b`, emulator only so far):** guest stores clear a per-page byte

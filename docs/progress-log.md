@@ -4870,3 +4870,39 @@ emulator hang did not show. Log `private/logs/2026-12-09_13-08-23`, archived `pr
   ~10 min (the second reads the packs); docked after, optional. Both log folders. Expected on the second boot: the reader's
   109 s (269p) down to seconds, frame 300 earlier, the boot's stuck submits (269p 51.5 s) fewer if small-file reads drive them
   too. Kept: `keep/env-270p/`, `keep/LEIA-ME-270p.md`.
+
+## Build 272: boot A/B over launches, a census of the card traffic, Mesa's nvc0 file buffered; runs 511-516; staged 272p (9 December 2026)
+
+Gabriel, asked whether the next console test should carry more: "sim e se tiver mais coisa que quiser testar, pode planejar e
+fazer tambem, siga da melhor forma". Planned in the handoff; one item dropped: `LSWTCS_GLPIPE` had been proposed as "never tried"
+from a stale handoff line, but 245p measured it as state `$` (no gain); corrected to Gabriel and in the handoff.
+- **TCS's record first** (`$TCS_ROOT` progress log log141, run131): TCS has a *read* pack (`glprogs2/pack.bin`, rewritten whole,
+  stages deduplicated), off by default: its write on `bg_files` (core 3) never finished on the console, and five launches with
+  the same reads had boot stalls varying twentyfold. So one boot is one noisy sample, and reads alone did not cause their stall.
+- **`LSWTCS_SDPACK_BOOTAB=1` (`sd_pack.cpp`):** a counter in `sdmc:/lotr/bootab.bin`; launch 1 and odd launches read the old
+  files first (the reader's order, then the folder, then the pack for what no file holds; Mesa's real get before the pack), even
+  launches the packs first. Migration only in launch 1. `[BOOTAB] launch N: ...`. `tools/boot_ab.py <folders>`: a row per launch
+  (reader time, files / pack ms, frame 300, stuck submits and hitch time in the first 120 s, `[SDIO]` minute-0 reads) and files
+  against packs with a 90 % interval, launch 1 left out.
+- **`LSWTCS_SDIO=1` (`sd_io.cpp`, new):** link wraps on libnx's `fsFileRead`, `fsFileWrite`, `fsFileFlush`, `fsFsCreateFile`,
+  `fsFsRenameFile`, `fsFsDeleteFile`, `fsFsOpenFile`: per thread (hw_profiler's names; `lsw_prof_name_current`, new) and minute,
+  calls, MB and ms, longest write, creates/renames/deletes, opens, flushes; `[SDIO] minute N ... | stuck submits`. Enabled
+  after env.txt is applied (`lsw_sdio_env_ready` from `platform_switch.cpp`): 272a cached "off" on env.txt's own read. The
+  boot reader thread named `prog_reader` (`lsw_sdio_name_thread`; not registered with hwprof: it ends).
+- **Found with it in the emulator:** `bg_files` creates, deletes and renames 9-12 small files a minute in a warm session: `order.bin`
+  (rewritten every 32 programs used, up to 2,048) and `levels.bin` (every 32 programs used in a level, and at each level change),
+  each as a temp file, a delete and a rename. The console census says how many in play; batching them is the next candidate.
+  And the render thread read 8.1 MB in ~4,300 calls at boot: Mesa's `lsw_nvc0.bin` (our Mesa edit,
+  `mesa_nvc0disk_edits.py`) through stdio with newlib's 1 KB buffer.
+- **`LSWTCS_NVC0BUF=1` (off by default until measured):** `-Wl,--wrap=fopen`; a read-only open of a path ending in `lsw_nvc0.bin`
+  gets a 256 KB stdio buffer (no Mesa rebuild). Run 515: 63 reads instead of 4,284, the load 50.7 against 290.8 ms (emulator).
+  On in every launch of the test, so it does not mix into the A/B; `[NVC0DISK]`'s own time against 269p's 3,043 ms.
+- **Emulator runs 511-516** (`private/runs/run511...run516`): launches 1-6 of the A/B over the emulator's migrated caches.
+  Readers: 24.3 s (launch 1, files), 1.2 (packs), 4.5 (files; the PC's file cache warm), 0.9 (packs, 272p NRO), ...; frame 300
+  19.5 / 18.0 / 17.7 / 14.0 s; launch 6 (the staged NRO): reader 1.13 s, nvc0 load 72 ms; no stuck submits in the emulator;
+  0 crash lines. Run 514's ELF (272p's first build, before the fopen wrap) was overwritten by the final 272p: the same mistake as
+  build 270's; PGO rebuilds need a new name per build too. The emulator's `bootab.bin` deleted after the runs.
+- **Staged: 272p** (NRO 07fc9075, 58,689,362 bytes, 0.0.1-r272p; `env.txt` 0fee8d1e = plain settings + `LSWTCS_SDPACK_MIGRATE=1`,
+  `LSWTCS_SDPACK_BOOTAB=1`, `LSWTCS_SDIO=1`, `LSWTCS_NVC0BUF=1`, `LSWTCS_GLWAITMS=50`). Handheld: launch 1 ~3 min, launches 2-5
+  ~1.5 min each (load the save, walk a minute), launch 6 ~10-15 min of play; docked ~10 min after, optional. Six log folders.
+  Replaces 271p (never run). Kept: `keep/env-271p/`, `keep/LEIA-ME-271p.md`.

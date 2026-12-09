@@ -5,6 +5,14 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 
 ## Where it stands
 
+- **Build 272 (progress log), staged 272p (replaces 271p):** six handheld launches. Launch 1 migrates the old caches into the
+  packs, then odd launches read files and even ones packs (`LSWTCS_SDPACK_BOOTAB`; `tools/boot_ab.py` on the six log folders).
+  `[SDIO]` counts every card call per thread and minute (`LSWTCS_SDIO`). `LSWTCS_NVC0BUF` reads Mesa's `lsw_nvc0.bin` with a
+  256 KB buffer (emulator 291 -> 51 ms; 269p console 3.0 s). Launch 6 is ~10-15 min of play, docked after optional. Read:
+  the boot table; `[SDIO]` in play (`order.bin`/`levels.bin` rewrites every 32 programs: batch them if they come with stuck
+  submits); `[NVC0DISK]` time; hitches by cause in warm play (`tools/hitch_context.py`, `tools/hitch_causes.py`). If the packs'
+  launches boot faster: MIGRATE on by default. If NVC0BUF's load is shorter: on by default.
+
 - **Build 271 (progress log):** console 270p measured the packs: stuck submits 0.59 s a phase with packs against 4.29 s with
   files (90 % +2.44 .. +4.95 s; `tools/sdpack_report.py`, recipe 61), so `LSWTCS_SDPACK` is on by default. Next cost: the boot
   with old cache files (269p: the reader 109 s for 3,184 files, frame 300 at 122 s; per file 16 -> 34 ms as the flat
@@ -19,8 +27,9 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
      frame 300 (sure to drop), and whether the boot's stuck submits follow the reads (TCS: no, at 1,962 files).
   2. **A census of what we still write in play** (`[SDWRITES]` a minute by site: `order.bin`, `levels.bin`, `bopool.bin`, hwprof,
      logs, `lsw_nvc0.bin`, the packs): the A phases' last stuck submits sat in loads; see what is left to batch.
-  3. **Play ~10-15 min handheld with one in-session A/B** for the 30 frames/s goal. Candidate: `LSWTCS_GLPIPE=1` (two frames in
-     flight, TCS console median 39.7 -> 35.8 ms; one frame more input latency: Gabriel's call; check in the emulator first).
+  3. ~~One perf A/B: `LSWTCS_GLPIPE=1`~~ **wrong: already measured in LOTR as state `$` (245p: frames/s equal, Mesa's worker +7-8
+     ms CPU, a frame of latency; progress log "The pipeline `$` cut nothing").** The "never tried in LOTR" in idea 2 below was
+     stale and was repeated to Gabriel; corrected to him on 9 December. The play part instead reads warm-cache hitches by cause.
   4. Optional ~10 min docked: stuck submits docked, and docked frames/s (not measured since 237p).
   Meanwhile, without the console: price the sky pass (`tools/glpass_sum.py`, docs/08 E5) and pick E1's first native functions.
 - **`docs/09-for-tcs-and-playbook.md` (new):** the list of what LOTR found that TCS and the playbook could use; add to it at each
@@ -435,7 +444,7 @@ Handheld (GPU 44-47 ms a level frame; the main thread's span ~42-47 ms right beh
    unconverted 6-vertex clear #2186 right before clear #2187 on the same depth target, so one of them may be redundant), the
    G-buffer resolves' colour clears (`clr c1` on #821-823 and #1420-1422). The frame's list: `python tools/capture_passes.py
    <stdout.log> --capture N`. State 2 (dead depth clears) is built: ~0.1 ms, not worth a window on its own.
-2. **Two frames in flight (`LSWTCS_GLPIPE=1`), never tried in LOTR:** the render thread would plan frame N+1 while the GPU draws
+2. **Two frames in flight (`LSWTCS_GLPIPE=1`): measured in 245p as state `$`, no gain (this line said "never tried" until 9 December):** the render thread would plan frame N+1 while the GPU draws
    frame N (TCS hardware: median 39.7 -> 35.8 ms, p90 unchanged, one frame of input latency noticed). A latency trade: ask Gabriel
    once gameplay 16's `[GLSPAN]` shows how long the GPU idles; check it in the emulator with state 5 off first (both touch the upload).
 2b. **GPU clock in handheld (ask Gabriel first):** the handheld GPU is the ceiling (~44 ms of work, idle ~0.5 ms with 5).

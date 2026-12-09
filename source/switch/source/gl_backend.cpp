@@ -136,6 +136,9 @@ bool lsw_bg_submit_other(size_t bytes, std::function<void()> run);
 // Build 270: shader caches packed (sd_pack.cpp, LSWTCS_SDPACK).
 void lsw_pack_set_progs_path(const std::string& path);
 void lsw_pack_open_all();
+bool lsw_pack_files_first();   // build 272: LSWTCS_SDPACK_BOOTAB, odd launches read the old files first
+extern "C" void lsw_sdio_tick();   // build 272: LSWTCS_SDIO (sd_io.cpp)
+extern "C" void lsw_sdio_name_thread(const char* name);
 bool lsw_pack_on();
 bool lsw_pack_prog_has(uint64_t key);
 bool lsw_pack_prog_get(uint64_t key, std::vector<uint8_t>& raw);
@@ -767,10 +770,12 @@ bool program_file_bytes(const char* path, std::vector<uint8_t>& out) {
 // A saved program by the key it was asked for with: the pack first, then its file.
 bool program_saved_read(uint64_t key, ProgSources& s) {
     std::vector<uint8_t> rec;
-    if (lsw_pack_prog_get(key, rec) && program_list_parse(rec.data(), rec.size(), s)) return true;
+    const bool files_first = lsw_pack_files_first();   // build 272 (LSWTCS_SDPACK_BOOTAB)
+    if (!files_first && lsw_pack_prog_get(key, rec) && program_list_parse(rec.data(), rec.size(), s)) return true;
     char path[64];
     snprintf(path, sizeof path, "%s/%016llX.glsl3", LSW_PROGLIST_DIR, (unsigned long long)key);
-    if (!program_file_bytes(path, rec) || !program_list_parse(rec.data(), rec.size(), s)) return false;
+    if (!program_file_bytes(path, rec) || !program_list_parse(rec.data(), rec.size(), s))
+        return files_first && lsw_pack_prog_get(key, rec) && program_list_parse(rec.data(), rec.size(), s);
     lsw_pack_prog_migrate(key, rec.data(), rec.size());
     return true;
 }
@@ -1593,8 +1598,17 @@ void program_cache_init() {
             ++from_pack;
             return queue_sources(std::move(s));
         };
+        const bool files_first = lsw_pack_files_first();   // build 272: LSWTCS_SDPACK_BOOTAB's odd launches
         for (uint64_t k : g_prog_prev_order) {   // a file is named by the key it was asked for with
             if (done.count(k)) continue;
+            if (files_first) {
+                char n[32];
+                snprintf(n, sizeof n, "%016llX.glsl3", (unsigned long long)k);
+                const uint32_t before = queued;
+                if (queue_file(n) || (lsw_pack_prog_has(k) && queue_packed(k))) done.insert(k);
+                ordered += queued - before;
+                continue;
+            }
             if (lsw_pack_prog_has(k)) {
                 done.insert(k);
                 const uint32_t before = queued;
@@ -1608,18 +1622,23 @@ void program_cache_init() {
             if (queue_file(n)) done.insert(k);   // build 271: no stat first (one walk of the flat folder less per key)
             ordered += queued - before;
         }
-        for (uint64_t k : lsw_pack_prog_keys()) {
-            if (done.insert(k).second) queue_packed(k);
-        }
+        auto pack_rest = [&] {
+            for (uint64_t k : lsw_pack_prog_keys()) {
+                if (done.insert(k).second) queue_packed(k);
+            }
+        };
+        if (!files_first) pack_rest();
         if (DIR* d = opendir(LSW_PROGLIST_DIR)) {
             while (dirent* de = readdir(d)) {
                 const char* n = de->d_name;
                 if (strlen(n) != 22 || strcmp(n + 16, ".glsl3") != 0) continue;
-                if (done.count(strtoull(std::string(n, 16).c_str(), nullptr, 16))) continue;
-                queue_file(n);
+                const uint64_t k = strtoull(std::string(n, 16).c_str(), nullptr, 16);
+                if (done.count(k)) continue;
+                if (queue_file(n)) done.insert(k);
             }
             closedir(d);
         }
+        if (files_first) pack_rest();   // build 272: the old files first, the pack for what no file holds
         printf("[GLPROG] %u saved programs queued for background compile in %llu ms, %u of them first in the last session's order (%zu keys), %u from the pack"
                " | %u from files | reading files %llu ms, the pack %llu ms, folding and keys %llu ms\n",
                queued, (unsigned long long)((gp_now() - t0) / 1000000), ordered, g_prog_prev_order.size(), from_pack, from_files,
@@ -1652,6 +1671,7 @@ void program_cache_init() {
             // log78 ran it at 0x2C, above worker 0: run 80 read the 1255 files in 17 s (run 79: 131 s), but the boot's logo frames
             // came 270-550 ms apart for those 17 s (run 79: smooth): Mesa's GL thread, which presents, is at 0x2C on this core too.
             // log79: back to 0x2D, and worker 0 takes only the programs the game asks for until the reader is done (below).
+            lsw_sdio_name_thread("prog_reader");   // build 272: its card calls under a name in [SDIO]
             pin_to_core(2, "saved-program reader");
             svcSetThreadPriority(CUR_THREAD_HANDLE, 0x2D);
             read_list();
@@ -7829,6 +7849,7 @@ void render_thread_main() {
         mixab_tick();
         lsw_sdstress_tick();   // build 269: LSWTCS_SDSTRESS (log_async.cpp)
         lsw_pack_tick();       // build 270: LSWTCS_SDPACK (sd_pack.cpp)
+        lsw_sdio_tick();       // build 272: LSWTCS_SDIO (sd_io.cpp)
         if (const bool want_pipe = g_glpipe_ok && (g_glpipe_env || g_glpipe_ab); want_pipe != g_glpipe) {   // $ (build 234)
             if (g_glpipe) {   // off: the worker runs everything queued first (uploads, fences, swaps), so only this thread uses them after
                 RpScope rp(RP_PIPE);

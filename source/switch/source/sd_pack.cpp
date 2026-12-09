@@ -58,6 +58,22 @@ int env_int(const char* name, int def) { const char* e = getenv(name); return e 
 // Read on first use: env.txt is applied after static initialisation.
 int sdpack_mode() { static const int v = env_int("LSWTCS_SDPACK", 1); return v; }   // build 271: on by default (console 270p)
 bool sdpack_migrate() { static const bool v = env_int("LSWTCS_SDPACK_MIGRATE", 0) != 0; return v; }
+// Build 272: LSWTCS_SDPACK_BOOTAB=1, launches alternate how the caches are read (as TCS's LSWTCS_BOOTAB, log141): a counter in
+// sdmc:/lotr/bootab.bin; launch 1 and every odd launch read the old files first (the pack only for what no file holds), even
+// launches the packs first. Paired launches because TCS's boot stall varied twentyfold between launches at the same reads (run131).
+// Migration (LSWTCS_SDPACK_MIGRATE) only in launch 1. 0 = not in the test.
+unsigned bootab_launch() {
+    static const unsigned v = [] {
+        if (env_int("LSWTCS_SDPACK_BOOTAB", 0) == 0) return 0u;
+        uint32_t n = 0;
+        if (FILE* f = fopen("sdmc:/lotr/bootab.bin", "rb")) { if (fread(&n, sizeof n, 1, f) != 1) n = 0; fclose(f); }
+        ++n;
+        if (FILE* f = fopen("sdmc:/lotr/bootab.bin", "wb")) { fwrite(&n, sizeof n, 1, f); fclose(f); }
+        return unsigned(n);
+    }();
+    return v;
+}
+bool files_first() { const unsigned n = bootab_launch(); return n && (n & 1); }
 uint64_t sdpack_ab_ns() { static const uint64_t v = uint64_t(env_int("LSWTCS_SDPACK_AB", 0)) * 1000000000ull; return v; }
 std::atomic<bool> g_phase_files{false};   // A/B phase B: new entries go to files
 
@@ -326,7 +342,7 @@ void queue_flush() {
 
 // An entry read from an old file goes into the pack too (LSWTCS_SDPACK_MIGRATE=1).
 void migrate(Pack& p, const std::string& key, const void* data, size_t size) {
-    if (!sdpack_migrate() || !writes_to_pack() || !p.ok()) return;
+    if (!sdpack_migrate() || !writes_to_pack() || !p.ok() || bootab_launch() > 1) return;
     const uint64_t n0 = g_c.pack_n.load();
     if (!p.put(key, data, size)) return;
     if (g_c.pack_n.load() != n0) { ++g_c.mig_n; g_c.mig_raw += size; }
@@ -337,7 +353,16 @@ void migrate(Pack& p, const std::string& key, const void* data, size_t size) {
 // ── glprogs2 (gl_backend.cpp) ───────────────────────────────────────────────────────────────────────────────────────────────────
 void lsw_pack_set_progs_path(const std::string& path) { g_progs_path = path; }
 // Build 271: both packs opened (headers read) on the boot's reader thread, before a compile or the render thread needs them.
-void lsw_pack_open_all() { (void)glsl_pack(); (void)progs_pack(); }
+void lsw_pack_open_all() {
+    if (const unsigned n = bootab_launch()) {
+        printf("[BOOTAB] launch %u: shader caches read %s (LSWTCS_SDPACK_BOOTAB)\n", n,
+               files_first() ? "from the old files first, the packs only for the rest" : "from the packs first");
+        fflush(stdout);
+    }
+    (void)glsl_pack(); (void)progs_pack();
+}
+// Build 272: this launch reads the old files first (LSWTCS_SDPACK_BOOTAB, odd launches).
+bool lsw_pack_files_first() { return files_first(); }
 bool lsw_pack_on() { return sdpack_mode() != 0; }
 bool lsw_pack_migrate_on() { return sdpack_mode() != 0 && sdpack_migrate(); }
 bool lsw_pack_prog_has(uint64_t key) { return progs_pack().has(prog_key(key)); }
@@ -380,6 +405,10 @@ extern "C" void __wrap_disk_cache_put(disk_cache* cache, const uint8_t* key, con
 extern "C" void* __wrap_disk_cache_get(disk_cache* cache, const uint8_t* key, size_t* size) {
     const std::string k(reinterpret_cast<const char*>(key), 20);
     std::vector<uint8_t> raw;
+    if (files_first()) {   // build 272, LSWTCS_SDPACK_BOOTAB odd launch: the old file first
+        size_t got = 0;
+        if (void* out = __real_disk_cache_get(cache, key, &got)) { if (size) *size = got; return out; }
+    }
     if (glsl_pack().get(k, raw)) {
         void* out = malloc(raw.size() ? raw.size() : 1);
         if (out) {

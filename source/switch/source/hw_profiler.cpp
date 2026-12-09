@@ -311,6 +311,14 @@ void profiler_main(void* arg) {
 }
 }  // namespace
 
+// LOTR build 272 (sd_io.cpp's [SDIO] census): the calling thread's registered name, or nullptr when it never registered.
+extern "C" const char* lsw_prof_name_current() {
+    const Handle h = threadGetCurHandle();
+    const int count = g_target_count.load(std::memory_order_acquire);
+    for (int i = 0; i < count && i < kMaxThreads; ++i) if (g_targets[i].handle == h) return g_targets[i].name;
+    return nullptr;
+}
+
 // The calling thread becomes a sampling target. No-op cost when the profiler is off, beyond the list entry.
 extern "C" void lsw_prof_register(const char* name, int sched_id) {
     const int i = g_target_count.load(std::memory_order_relaxed);
