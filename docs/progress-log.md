@@ -4805,3 +4805,68 @@ Gabriel, after 269p: "pode fazer da melhor forma, acho que otimizar a escrita do
 - **Staged: 270p** (NRO b12aa30c, 58,681,170 bytes, 0.0.1-r270p; `env.txt` 921da896 = plain settings + `LSWTCS_SDPACK=1`,
   `LSWTCS_SDPACK_AB=60`, `LSWTCS_NEWPLAYER=1`, `LSWTCS_GLWAITMS=50`). A new player so both phases write a lot; ~15 min handheld,
   then ~10 min docked if possible. Kept: `keep/env-269p/`, `keep/LEIA-ME-269p.md`, `keep/build270c-emu.elf`, `keep/build270p.elf`.
+
+## Console 270p: the packs measured (handheld A/B, a new player, 9 December 2026)
+
+Gabriel: "fiz uma gameplay meio curta, mas acho que deve entregar algo". 13.7 min, all handheld (`[CLOCK]` op=handheld 165 of 165;
+no docked half), `[NX] 30 env settings` (SDPACK=1, SDPACK_AB=60, NEWPLAYER=1, GLWAITMS=50 in), boot, Prologue intro, the open
+world at night (Weathertop, Bree, Trollshores). No crash, no freeze (frames.log runs to 818.7 s, drawing normally); run 497's
+emulator hang did not show. Log `private/logs/2026-12-09_13-08-23`, archived `private/runs/console-play-build270p`.
+- **`tools/sdpack_report.py` (new):** per `[SDPACK]` phase, what was written each way, the stuck submits (in a load or in play by
+  the replay last seen), loads and hitches, binned by log position (the phase lines carry seconds, no replay); `--skip N` leaves
+  the boot out; Welch 90 % intervals over phases (indicative with 5-6 phases).
+- **Phases 3-13 (boot's two left out; 6 A, 5 B), matched:** new entries 84 a phase packed against 95 files a phase, loads 0.33
+  against 0.40 a phase. **Stuck submits 0.59 against 4.29 s a phase: B - A +3.70 s (90 % +2.44 .. +4.95). Outside loads 0.02
+  against 3.57 s (90 % +2.01 .. +5.09).** Seconds lost in hitches of 100 ms+ 3.0 against 13.4 (90 % +1.2 .. +19.7). Every B
+  phase after the boot had stuck submits (2-13, 3.0-6.1 s); A had them in one phase only (8, 3.4 s; 7 of them in a load that
+  started in the B phase before). `[KICKWATCH]` reports: B 18, A 3.
+- **The card under each way:** B wrote 476 files in 133.6 s of write time (one phase 285 files in 89.5 s, longest 3.1 s: the
+  writes overlap on two threads); A packed 502 entries in 3.4 s of appends (longest 723 ms). Boot (phase A, 0-60 s): 731
+  entries packed (27.7 MB raw, 6.7 MB stored) in 34 appends, 5.6 s, **0 stuck submits** in the boot's first two minutes (269p:
+  51.5 s with the real caches).
+- **Frames/s by draw band against 269p** (`tools/fps_by_draws.py`, loads out): 500-999 draws 56.6 / 56.9, 2000-2499 34.2 / 35.2,
+  2500-2999 30.2 / 31.8, 3000-3499 28.2 / 28.0, 3500-3999 28.0 / 28.0; new: 4000-4499 25.2 (91 s). The same within noise, as
+  expected (the packs change no GPU or CPU work in play), in a new player's session that compiled ~1,200 programs.
+- **Decision: `LSWTCS_SDPACK` on by default from build 271** (measured; `=0` writes files again).
+- **The boot with old caches, from the record** (`[GLPROG] N saved programs queued ... in M ms`, `[BOOT] guest frame 300`):
+  2,014 files 33 s (251p), 2,326 37 s (252p), 2,351 50 s (267p), 2,709 57 s (268p), 3,184 109 s and frame 300 at 122 s (269p);
+  per file 16 -> 34 ms, faster than the count. `glprogs2` is one flat folder (each 22-character name ~3 FAT entries), so each
+  open walks a longer folder; the reader thread is not in hwprof, so its split was not seen. In 269p's first two hwprof windows
+  compile_1 spent ~12 and ~16 s in `fsFileRead` (Mesa's cache entries read on a get, `mesacache/xx/` subfolders), with no
+  samples in `fsFsOpenFile`. 270p's new player: frame 300 at 14.4 s.
+
+## Build 271: the packs on by default; the old cache files moved into them (LSWTCS_SDPACK_MIGRATE); runs 507-510 (9 December 2026)
+
+- **`LSWTCS_SDPACK` default 1** (console 270p above). `=0` writes files again and still reads the packs that exist (opened
+  without create, `(read only: LSWTCS_SDPACK=0)` in the open line); before, `=0` ignored them, so entries packed under `=1`
+  would have been compiled again.
+- **`LSWTCS_SDPACK_MIGRATE=1` (off by default until the console measures it):** an entry read from an old file goes into the
+  pack too: `glprogs2/KEY.glsl3` in the boot reader (`queue_file`, under the file's own key) and `prog_level_reread`
+  (`program_saved_read`); Mesa's entries in `__wrap_disk_cache_get` after a real hit. `program_list_save` skips its `stat` of
+  the flat folder when migrating (a program saved as a file before is packed). The old files stay (deleting ~6,000 files would be
+  thousands of card writes). `[SDPACK]` minute lines gain `migrated N (MB raw)`; "packed" counts migrated entries too.
+- **Reads:** a pack read in order (the boot reader goes through it in the order it was written) is served from a 512 KB
+  read-ahead, limited to bytes surely written (`durable_`, set after each completed flush; appends never touch earlier bytes).
+  `[SDPACK]` lines: `card reads N, M from the read-ahead`. Headers read at open through 256 KB reads (was two reads a record),
+  and both packs opened on the boot reader's thread first (`lsw_pack_open_all`), not on a compile or the render thread. A read
+  error at open no longer cuts the pack: kept, read only for the session (cut only on a bad or torn record, as before).
+- **The boot reader's time split** in its line: `| N from files | reading files X ms, the pack Y ms, folding and keys Z ms`.
+  The order loop no longer `stat`s each key before opening it (one walk of the folder less per key); a file that fails to read
+  is no longer deleted, only one that reads but does not parse.
+- **Emulator runs 507-510** (the emulator's real caches: 2,007 programs in `glprogs2`, ~2,010 Mesa entries, empty packs from
+  runs 500/504; `private/runs/run507...run510`; ELFs `keep/build271a-emu.elf`, `build271b-emu.elf`, `build271p.elf`):
+  - 507 (271a, MIGRATE=1): 2,007 programs from files, the reader 31.8 s (files 28.6 s, folding 0.2 s); first minute 4,020
+    migrated (139.6 MB raw, 33.7 MB stored) in 148 appends, 1.55 s of writing, longest 79 ms; 96 stages compiled as in runs 498
+    and 500 over the same caches. Packs after: `progs.pack` 18.1 MB, `lsw_glsl.pack` 17.4 MB.
+  - 508 (271a, second boot): 2,007 from the pack, **the reader 1.29 s** (pack 0.65 s); 4,017 pack reads, 609 from the card and
+    3,408 (85 %) from the read-ahead; 0 migrated, 0 bad CRC, 96 stages compiled. Header scans 397 and 474 ms (two reads a
+    record): hence the 256 KB scan.
+  - 509 (271b, `LSWTCS_SDPACK=0`): packs opened read only, headers in 99 / 89 ms (66 / 68 reads), 2,007 from the pack, packs and
+    folder unchanged.
+  - 510 (271p PGO NRO, the staged env): headers 96 / 86 ms, reader 1.08 s, 3,336 of 4,017 reads from the read-ahead, no crash.
+  - The emulator's real caches are now migrated: to test over old files again, delete the two packs first.
+- **Staged: 271p** (NRO fe1a47e9, 58,681,170 bytes, 0.0.1-r271p; `env.txt` d208f4b0 = plain settings + `LSWTCS_SDPACK_MIGRATE=1`,
+  `LSWTCS_GLWAITMS=50`; the real caches). Handheld: launch, ~5 min, HOME and close (the first boot migrates), launch again,
+  ~10 min (the second reads the packs); docked after, optional. Both log folders. Expected on the second boot: the reader's
+  109 s (269p) down to seconds, frame 300 earlier, the boot's stuck submits (269p 51.5 s) fewer if small-file reads drive them
+  too. Kept: `keep/env-270p/`, `keep/LEIA-ME-270p.md`.

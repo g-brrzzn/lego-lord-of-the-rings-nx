@@ -667,6 +667,17 @@ time. One `level` run says nothing (run 498 wrote 0 entries: everything was cach
    file appears: count the folder's files), the second finds nothing new (runs 504-505: 0 new, 627 from cache).
 Count the folders on the emulator's SD (`private/emu/ryubing-1.3.3/portable/sdcard/lotr/newplayer`) after each run.
 
+## 61. A phase A/B whose lines carry no replay: bin by log position, match the phases, then read one cost across all sessions
+
+`python tools/sdpack_report.py <stdout.log> --skip 2` (console 270p). The `[SDPACK]` phase lines give seconds only, so every
+other line (`[GPUSUBMIT]`, `[HITCH]`, `[LOADEP]`, `[KICKWATCH]`) belongs to the phase whose end line follows it; a submit is "in a
+load" when the replay last seen falls in a `[LOADEP]` swap range. Before reading the effect, check the phases are matched on
+what drives the metric: here new entries (84 against 95 a phase) and loads (0.33 against 0.40). Then the effect with a 90 %
+interval over phases (stuck submits +3.70 s a phase, +2.44 .. +4.95). Leave the boot out (`--skip`): it is one phase of its
+own kind. Second move: when a cost grows with something that only grows (a cache folder), line it up across every archived
+session (`for d in private/runs/console-*`): the boot reader's time per file went 16 -> 34 ms as `glprogs2` went 2,014 -> 3,184
+files, a growth faster than the count that pointed at the folder itself.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -710,4 +721,5 @@ Count the folders on the emulator's SD (`private/emu/ryubing-1.3.3/portable/sdca
 | `tools/hitch_context.py` | `[HITCH]` per context (load, menu or frozen scene, play) with the worst outside loads (recipe 57) |
 | `tools/hwprof_leaf_under.py` | Leaf functions of the hwprof samples under a function, per window and thread: blocked in a svc or busy (recipe 57) |
 | `tools/hwprof_nvcalls.py` | Per thread, the nvservices / nouveau calls hwprof samples sat in (outermost) and their caller, per window (recipe 59) |
+| `tools/sdpack_report.py` | Per `[SDPACK]` A/B phase (build 270): entries packed or files written and their time, loads, stuck submits (in a load or in play), hitches; A against B with a 90 % interval, `--skip N` for the boot (recipe 61) |
 | `tools/str_xref.py` | A string of the image: its address, big-endian pointers to it (with the next word, a handler in key tables) and the generated functions that build it with lis + addi (recipe 44) |

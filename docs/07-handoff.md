@@ -1,9 +1,17 @@
-# Handoff: where the work stands and where it goes next (9 December 2026, build 270: shader caches packed, LSWTCS_SDPACK; staged 270p)
+# Handoff: where the work stands and where it goes next (9 December 2026, build 271: packs on by default, old caches moved into them; staged 271p)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
 
 ## Where it stands
+
+- **Build 271 (progress log):** console 270p measured the packs: stuck submits 0.59 s a phase with packs against 4.29 s with
+  files (90 % +2.44 .. +4.95 s; `tools/sdpack_report.py`, recipe 61), so `LSWTCS_SDPACK` is on by default. Next cost: the boot
+  with old cache files (269p: the reader 109 s for 3,184 files, frame 300 at 122 s; per file 16 -> 34 ms as the flat
+  `glprogs2` folder grew). `LSWTCS_SDPACK_MIGRATE=1` packs every entry read from an old file; a 512 KB read-ahead serves
+  in-order pack reads. Emulator: reader 31.8 s from files -> 1.3 s from the pack. **Staged: 271p** (migrate on): two launches
+  handheld, the second should boot much faster. If it does: MIGRATE on by default; then consider removing the old folders
+  (a rename is one write; deleting is thousands). Docked stuck submits still never measured with writes.
 
 - **Build 270 (progress log):** the shader caches packed into one append-only file each (`sd_pack.cpp`; Mesa via a link
   wrap, ours in `program_list_save` and the boot reader), off by default (`LSWTCS_SDPACK=1`). Console 269p (short,

@@ -9,16 +9,27 @@
 //
 // What: each cache gets one file that only grows (mesacache/lsw_glsl.pack, glprogs2/progs.pack). New entries are compressed
 // (zlib level 1) into RAM; the bg_files thread appends them in one write when 256 KB are waiting, every 15 s, and when the game
-// loses focus (HOME). Entries not yet written are served from RAM. The old folders stay readable: nothing is compiled again, and
-// LSWTCS_SDPACK=0 goes back to files. A crash loses at most the unwritten entries (compiled again next time). A record torn by a
-// crash at the end of a pack is cut at the next boot.
+// loses focus (HOME). Entries not yet written are served from RAM. The old folders stay readable: nothing is compiled again.
+// A crash loses at most the unwritten entries (compiled again next time). A record torn by a crash at the end of a pack is cut
+// at the next boot.
+//
+// Build 271 (console 270p, LSWTCS_SDPACK_AB=60, a new player, 13 min handheld): phase A (packs) against phase B (files), boot's two
+// phases left out, 6 against 5 phases with the same new entries (84 against 95 a phase) and loads (0.33 against 0.40): stuck
+// submits 0.59 against 4.29 s a phase (B - A +3.70 s, 90 % +2.44 .. +4.95), outside loads 0.02 against 3.57 s, seconds lost in
+// hitches 3.0 against 13.4. Writing took 3.4 s for 502 entries packed against 134 s for 476 files. On by default since;
+// LSWTCS_SDPACK=0 writes files again and still reads the packs that exist.
+// LSWTCS_SDPACK_MIGRATE=1 (off by default until measured): an entry read from an old file (glprogs2/*.glsl3 at boot, Mesa's
+// mesacache/xx/... on a get) is packed too, so the next boot reads two packs instead of thousands of files. Why: the boot's reader
+// took 33 s for 2,014 files (251p) and 109 s for 3,184 (269p), 16 then 34 ms a file: glprogs2 is one flat FAT folder, so every
+// open walks a longer folder. The old files stay where they are (deleting them would be thousands of card writes).
+// A pack read in order (the boot's reader goes through the pack in the order it was written) is served from a 512 KB read-ahead.
 //
 // Record: magic "LSWK", key length, stored size, raw size, CRC-32 of the stored bytes (5 x u32), then the key, then the bytes
 // (zlib when stored < raw, else raw). The CRC is checked on every read; a bad record reads as a miss.
 //
-// LSWTCS_SDPACK: 0 off (files as before), 1 on. LSWTCS_SDPACK_AB=seconds: in-session A/B, new entries going to the packs in phase A
-// and to files in phase B (both read either way); each phase's end prints [SDPACK] with what was written each way and the GPU
-// submits of 100 ms+ (bo_check.cpp's counters).
+// LSWTCS_SDPACK: 0 files as before (packs still read), 1 on (default). LSWTCS_SDPACK_AB=seconds: in-session A/B, new entries going
+// to the packs in phase A and to files in phase B (both read either way); each phase's end prints [SDPACK] with what was written
+// each way and the GPU submits of 100 ms+ (bo_check.cpp's counters).
 #include <switch.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -44,9 +55,9 @@ namespace {
 inline uint64_t now_ns() { return armTicksToNs(armGetSystemTick()); }
 
 int env_int(const char* name, int def) { const char* e = getenv(name); return e && *e ? atoi(e) : def; }
-// Build 270: off by default until a console session measures it (LSWTCS_SDPACK=1 turns it on). Read on first use: env.txt is
-// applied after static initialisation.
-int sdpack_mode() { static const int v = env_int("LSWTCS_SDPACK", 0); return v; }
+// Read on first use: env.txt is applied after static initialisation.
+int sdpack_mode() { static const int v = env_int("LSWTCS_SDPACK", 1); return v; }   // build 271: on by default (console 270p)
+bool sdpack_migrate() { static const bool v = env_int("LSWTCS_SDPACK_MIGRATE", 0) != 0; return v; }
 uint64_t sdpack_ab_ns() { static const uint64_t v = uint64_t(env_int("LSWTCS_SDPACK_AB", 0)) * 1000000000ull; return v; }
 std::atomic<bool> g_phase_files{false};   // A/B phase B: new entries go to files
 
@@ -54,13 +65,16 @@ constexpr uint32_t kMagic = 0x4B57534Cu;   // "LSWK"
 constexpr size_t kHdr = 20;
 constexpr size_t kFlushBytes = size_t(256) << 10;
 constexpr size_t kChunk = size_t(64) << 10;
+constexpr size_t kWindow = size_t(512) << 10;   // read-ahead for in-order reads
+constexpr size_t kScan = size_t(256) << 10;     // header scan at open
 
 // Per-phase counters (reset by the tick at each phase end).
 struct Counts {
     std::atomic<uint64_t> pack_n{0}, pack_raw{0}, pack_stored{0};
     std::atomic<uint64_t> flush_n{0}, flush_bytes{0}, flush_ns{0}, flush_longest{0};
     std::atomic<uint64_t> file_n{0}, file_ns{0}, file_longest{0};
-    std::atomic<uint64_t> read_n{0}, read_ns{0};
+    std::atomic<uint64_t> read_n{0}, read_ns{0}, read_win{0}, read_io{0};
+    std::atomic<uint64_t> mig_n{0}, mig_raw{0};
 };
 Counts g_c;
 void note_max(std::atomic<uint64_t>& m, uint64_t v) {
@@ -72,38 +86,63 @@ class Pack {
 public:
     explicit Pack(const char* tag) : tag_(tag) {}
 
-    // Opens (creates) the file and reads the record headers. Called once, from the first user.
-    void open(const std::string& path, uint64_t max_bytes) {
+    // Opens the file (creates it when `create`) and reads the record headers. Called once, from the first user.
+    void open(const std::string& path, uint64_t max_bytes, bool create) {
         std::lock_guard<std::mutex> lk(mx_);
         if (opened_) return;
         opened_ = true;
         max_ = max_bytes;
         const uint64_t t0 = now_ns();
-        fd_ = ::open(path.c_str(), O_RDWR | O_CREAT, 0644);
-        if (fd_ < 0) { printf("[SDPACK] %s: cannot open %s (errno %d): files as before\n", tag_, path.c_str(), errno); fflush(stdout); return; }
+        fd_ = ::open(path.c_str(), create ? (O_RDWR | O_CREAT) : O_RDWR, 0644);
+        if (fd_ < 0) {
+            if (create) { printf("[SDPACK] %s: cannot open %s (errno %d): files as before\n", tag_, path.c_str(), errno); fflush(stdout); }
+            return;
+        }
         struct stat st;
         const uint64_t size = fstat(fd_, &st) == 0 ? uint64_t(st.st_size) : 0;
+        // Build 271: the headers through 256 KB reads (records average ~9 KB): run 508 read 2,007 headers one by one, two reads
+        // each, in ~0.4 s in the emulator; the card's cost per read is the unknown, so few large reads.
+        std::vector<uint8_t> buf;
+        uint64_t buf_off = 0, reads = 0;
+        bool io_error = false;
+        auto need = [&](uint64_t at, size_t n) -> const uint8_t* {
+            if (at >= buf_off && at + n <= buf_off + buf.size()) return buf.data() + (at - buf_off);
+            const size_t len = size_t(std::min<uint64_t>(std::max<uint64_t>(kScan, n), size - at));
+            if (len < n) return nullptr;
+            buf.resize(len);
+            ++reads;
+            if (lseek(fd_, off_t(at), SEEK_SET) < 0 || read(fd_, buf.data(), len) != ssize_t(len)) { buf.clear(); io_error = true; return nullptr; }
+            buf_off = at;
+            return buf.data();
+        };
         uint64_t off = 0;
         uint32_t bad = 0;
         while (off + kHdr <= size) {
+            const uint8_t* p = need(off, kHdr);
+            if (!p) break;
             uint32_t h[5];
-            if (lseek(fd_, off_t(off), SEEK_SET) < 0 || read(fd_, h, sizeof h) != ssize_t(sizeof h)) break;
+            memcpy(h, p, sizeof h);
             if (h[0] != kMagic || (h[1] != 8 && h[1] != 20) || h[2] > (16u << 20) || h[3] > (64u << 20) || h[2] > h[3]) { ++bad; break; }
             const uint64_t end = off + kHdr + h[1] + h[2];
             if (end > size) { ++bad; break; }   // torn at the end
-            std::string key(h[1], '\0');
-            if (read(fd_, &key[0], h[1]) != ssize_t(h[1])) break;
+            const uint8_t* kp = need(off + kHdr, h[1]);
+            if (!kp) break;
+            std::string key(reinterpret_cast<const char*>(kp), h[1]);
             if (!idx_.count(key)) { idx_[key] = Ent{off + kHdr + h[1], h[2], h[3], h[4], nullptr}; order_.push_back(key); }
             off = end;
         }
-        if (off < size) {
-            printf("[SDPACK] %s: cut at %llu of %llu bytes (%s)\n", tag_, (unsigned long long)off, (unsigned long long)size, bad ? "bad record" : "read error");
+        if (io_error) {
+            // A read that failed is no proof of damage: keep the file as it is, read what was indexed, append nothing this session.
+            printf("[SDPACK] %s: read error at %llu of %llu bytes: kept, read only this session\n", tag_, (unsigned long long)off, (unsigned long long)size);
+            max_ = 0;
+        } else if (off < size) {
+            printf("[SDPACK] %s: cut at %llu of %llu bytes (%s)\n", tag_, (unsigned long long)off, (unsigned long long)size, bad ? "bad record" : "torn header");
             (void)!ftruncate(fd_, off_t(off));
         }
-        end_ = off;
+        end_ = durable_ = off;
         ok_ = true;
-        printf("[SDPACK] %s: %zu entries, %.1f MB, headers read in %llu ms\n", tag_, idx_.size(), end_ / 1048576.0,
-               (unsigned long long)((now_ns() - t0) / 1000000));
+        printf("[SDPACK] %s: %zu entries, %.1f MB, headers read in %llu ms (%llu reads)%s\n", tag_, idx_.size(), end_ / 1048576.0,
+               (unsigned long long)((now_ns() - t0) / 1000000), (unsigned long long)reads, create ? "" : " (read only: LSWTCS_SDPACK=0)");
         fflush(stdout);
     }
 
@@ -122,6 +161,10 @@ public:
     // Compresses and queues an entry. False: the pack is not usable or full (the caller writes a file as before).
     bool put(const std::string& key, const void* data, size_t size) {
         if (!ok_ || size > (64u << 20)) return false;
+        {
+            std::lock_guard<std::mutex> lk(mx_);
+            if (idx_.count(key)) return true;
+        }
         uLongf cap = compressBound(uLong(size));
         auto stored = std::make_shared<std::vector<uint8_t>>(cap);
         if (compress2(stored->data(), &cap, static_cast<const Bytef*>(data), uLong(size), 1) != Z_OK || cap >= size) {
@@ -148,11 +191,13 @@ public:
     // The raw bytes of an entry. False: not in the pack, or unreadable.
     bool get(const std::string& key, std::vector<uint8_t>& raw) {
         Ent e;
+        uint64_t durable;
         {
             std::lock_guard<std::mutex> lk(mx_);
             auto it = idx_.find(key);
             if (it == idx_.end()) return false;
             e = it->second;
+            durable = durable_;
         }
         const uint64_t t0 = now_ns();
         std::vector<uint8_t> local;
@@ -160,7 +205,22 @@ public:
         if (!stored) {
             local.resize(e.stored);
             std::lock_guard<std::mutex> io(io_);
-            if (lseek(fd_, off_t(e.off), SEEK_SET) < 0 || read(fd_, local.data(), e.stored) != ssize_t(e.stored)) return false;
+            if (e.off >= win_off_ && e.off + e.stored <= win_off_ + win_.size()) {
+                memcpy(local.data(), win_.data() + (e.off - win_off_), e.stored);
+                ++g_c.read_win;
+            } else if (e.off >= next_off_ && e.off - next_off_ <= kHdr + 20 && e.off + e.stored <= durable) {
+                // In order after the last read: read ahead, up to what is surely written (appends never touch earlier bytes).
+                const size_t n = size_t(std::min<uint64_t>(std::max<uint64_t>(kWindow, e.stored), durable - e.off));
+                win_.resize(n);
+                if (lseek(fd_, off_t(e.off), SEEK_SET) < 0 || read(fd_, win_.data(), n) != ssize_t(n)) { win_.clear(); return false; }
+                win_off_ = e.off;
+                memcpy(local.data(), win_.data(), e.stored);
+                ++g_c.read_io;
+            } else {
+                if (lseek(fd_, off_t(e.off), SEEK_SET) < 0 || read(fd_, local.data(), e.stored) != ssize_t(e.stored)) return false;
+                ++g_c.read_io;
+            }
+            next_off_ = e.off + e.stored;
             stored = &local;
         }
         if (uint32_t(crc32(0, stored->data(), uInt(stored->size()))) != e.crc) {
@@ -218,36 +278,40 @@ public:
             auto it = idx_.find(k.first);
             if (it != idx_.end()) { it->second.off = base + k.second; it->second.mem.reset(); }
         }
+        durable_ = base + buf.size();   // flushes run one at a time (g_flush_queued), so everything before is written
     }
 
 private:
     struct Ent { uint64_t off; uint32_t stored, raw, crc; std::shared_ptr<std::vector<uint8_t>> mem; };
     const char* tag_;
     std::mutex mx_;   // index, pending bytes, end
-    std::mutex io_;   // the file position
+    std::mutex io_;   // the file position and the read-ahead window
     int fd_ = -1;
     bool opened_ = false;
     std::atomic<bool> ok_{false};
-    uint64_t end_ = 0, max_ = 0;
+    uint64_t end_ = 0, durable_ = 0, max_ = 0;
     std::unordered_map<std::string, Ent> idx_;
     std::vector<std::string> order_;
     std::vector<uint8_t> pend_;
     std::vector<std::pair<std::string, size_t>> pend_keys_;
+    std::vector<uint8_t> win_;
+    uint64_t win_off_ = 0, next_off_ = ~0ull;
 };
 
 Pack g_glsl("lsw_glsl.pack"), g_progs("progs.pack");
 std::once_flag g_glsl_once, g_progs_once;
 std::string g_progs_path;
 
+// Opened in any mode: with LSWTCS_SDPACK=0 a pack that exists is still read (not created, not written).
 Pack& glsl_pack() {
     std::call_once(g_glsl_once, [] {
         const char* dir = getenv("MESA_GLSL_CACHE_DIR");
-        if (sdpack_mode() && dir) g_glsl.open(std::string(dir) + "/lsw_glsl.pack", uint64_t(256) << 20);
+        if (dir) g_glsl.open(std::string(dir) + "/lsw_glsl.pack", uint64_t(256) << 20, sdpack_mode() != 0);
     });
     return g_glsl;
 }
 Pack& progs_pack() {
-    std::call_once(g_progs_once, [] { if (sdpack_mode() && !g_progs_path.empty()) g_progs.open(g_progs_path, uint64_t(256) << 20); });
+    std::call_once(g_progs_once, [] { if (!g_progs_path.empty()) g_progs.open(g_progs_path, uint64_t(256) << 20, sdpack_mode() != 0); });
     return g_progs;
 }
 bool writes_to_pack() { return sdpack_mode() && !g_phase_files.load(std::memory_order_relaxed); }
@@ -259,13 +323,25 @@ void queue_flush() {
     if (g_flush_queued.exchange(true)) return;
     if (!lsw_bg_submit_other(1, [] { g_glsl.flush(); g_progs.flush(); g_flush_queued.store(false); })) g_flush_queued.store(false);
 }
+
+// An entry read from an old file goes into the pack too (LSWTCS_SDPACK_MIGRATE=1).
+void migrate(Pack& p, const std::string& key, const void* data, size_t size) {
+    if (!sdpack_migrate() || !writes_to_pack() || !p.ok()) return;
+    const uint64_t n0 = g_c.pack_n.load();
+    if (!p.put(key, data, size)) return;
+    if (g_c.pack_n.load() != n0) { ++g_c.mig_n; g_c.mig_raw += size; }
+    if (p.pending() >= kFlushBytes) queue_flush();
+}
 }  // namespace
 
 // ── glprogs2 (gl_backend.cpp) ───────────────────────────────────────────────────────────────────────────────────────────────────
 void lsw_pack_set_progs_path(const std::string& path) { g_progs_path = path; }
+// Build 271: both packs opened (headers read) on the boot's reader thread, before a compile or the render thread needs them.
+void lsw_pack_open_all() { (void)glsl_pack(); (void)progs_pack(); }
 bool lsw_pack_on() { return sdpack_mode() != 0; }
-bool lsw_pack_prog_has(uint64_t key) { return sdpack_mode() && progs_pack().has(prog_key(key)); }
-bool lsw_pack_prog_get(uint64_t key, std::vector<uint8_t>& raw) { return sdpack_mode() && progs_pack().get(prog_key(key), raw); }
+bool lsw_pack_migrate_on() { return sdpack_mode() != 0 && sdpack_migrate(); }
+bool lsw_pack_prog_has(uint64_t key) { return progs_pack().has(prog_key(key)); }
+bool lsw_pack_prog_get(uint64_t key, std::vector<uint8_t>& raw) { return progs_pack().get(prog_key(key), raw); }
 // False: this phase (or a failure) wants the file written as before.
 bool lsw_pack_prog_put(uint64_t key, const void* data, size_t size) {
     if (!writes_to_pack()) return false;
@@ -274,9 +350,10 @@ bool lsw_pack_prog_put(uint64_t key, const void* data, size_t size) {
     if (p.pending() >= kFlushBytes) queue_flush();
     return true;
 }
+// A record just read from glprogs2/KEY.glsl3 (LSWTCS_SDPACK_MIGRATE=1).
+void lsw_pack_prog_migrate(uint64_t key, const void* data, size_t size) { migrate(progs_pack(), prog_key(key), data, size); }
 std::vector<uint64_t> lsw_pack_prog_keys() {
     std::vector<uint64_t> out;
-    if (!sdpack_mode()) return out;
     for (const std::string& k : progs_pack().keys()) { uint64_t v; memcpy(&v, k.data(), 8); out.push_back(v); }
     return out;
 }
@@ -301,18 +378,21 @@ extern "C" void __wrap_disk_cache_put(disk_cache* cache, const uint8_t* key, con
     lsw_pack_note_file_write(now_ns() - t0);
 }
 extern "C" void* __wrap_disk_cache_get(disk_cache* cache, const uint8_t* key, size_t* size) {
-    if (sdpack_mode()) {
-        std::vector<uint8_t> raw;
-        if (glsl_pack().get(std::string(reinterpret_cast<const char*>(key), 20), raw)) {
-            void* out = malloc(raw.size() ? raw.size() : 1);
-            if (out) {
-                memcpy(out, raw.data(), raw.size());
-                if (size) *size = raw.size();
-                return out;
-            }
+    const std::string k(reinterpret_cast<const char*>(key), 20);
+    std::vector<uint8_t> raw;
+    if (glsl_pack().get(k, raw)) {
+        void* out = malloc(raw.size() ? raw.size() : 1);
+        if (out) {
+            memcpy(out, raw.data(), raw.size());
+            if (size) *size = raw.size();
+            return out;
         }
     }
-    return __real_disk_cache_get(cache, key, size);
+    size_t got = 0;
+    void* out = __real_disk_cache_get(cache, key, &got);
+    if (size) *size = got;
+    if (out && got) migrate(glsl_pack(), k, out, got);
+    return out;
 }
 #endif
 
@@ -325,7 +405,8 @@ extern "C" void lsw_pack_tick() {
     if (!t_start) {
         t_start = phase_t0 = last_flush = now;
         if (lsw_gpu_kick_long_stats) lsw_gpu_kick_long_stats(&n0, &ns0);
-        printf("[SDPACK] on: new shader-cache entries packed%s\n", sdpack_ab_ns() ? " in phase A, written as files in phase B (A/B)" : "");
+        printf("[SDPACK] on: new shader-cache entries packed%s%s\n", sdpack_ab_ns() ? " in phase A, written as files in phase B (A/B)" : "",
+               sdpack_migrate() ? "; entries read from old files packed too (LSWTCS_SDPACK_MIGRATE)" : "");
         fflush(stdout);
     }
     // Every 15 s, or now when the game is left (HOME: the console may close it from there).
@@ -341,15 +422,19 @@ extern "C" void lsw_pack_tick() {
     if (lsw_gpu_kick_long_stats) lsw_gpu_kick_long_stats(&n, &ns);
     if (!sdpack_ab_ns() && !g_c.pack_n && !g_c.flush_n && !g_c.file_n && !g_c.read_n) { phase_t0 = now; n0 = n; ns0 = ns; return; }
     printf("[SDPACK] %s ended: %.0f to %.0f s | packed %llu (%.1f MB raw, %.1f MB stored), %llu appends %.1f MB in %.2f s (longest %.0f ms) "
-           "| files %llu in %.2f s (longest %.0f ms) | pack reads %llu (%.0f ms) | submits of 100 ms+ %llu (%.0f ms)\n",
+           "| files %llu in %.2f s (longest %.0f ms) | pack reads %llu (%.0f ms) | submits of 100 ms+ %llu (%.0f ms) "
+           "| card reads %llu, %llu from the read-ahead | migrated %llu (%.1f MB raw)\n",
            !sdpack_ab_ns() ? "minute" : phase_files ? "phase B files" : "phase A pack", (phase_t0 - t_start) / 1e9, (now - t_start) / 1e9,
            (unsigned long long)g_c.pack_n.load(), g_c.pack_raw.load() / 1048576.0, g_c.pack_stored.load() / 1048576.0,
            (unsigned long long)g_c.flush_n.load(), g_c.flush_bytes.load() / 1048576.0, g_c.flush_ns.load() / 1e9, g_c.flush_longest.load() / 1e6,
            (unsigned long long)g_c.file_n.load(), g_c.file_ns.load() / 1e9, g_c.file_longest.load() / 1e6,
-           (unsigned long long)g_c.read_n.load(), g_c.read_ns.load() / 1e6, (unsigned long long)(n - n0), (ns - ns0) / 1e6);
+           (unsigned long long)g_c.read_n.load(), g_c.read_ns.load() / 1e6, (unsigned long long)(n - n0), (ns - ns0) / 1e6,
+           (unsigned long long)g_c.read_io.load(), (unsigned long long)g_c.read_win.load(),
+           (unsigned long long)g_c.mig_n.load(), g_c.mig_raw.load() / 1048576.0);
     fflush(stdout);
     g_c.pack_n = 0; g_c.pack_raw = 0; g_c.pack_stored = 0; g_c.flush_n = 0; g_c.flush_bytes = 0; g_c.flush_ns = 0; g_c.flush_longest = 0;
-    g_c.file_n = 0; g_c.file_ns = 0; g_c.file_longest = 0; g_c.read_n = 0; g_c.read_ns = 0;
+    g_c.file_n = 0; g_c.file_ns = 0; g_c.file_longest = 0; g_c.read_n = 0; g_c.read_ns = 0; g_c.read_win = 0; g_c.read_io = 0;
+    g_c.mig_n = 0; g_c.mig_raw = 0;
     if (sdpack_ab_ns()) {
         phase_files = !phase_files;
         g_phase_files.store(phase_files, std::memory_order_relaxed);

@@ -135,10 +135,13 @@ bool lsw_bg_submit(size_t bytes, std::function<void()> run);   // log_async.cpp:
 bool lsw_bg_submit_other(size_t bytes, std::function<void()> run);
 // Build 270: shader caches packed (sd_pack.cpp, LSWTCS_SDPACK).
 void lsw_pack_set_progs_path(const std::string& path);
+void lsw_pack_open_all();
 bool lsw_pack_on();
 bool lsw_pack_prog_has(uint64_t key);
 bool lsw_pack_prog_get(uint64_t key, std::vector<uint8_t>& raw);
 bool lsw_pack_prog_put(uint64_t key, const void* data, size_t size);
+bool lsw_pack_migrate_on();                                                // build 271: LSWTCS_SDPACK_MIGRATE
+void lsw_pack_prog_migrate(uint64_t key, const void* data, size_t size);
 std::vector<uint64_t> lsw_pack_prog_keys();
 void lsw_pack_note_file_write(uint64_t ns);
 extern "C" void lsw_pack_tick();
@@ -714,7 +717,9 @@ void program_list_save(uint64_t ckey, const ProgSources& s) {
     char path[64], tmp[72];
     snprintf(path, sizeof path, "%s/%016llX.glsl3", LSW_PROGLIST_DIR, (unsigned long long)ckey);
     struct stat st;
-    if (stat(path, &st) == 0) return;
+    // Build 271 (LSWTCS_SDPACK_MIGRATE=1): no stat (each one walks the flat glprogs2 folder): a program saved as a file before goes
+    // into the pack too.
+    if (!lsw_pack_migrate_on() && stat(path, &st) == 0) return;
     const uint32_t hdr[4] = {kSrcMagic, uint32_t(s.vs.size()), uint32_t(s.ps.size()), uint32_t(s.gs.size())};
     if (lsw_pack_on()) {
         std::vector<uint8_t> rec(sizeof hdr + s.vs.size() + s.ps.size() + s.gs.size());
@@ -745,15 +750,16 @@ bool program_list_parse(const uint8_t* d, size_t n, ProgSources& s) {
     s.gs.assign(at, hdr[3]);
     return true;
 }
-bool program_list_read(const char* path, ProgSources& s) {
+// Build 271: a whole glprogs2 file (to parse, and to pack as it is with LSWTCS_SDPACK_MIGRATE=1).
+bool program_file_bytes(const char* path, std::vector<uint8_t>& out) {
     FILE* f = fopen(path, "rb");
     if (!f) return false;
-    uint32_t hdr[4] = {};
-    bool ok = fread(hdr, sizeof hdr, 1, f) == 1 && hdr[0] == kSrcMagic && hdr[1] && hdr[1] < (8u << 20) &&
-              hdr[2] < (8u << 20) && hdr[3] < (8u << 20);
+    bool ok = fseek(f, 0, SEEK_END) == 0;
+    const long n = ok ? ftell(f) : -1;
+    ok = ok && n > 0 && n < (32l << 20) && fseek(f, 0, SEEK_SET) == 0;
     if (ok) {
-        s.vs.resize(hdr[1]); s.ps.resize(hdr[2]); s.gs.resize(hdr[3]);
-        for (std::string* p : {&s.vs, &s.ps, &s.gs}) ok = ok && fread(&(*p)[0], 1, p->size(), f) == p->size();
+        out.resize(size_t(n));
+        ok = fread(out.data(), 1, out.size(), f) == out.size();
     }
     fclose(f);
     return ok;
@@ -764,7 +770,9 @@ bool program_saved_read(uint64_t key, ProgSources& s) {
     if (lsw_pack_prog_get(key, rec) && program_list_parse(rec.data(), rec.size(), s)) return true;
     char path[64];
     snprintf(path, sizeof path, "%s/%016llX.glsl3", LSW_PROGLIST_DIR, (unsigned long long)key);
-    return program_list_read(path, s);
+    if (!program_file_bytes(path, rec) || !program_list_parse(rec.data(), rec.size(), s)) return false;
+    lsw_pack_prog_migrate(key, rec.data(), rec.size());
+    return true;
 }
 
 // Use order (log70): glprogs2/order.bin holds the keys of the programs a session asked for, in the order of the first request; the
@@ -1538,13 +1546,17 @@ void program_cache_init() {
     }
     auto read_list = [] {
         const uint64_t t0 = gp_now();
+        lsw_pack_open_all();   // build 271: the packs' headers read here, off the render and compile threads
         uint32_t queued = 0, ordered = 0;
         std::unordered_set<uint64_t> done;   // keys already read (through the order, then the pack)
-        uint32_t from_pack = 0;
+        uint32_t from_pack = 0, from_files = 0;
+        uint64_t file_ns = 0, pack_ns = 0, cpu_ns = 0;   // build 271: where the reader's time goes
         auto queue_sources = [&](ProgSources&& s) {
+            const uint64_t c0 = gp_now();
             s.vs = lsw_glsl_fold_fetch(s.vs);   // saved before fetch folding: what the game will now ask for
             s.ps = lsw_glsl_fold_fetch(s.ps);
             const uint64_t ckey = program_cache_key(s);   // driver changed -> different key: still compiled
+            cpu_ns += gp_now() - c0;
             {
                 std::lock_guard<std::mutex> lk(g_prog_mtx);
                 if (g_prog_entries.count(ckey)) return true;
@@ -1556,18 +1568,28 @@ void program_cache_init() {
             g_prog_cv.notify_one();
             return true;
         };
+        std::vector<uint8_t> rec;
         auto queue_file = [&](const char* n) {
             char path[64];
             snprintf(path, sizeof path, "%s/%s", LSW_PROGLIST_DIR, n);
             ProgSources s;
-            if (!program_list_read(path, s)) { remove(path); return false; }
+            const uint64_t r0 = gp_now();
+            if (!program_file_bytes(path, rec)) { file_ns += gp_now() - r0; return false; }   // missing (or unreadable now)
+            const bool ok = program_list_parse(rec.data(), rec.size(), s);
+            file_ns += gp_now() - r0;
+            if (!ok) { remove(path); return false; }   // damaged
+            ++from_files;
+            // Build 271 (LSWTCS_SDPACK_MIGRATE=1): into the pack under the file's key, so the next boot reads it from there.
+            lsw_pack_prog_migrate(strtoull(std::string(n, 16).c_str(), nullptr, 16), rec.data(), rec.size());
             return queue_sources(std::move(s));
         };
         // Build 270: a program from glprogs2/progs.pack (sd_pack.cpp).
         auto queue_packed = [&](uint64_t k) {
-            std::vector<uint8_t> rec;
             ProgSources s;
-            if (!lsw_pack_prog_get(k, rec) || !program_list_parse(rec.data(), rec.size(), s)) return false;
+            const uint64_t r0 = gp_now();
+            const bool ok = lsw_pack_prog_get(k, rec) && program_list_parse(rec.data(), rec.size(), s);
+            pack_ns += gp_now() - r0;
+            if (!ok) return false;
             ++from_pack;
             return queue_sources(std::move(s));
         };
@@ -1582,11 +1604,8 @@ void program_cache_init() {
             }
             char n[32];
             snprintf(n, sizeof n, "%016llX.glsl3", (unsigned long long)k);
-            struct stat st;
-            if (stat((g_proglist_dir + "/" + n).c_str(), &st) != 0) continue;
-            done.insert(k);
             const uint32_t before = queued;
-            queue_file(n);
+            if (queue_file(n)) done.insert(k);   // build 271: no stat first (one walk of the flat folder less per key)
             ordered += queued - before;
         }
         for (uint64_t k : lsw_pack_prog_keys()) {
@@ -1601,8 +1620,10 @@ void program_cache_init() {
             }
             closedir(d);
         }
-        printf("[GLPROG] %u saved programs queued for background compile in %llu ms, %u of them first in the last session's order (%zu keys), %u from the pack\n",
-               queued, (unsigned long long)((gp_now() - t0) / 1000000), ordered, g_prog_prev_order.size(), from_pack);
+        printf("[GLPROG] %u saved programs queued for background compile in %llu ms, %u of them first in the last session's order (%zu keys), %u from the pack"
+               " | %u from files | reading files %llu ms, the pack %llu ms, folding and keys %llu ms\n",
+               queued, (unsigned long long)((gp_now() - t0) / 1000000), ordered, g_prog_prev_order.size(), from_pack, from_files,
+               (unsigned long long)(file_ns / 1000000), (unsigned long long)(pack_ns / 1000000), (unsigned long long)(cpu_ns / 1000000));
         fflush(stdout);
         {
             std::lock_guard<std::mutex> lk(g_prog_mtx);

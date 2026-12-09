@@ -269,12 +269,12 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 6. **State word 0x83114BE4 stays 12** while the game runs on; 12 is also the value through the level in run 177, so it is a normal in-game state, not a stall (written by `sub_8274AEC0`).
 7. ~~The 7e3 HDR target as R11F_G11F_B10F breaks the composite~~ (build 229, state `^`): **not shown.** Runs 388 and 390 (with `^`) were noisy and 387, 389 clean, but build 230's runs 396-398 were noisy without `^` too (5 noisy of 7 at `--warm 90`): the emulator's composite noise (problem 2). The console judges `^` (gameplay 22).
 8. **GPU submits stuck in nvservices (console 265p, 8 December; 268p: they follow our SD writes; handheld only so far: 0 in LOTR's two docked sessions, 237p, and 0 of 3 docked in TCS):** `nvGpuChannelKickoff` blocked 0.5-15 s in the ioctl's svc
-   (50 times, 39.6 s in a 12-minute session), mostly in loads and boot, the GPU idle; 269p: in play, small-file test writes came with ~5 s stuck a minute against ~1.5 s without (one round each). Build 270 packs the shader caches (`LSWTCS_SDPACK`, A/B staged as 270p); the largest beside the loading-screen
+   (50 times, 39.6 s in a 12-minute session), mostly in loads and boot, the GPU idle; 269p: in play, small-file test writes came with ~5 s stuck a minute against ~1.5 s without (one round each). Build 270 packs the shader caches (`LSWTCS_SDPACK`); console 270p's A/B (handheld, a new player): stuck submits 0.59 s a phase with the packs against 4.29 s with files (B - A +3.70 s, 90 % +2.44 .. +4.95; outside loads 0.02 against 3.57 s), on by default from build 271. What remains: loads, and the boot with old cache files (269p: 51.5 s; 270p's empty caches: 0 in the first two minutes), which build 271's `LSWTCS_SDPACK_MIGRATE` addresses; the largest beside the loading-screen
    prebuild and a busy guest worker. Cause not shown (core 3 contention, or nvservices' own work). Tests staged: `LSWTCS_CORE3AB`,
    `LSWTCS_GLLOADHELP=0`.
 10. **The game stopped presenting once in the emulator (run 497, build 270a, 9 December):** ~150 s in, right after new
    shaders with a button press in the level; audio on, the main guest thread running; the shader packs idle. Not seen
-   in 9 runs after. If it recurs: `emu_run.py --gdb-at S` for the threads.
+   in 9 runs after, nor in console 270p (13.7 min with the packs, A/B) or runs 507-510. If it recurs: `emu_run.py --gdb-at S` for the threads.
 9. **Guest heap free list corrupted (console 265p session 1, 235 s):** the game's free (`sub_82431948` -> `sub_8242CA80`) met a
    garbage link in the main heap. Writer unknown. A second case of corrupted game data in run 493 (emulator, build 268,
    92 s): a garbage name pointer in a resource's hash table (`sub_8249A1D8` -> `sub_8242D760`), same update chain.
