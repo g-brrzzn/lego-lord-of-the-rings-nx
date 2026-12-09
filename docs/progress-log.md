@@ -4755,3 +4755,16 @@ Prologue, the open world at night (WeatherTop, Bree, Trollshores), WeatherTop A,
   walks the lookup's hash chain and prints the owner, the entry and its neighbours on the first bad name pointer), and
   `lotr_fn_counts.inc` regenerated without that function (recipe 56). Archived `private/runs/run496-build269-namecheck-level8`.
   Turn it on in a console test env if the crash shows again.
+
+## Console 269p: a short handheld session with LSWTCS_SDSTRESS (9 December 2026)
+
+Gabriel: "fiz uma gameplay curta". ~7 min, all handheld (no docked half), boot, Prologue intro, the open world at night, a shop.
+`[NX] 28 env settings` (SDSTRESS=60 and GLWAITMS=50 in). No crash. Archived `private/runs/console-play-build269p`.
+- **Boot and loads still dominate:** 51.5 s at boot (phase 0, before any test write), 14.2/11.3/12.8/7.2 s through the boot's
+  cache reads, 8.7 s and nine of 1.3-1.9 s at the open world's load (phase 0 by then), 4.7 + 9.4 s with a shop load.
+- **Play in the open world, one round of each phase (from ~240 s):** stuck submits phase 0 ~1.5 s (240-260 s) and ~1.7 s
+  (380-415 s); phase 1, small files, ~5 s (260-320 s: 2.8, 0.9, 0.3, 1.0); phase 2, appends, 2.8 s (320-380 s, without the shop
+  load). In the expected direction, one round each: **not shown**.
+- **The card itself is slow under our writes:** phase 1 spent 24-37 s of its 60 s writing 231-322 files of 32 KB (longest one
+  4.0 s); phase 2 15-16 s for 44 MB (one 256 KB write 5.7 s). The game's loads read at 11-16 MB/s.
+- The docked half was not done. Still open: a longer handheld stretch in play (several rounds) and the docked comparison.
