@@ -5,7 +5,14 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 
 ## Where it stands
 
-- **Build 272 (progress log), staged 272p (replaces 271p):** six handheld launches. Launch 1 migrates the old caches into the
+- **Build 273, staged 273p (progress log):** one handheld launch, ~20-25 min of play. `LSWTCS_WRITEAB` alternates by minute
+  our small writes batched (A) and as before (B); read with `tools/sdio_report.py` (stuck submits in play, hitch time). If A
+  wins: `LSWTCS_WRITEBATCH` on by default, then look at Mesa's nvc0 appends (single writes of up to 6.7 s in 272p) and at log
+  volume (XMA lines every 5 s). The first launch also packs Mesa's GLSL entries (272's migration bug): check `lsw_glsl.pack`
+  grows and the compile threads' opens fall in `[SDIO]`. Defaults since 273: migration and `LSWTCS_NVC0BUF`.
+- **272p analysed:** packs boot reader 2.8 s against 89 s from files; nvc0 load 0.067 against 0.19-0.25 ms/KB; our log and
+  lists take 30-55 s of card write time a minute; one 10 s freeze in play in the minute of a 7.2 s log write.
+- ~~Build 272 (progress log), staged 272p (replaces 271p):~~ (done, see above) six handheld launches. Launch 1 migrates the old caches into the
   packs, then odd launches read files and even ones packs (`LSWTCS_SDPACK_BOOTAB`; `tools/boot_ab.py` on the six log folders).
   `[SDIO]` counts every card call per thread and minute (`LSWTCS_SDIO`). `LSWTCS_NVC0BUF` reads Mesa's `lsw_nvc0.bin` with a
   256 KB buffer (emulator 291 -> 51 ms; 269p console 3.0 s). Launch 6 is ~10-15 min of play, docked after optional. Read:

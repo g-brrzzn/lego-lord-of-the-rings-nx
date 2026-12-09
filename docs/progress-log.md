@@ -4906,3 +4906,48 @@ from a stale handoff line, but 245p measured it as state `$` (no gain); correcte
   `LSWTCS_SDPACK_BOOTAB=1`, `LSWTCS_SDIO=1`, `LSWTCS_NVC0BUF=1`, `LSWTCS_GLWAITMS=50`). Handheld: launch 1 ~3 min, launches 2-5
   ~1.5 min each (load the save, walk a minute), launch 6 ~10-15 min of play; docked ~10 min after, optional. Six log folders.
   Replaces 271p (never run). Kept: `keep/env-271p/`, `keep/LEIA-ME-271p.md`.
+
+## Console 272p analysed: two launches; the packs boot in 2.8 s against 89 s; our own small writes fill the card (9 December 2026)
+
+Gabriel: "trouxe logs de 2 gameplays, pode seguir". Handheld, two launches instead of the six asked
+(`private/runs/console-play-build272p/`): launch 1 (old files first, migrating) ~7.5 min, launch 2 (packs first) ~4 min.
+- **Boot (`tools/boot_ab.py`):** the boot reader took 92.8 s (89.2 s reading 3,188 files) in launch 1 and 3.9 s (2.8 s from
+  the pack) in launch 2; frame 300 at 93.0 against 17.8 s. One launch each, launch 1 also writing the migration (29 MB), so no
+  interval; but 269p read the same files in 109 s, and the gap is thirtyfold. Taken as shown in practice, not by an interval.
+- **Mesa's GLSL entries were never migrated (bug in 272):** with files first, `__wrap_disk_cache_get` returned on a file hit
+  before `migrate`, and `migrate` refused every launch after 1. `lsw_glsl.pack` stayed empty; in launch 2 the compile threads
+  still opened ~1,600 Mesa files a minute each (7 s of opens a minute). The emulator never showed it: its pack was full
+  from build 271. Fixed in 273.
+- **`LSWTCS_NVC0BUF` measured:** `lsw_nvc0.bin` (14,021 KB) loaded in 946 and 948 ms; twelve earlier console sessions (245p-269p)
+  took 0.19-0.25 ms per KB (2.7-3.0 s for this size), this one 0.067 ms/KB. Across sessions, but every earlier session lies far
+  outside; about 2 s off each boot. Default on in 273.
+- **The census (`tools/sdio_report.py`, new):** our own small writes dominate the card's write time. The log writer: 750-1,300
+  writes a minute of ~1 KB, 16-35 s of write time a minute, single writes up to 7.0 s. `bg_files`: 1,400-2,000 writes a minute
+  of ~2.5 KB and 20-40 creates+renames+deletes (deletes ~140 ms each) for `order.bin` / `levels.bin`, 15-22 s a minute.
+  Mesa's nvc0 appends from the compile threads: up to 6.7 s for one write. The game's own reads (`guest_8244C688`) 20-170 MB a
+  minute.
+- **Stuck submits:** launch 1 79 (139 s; longest 16.8 s, in a load), launch 2 19 (36 s; 23 s in loads, 13 s in play). Launch
+  2's one play freeze: 10,020 ms at t 92 s right after the 113 MB load, in the minute whose longest log write took 7.2 s.
+  Per minute (11 minutes, both launches), the minutes with little writing (launch 1 minute 5: 17 s of writes, longest 0.1 s;
+  launch 2 minute 3: 21 s, longest 0.8 s) had no stuck submits in play. Suggestive, not shown: loads fall in the same minutes.
+
+## Build 273: our small writes batched with an in-session A/B; the Mesa migration fixed; migration and the nvc0 buffer on by default; run 517; staged 273p
+
+- **`LSWTCS_WRITEBATCH=1` / `LSWTCS_WRITEAB=1` (`sd_io.cpp`, `log_async.cpp`, `gl_backend.cpp`):** batched, the log writer
+  writes a ring only when it is a quarter full, 10 s after the last write, or at once when the game is left (HOME, read once a
+  frame by the `[SDIO]` tick); `order.bin` and `levels.bin` are saved by `lists_tick` (once per replay) at most once a minute,
+  at a level change (as before) and on HOME, each through a 128-256 KB stdio buffer (one write). WRITEAB alternates by
+  `[SDIO]` minute: A (even, from 0) batched, B as before; the minute line says `| phase A batched` / `| phase B as before`.
+  `tools/sdio_report.py` compares the phases (writes, write time, stuck submits in play and in loads, hitch time; Welch 90 %).
+  The crash path still drains the rings.
+- **Migration fixed:** a file hit with files first is packed too, and migration runs in every launch for entries the pack lacks.
+- **Defaults:** `LSWTCS_SDPACK_MIGRATE` and `LSWTCS_NVC0BUF` on (=0 turns each off).
+- **Run 517** (build 273a, WRITEAB, the emulator's `lsw_glsl.pack` moved away first, BOOTAB launch 1 = files first): the pack
+  was rebuilt from Mesa's files to its earlier size (17,360,028 bytes; 2,013 entries migrated in minute 0, appends 0.56 s);
+  minute 0 (A): the log writer 11 writes, `bg_files` 1 create/rename/delete; minute 1 (B): 887 writes, 10 of each. 0 crash
+  lines. (`private/runs/run517-build273a-writeab-glslmigrate`.)
+- **Run 518** (the staged 273p NRO and env): nvc0 load 64.6 ms with no switch set (default on), reader 1.2 s from the packs,
+  minute 0 A 11 log writes, minute 1 B 923; 0 crash lines.
+- **Staged: 273p** (NRO f5c7fc31, 58,693,458 bytes, 0.0.1-r273p; `env.txt` a9e31446 = plain settings + `LSWTCS_WRITEAB=1`, `LSWTCS_SDIO=1`, `LSWTCS_GLWAITMS=50`). Handheld, one
+  launch, ~20-25 min of play (10+ minutes a phase); the first launch packs Mesa's entries once. Kept: `keep/env-272p/`,
+  `keep/LEIA-ME-272p.md`.

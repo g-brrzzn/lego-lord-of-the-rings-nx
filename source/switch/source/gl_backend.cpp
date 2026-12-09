@@ -139,6 +139,8 @@ void lsw_pack_open_all();
 bool lsw_pack_files_first();   // build 272: LSWTCS_SDPACK_BOOTAB, odd launches read the old files first
 extern "C" void lsw_sdio_tick();   // build 272: LSWTCS_SDIO (sd_io.cpp)
 extern "C" void lsw_sdio_name_thread(const char* name);
+extern "C" bool lsw_writes_batched();   // build 273 (sd_io.cpp)
+extern "C" bool lsw_app_away();
 bool lsw_pack_on();
 bool lsw_pack_prog_has(uint64_t key);
 bool lsw_pack_prog_get(uint64_t key, std::vector<uint8_t>& raw);
@@ -804,6 +806,7 @@ void program_order_save(const std::vector<uint64_t>& keys) {
     const char* tmp = tmp_s.c_str();
     FILE* f = fopen(tmp, "wb");
     if (!f) return;
+    if (lsw_writes_batched()) setvbuf(f, nullptr, _IOFBF, 128 << 10);   // build 273: one write (272p: ~2.4 KB each)
     const uint32_t hdr[2] = {kOrderMagic, uint32_t(keys.size())};
     const bool ok = fwrite(hdr, sizeof hdr, 1, f) == 1 && fwrite(keys.data(), sizeof(uint64_t), keys.size(), f) == keys.size();
     fclose(f);
@@ -814,17 +817,23 @@ void program_order_save(const std::vector<uint64_t>& keys) {
 // Render thread: the first request of each program this session. Saved every 32 programs up to 2048 (log71; log70 saved at 32, 128,
 // 256, 512 and 1024 only, and a session asks for about 300-400, so the hub's later programs missed the file), this session's
 // order first, then the previous order's keys not asked for yet (a short session keeps the older tail).
-void note_program_use(uint64_t ckey) {
-    static std::unordered_set<uint64_t> seen;
-    static std::vector<uint64_t> order;
-    if (!prog_list_on() || !seen.insert(ckey).second) return;
-    order.push_back(ckey);
-    const size_t n = order.size();
-    if (n % 32 != 0 || n > 2048) return;
-    auto keys = std::make_shared<std::vector<uint64_t>>(order);
+std::unordered_set<uint64_t> g_order_seen;
+std::vector<uint64_t> g_order;
+bool g_order_pending = false;   // build 273, batched: a save skipped, done by lists_tick
+void program_order_submit() {
+    g_order_pending = false;
+    auto keys = std::make_shared<std::vector<uint64_t>>(g_order);
     for (uint64_t k : g_prog_prev_order)
-        if (keys->size() < 8192 && !seen.count(k)) keys->push_back(k);
+        if (keys->size() < 8192 && !g_order_seen.count(k)) keys->push_back(k);
     lsw_bg_submit_other(keys->size() * 8, [keys] { program_order_save(*keys); });
+}
+void note_program_use(uint64_t ckey) {
+    if (!prog_list_on() || !g_order_seen.insert(ckey).second) return;
+    g_order.push_back(ckey);
+    const size_t n = g_order.size();
+    if (n % 32 != 0 || n > 2048) return;
+    if (lsw_writes_batched()) g_order_pending = true;   // build 273: saved by lists_tick
+    else program_order_submit();
 }
 
 // log78: programs by level (glprogs2/levels.bin; LSWTCS_GLPROGLEVEL, default on). Run 79: the saved programs are queued in the last
@@ -873,6 +882,7 @@ void program_levels_save(const std::vector<std::pair<uint64_t, std::vector<uint6
     const char* tmp = tmp_s.c_str();
     FILE* f = fopen(tmp, "wb");
     if (!f) return;
+    if (lsw_writes_batched()) setvbuf(f, nullptr, _IOFBF, 256 << 10);   // build 273
     const uint32_t hdr[2] = {kLevelsMagic, uint32_t(levels.size())};
     bool ok = fwrite(hdr, sizeof hdr, 1, f) == 1;
     for (const auto& [level, keys] : levels) {
@@ -910,7 +920,18 @@ void note_level_use(uint64_t ckey) {
     if (!g_level_seen.insert(level_pair(g_level_hash, ckey)).second) return;
     std::vector<uint64_t>& keys = g_level_now[g_level_hash];
     if (keys.size() < kLevelKeysMax) keys.push_back(ckey);
-    if (++g_level_unsaved >= 32) program_levels_flush();
+    if (++g_level_unsaved >= 32 && !lsw_writes_batched()) program_levels_flush();   // build 273: batched, lists_tick saves
+}
+// Build 273, render thread once per replay: batched (LSWTCS_WRITEBATCH / WRITEAB), the lists are saved once a minute, or at once
+// when the game is left (HOME). A level change still flushes levels.bin (level_watch). Unbatched, nothing waits here.
+void lists_tick() {
+    static uint64_t last = 0;
+    if (!g_order_pending && g_level_unsaved < 32) return;
+    const uint64_t now = armTicksToNs(armGetSystemTick());
+    if (lsw_writes_batched() && !lsw_app_away() && now - last < 60000000000ull) return;
+    last = now;
+    if (g_order_pending) program_order_submit();
+    if (g_level_unsaved) program_levels_flush();
 }
 // Build 256, background file thread: the level's saved programs that are not queued any more, read from their files and queued
 // behind the programs the game asked for. A file is named by the key the program was asked for with, as the level lists are.
@@ -1026,6 +1047,7 @@ void bopool_save() {
 
 // Render thread, once per replay.
 void level_watch() {
+    lists_tick();   // build 273
     static uint32_t bopool_seq = 0;   // log81: the pool's demand is saved at each level change
     if (const uint32_t s = lsw_level_seq(); s != bopool_seq) { bopool_seq = s; bopool_save(); }
     if (!prog_list_on() || !prog_level_on() || g_num_workers == 0) return;

@@ -57,11 +57,13 @@ inline uint64_t now_ns() { return armTicksToNs(armGetSystemTick()); }
 int env_int(const char* name, int def) { const char* e = getenv(name); return e && *e ? atoi(e) : def; }
 // Read on first use: env.txt is applied after static initialisation.
 int sdpack_mode() { static const int v = env_int("LSWTCS_SDPACK", 1); return v; }   // build 271: on by default (console 270p)
-bool sdpack_migrate() { static const bool v = env_int("LSWTCS_SDPACK_MIGRATE", 0) != 0; return v; }
+// Build 273: on by default (console 272p: the boot reader 89 s from 3,188 old files, 2.8 s from the pack; 269p 109 s from files).
+// The first launch over old files pays the writes once (272p launch 1: frame 300 at 93 s). LSWTCS_SDPACK_MIGRATE=0 turns it off.
+bool sdpack_migrate() { static const bool v = env_int("LSWTCS_SDPACK_MIGRATE", 1) != 0; return v; }
 // Build 272: LSWTCS_SDPACK_BOOTAB=1, launches alternate how the caches are read (as TCS's LSWTCS_BOOTAB, log141): a counter in
 // sdmc:/lotr/bootab.bin; launch 1 and every odd launch read the old files first (the pack only for what no file holds), even
 // launches the packs first. Paired launches because TCS's boot stall varied twentyfold between launches at the same reads (run131).
-// Migration (LSWTCS_SDPACK_MIGRATE) only in launch 1. 0 = not in the test.
+// Migration (LSWTCS_SDPACK_MIGRATE): in launch 1 only until build 273, now in every launch. 0 = not in the test.
 unsigned bootab_launch() {
     static const unsigned v = [] {
         if (env_int("LSWTCS_SDPACK_BOOTAB", 0) == 0) return 0u;
@@ -342,7 +344,8 @@ void queue_flush() {
 
 // An entry read from an old file goes into the pack too (LSWTCS_SDPACK_MIGRATE=1).
 void migrate(Pack& p, const std::string& key, const void* data, size_t size) {
-    if (!sdpack_migrate() || !writes_to_pack() || !p.ok() || bootab_launch() > 1) return;
+    // Build 273: in every launch (272p's "launch 1 only" left Mesa's entries out for good, the counter being past 1).
+    if (!sdpack_migrate() || !writes_to_pack() || !p.ok()) return;
     const uint64_t n0 = g_c.pack_n.load();
     if (!p.put(key, data, size)) return;
     if (g_c.pack_n.load() != n0) { ++g_c.mig_n; g_c.mig_raw += size; }
@@ -407,7 +410,13 @@ extern "C" void* __wrap_disk_cache_get(disk_cache* cache, const uint8_t* key, si
     std::vector<uint8_t> raw;
     if (files_first()) {   // build 272, LSWTCS_SDPACK_BOOTAB odd launch: the old file first
         size_t got = 0;
-        if (void* out = __real_disk_cache_get(cache, key, &got)) { if (size) *size = got; return out; }
+        if (void* out = __real_disk_cache_get(cache, key, &got)) {
+            if (size) *size = got;
+            // Build 273: packed here too. 272p's launch 1 (files first) returned before the migration, and launch 2 only migrated
+            // in launch 1: Mesa's entries never reached lsw_glsl.pack (0 entries; ~1,600 file opens a minute per compile thread).
+            if (got && !glsl_pack().has(k)) migrate(glsl_pack(), k, out, got);
+            return out;
+        }
     }
     if (glsl_pack().get(k, raw)) {
         void* out = malloc(raw.size() ? raw.size() : 1);

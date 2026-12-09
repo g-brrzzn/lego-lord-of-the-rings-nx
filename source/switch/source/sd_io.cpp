@@ -24,6 +24,14 @@ inline uint64_t now_ns() { return armTicksToNs(armGetSystemTick()); }
 // env.txt itself, the first file call of all.
 std::atomic<bool> g_on{false};
 inline bool sdio_on() { return g_on.load(std::memory_order_relaxed); }
+// Build 273: our own small writes batched (console 272p: the log writer spent 25-35 s a minute in ~1,000 writes of ~1 KB, with
+// single writes of up to 7.2 s; bg_files 15-22 s in ~1,500-2,000 writes, 26-42 temp+delete+rename a minute, for order.bin and
+// levels.bin; a 10 s stuck submit in play in the same minute as the 7.2 s log write). LSWTCS_WRITEBATCH=1: always batched.
+// LSWTCS_WRITEAB=1: in-session A/B by [SDIO] minute, A (even minutes, from 0) batched, B as before; tools/sdio_report.py.
+// Batched: log_async.cpp writes when a ring is a quarter full, every 10 s, or at once when the game is left (HOME);
+// gl_backend.cpp saves order.bin and levels.bin once a minute, at a level change and on HOME, each in one write.
+std::atomic<int> g_batch_mode{0};   // 0 off, 1 always, 2 A/B
+std::atomic<bool> g_batched_now{false}, g_away{false};
 std::atomic<bool> g_nvc0buf{false};   // LSWTCS_NVC0BUF, set with g_on (a static read in fopen would cache env.txt's own open)
 
 struct Slot {
@@ -128,7 +136,7 @@ Result __wrap_fsFsOpenFile(FsFileSystem* fs, const char* path, u32 mode, FsFile*
     return rc;
 }
 
-// LSWTCS_NVC0BUF=1 (build 272, off by default until measured): Mesa's nvc0 translation file (our Mesa edit,
+// LSWTCS_NVC0BUF (build 272; on by default from 273, =0 turns it off): Mesa's nvc0 translation file (our Mesa edit,
 // source/switch/mesa/mesa_nvc0disk_edits.py) is read at boot through stdio with newlib's 1 KB buffer: run 514's [SDIO] gave the
 // render thread ~4,300 reads for 8 MB in minute 0; 269p's console load took 3.0 s for 14 MB. A 256 KB buffer for that file only,
 // without rebuilding Mesa (its libraries live in the TCS checkout). The [NVC0DISK] line's own "in N ms" measures it.
@@ -149,12 +157,24 @@ void lsw_sdio_env_ready() {
     const char* e = getenv("LSWTCS_SDIO");
     g_on.store(e && e[0] == '1', std::memory_order_relaxed);
     const char* b = getenv("LSWTCS_NVC0BUF");
-    g_nvc0buf.store(b && b[0] == '1', std::memory_order_relaxed);
+    g_nvc0buf.store(!b || b[0] != '0', std::memory_order_relaxed);   // build 273: on by default (272p 0.067 ms/KB, 12 sessions 0.19-0.25)
+    const char* wb = getenv("LSWTCS_WRITEBATCH");
+    const char* wa = getenv("LSWTCS_WRITEAB");
+    const int mode = (wa && wa[0] == '1') ? 2 : (wb && wb[0] == '1') ? 1 : 0;
+    g_batch_mode.store(mode, std::memory_order_relaxed);
+    g_batched_now.store(mode != 0, std::memory_order_relaxed);
+    if (mode) printf("[WRITEBATCH] %s (LSWTCS_%s)\n", mode == 2 ? "A/B by minute: A batched (even minutes), B as before" : "on: our small writes batched",
+                     mode == 2 ? "WRITEAB" : "WRITEBATCH");
 }
 
 // Render thread, once a frame (beside lsw_pack_tick): a line a minute; minute 0 starts at the first frame.
+bool lsw_writes_batched() { return g_batched_now.load(std::memory_order_relaxed); }
+bool lsw_app_away() { return g_away.load(std::memory_order_relaxed); }
+
 void lsw_sdio_tick() {
-    if (!sdio_on()) return;
+    const int mode = g_batch_mode.load(std::memory_order_relaxed);
+    if (mode) g_away.store(appletGetFocusState() != AppletFocusState_InFocus, std::memory_order_relaxed);
+    if (!sdio_on() && mode != 2) return;
     static uint64_t t_start = 0, t0 = 0, n0 = 0, ns0 = 0;
     static unsigned minute = 0;
     const uint64_t now = now_ns();
@@ -171,6 +191,8 @@ void lsw_sdio_tick() {
     char line[4096];
     int k = snprintf(line, sizeof line, "[SDIO] minute %u (%.0f to %.0f s) | stuck submits %llu (%.0f ms)", minute, (t0 - t_start) / 1e9,
                      (now - t_start) / 1e9, (unsigned long long)(n - n0), (ns - ns0) / 1e6);
+    if (mode == 2) k += snprintf(line + k, sizeof line - k, " | phase %s", g_batched_now.load() ? "A batched" : "B as before");
+    else if (mode == 1) k += snprintf(line + k, sizeof line - k, " | writes batched");
     const int count = g_nslots.load(std::memory_order_acquire);
     for (int i = 0; i < count && k < int(sizeof line) - 200; ++i) {
         Slot& s = g_slots[i];
@@ -187,6 +209,7 @@ void lsw_sdio_tick() {
     printf("%s\n", line);
     fflush(stdout);
     ++minute;
+    if (mode == 2) g_batched_now.store(minute % 2 == 0, std::memory_order_relaxed);
     t0 = now; n0 = n; ns0 = ns;
 }
 }  // extern "C"

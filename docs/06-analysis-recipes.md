@@ -678,6 +678,16 @@ own kind. Second move: when a cost grows with something that only grows (a cache
 session (`for d in private/runs/console-*`): the boot reader's time per file went 16 -> 34 ms as `glprogs2` went 2,014 -> 3,184
 files, a growth faster than the count that pointed at the folder itself.
 
+## 62. Who uses the SD card: a census at libnx's calls, per thread and minute, then the minutes set against stuck submits
+
+`python tools/sdio_report.py <stdout.log>` on a session run with `LSWTCS_SDIO=1` (console 272p). Wrapping libnx's own file
+calls catches every library (newlib stdio, Mesa, the guest's file layer, our log). Read write *time* and the *longest* write
+per thread, not bytes: 272p's log writer moved 1 MB a minute but spent 16-35 s doing it in ~1 KB writes, and `bg_files`
+spent 15-22 s on two small lists rewritten as temp + delete + rename. Then compare minutes: few, short writes against no stuck
+submits in play is a hint only (loads share those minutes); turn it into an in-session A/B (`LSWTCS_WRITEAB`, the same tool).
+Also check the census for a cache that a fix was meant to retire: 272p's compile threads still opened ~1,600 Mesa files a
+minute, which showed the migration had never run.
+
 ## Tools added for these
 
 | Tool | What it does |
@@ -722,4 +732,6 @@ files, a growth faster than the count that pointed at the folder itself.
 | `tools/hwprof_leaf_under.py` | Leaf functions of the hwprof samples under a function, per window and thread: blocked in a svc or busy (recipe 57) |
 | `tools/hwprof_nvcalls.py` | Per thread, the nvservices / nouveau calls hwprof samples sat in (outermost) and their caller, per window (recipe 59) |
 | `tools/sdpack_report.py` | Per `[SDPACK]` A/B phase (build 270): entries packed or files written and their time, loads, stuck submits (in a load or in play), hitches; A against B with a 90 % interval, `--skip N` for the boot (recipe 61) |
+| `tools/sdio_report.py` | Per `[SDIO]` minute (build 272): card writes and their time (all, the log writer, `bg_files`), the longest write, creates/renames/deletes, stuck submits in loads and in play, hitch time; `LSWTCS_WRITEAB` phases A against B with a 90 % interval (recipe 62) |
+| `tools/boot_ab.py` | One row per launch of an `LSWTCS_SDPACK_BOOTAB` session (build 272): the boot reader (files / pack), frame 300, stuck submits and hitches in the first 120 s; files against packs (recipe 62) |
 | `tools/str_xref.py` | A string of the image: its address, big-endian pointers to it (with the next word, a handler in key tables) and the generated functions that build it with lis + addi (recipe 44) |

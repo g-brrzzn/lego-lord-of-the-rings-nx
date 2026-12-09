@@ -202,6 +202,10 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
   after `load_env_file` (`lsw_sdio_env_ready`).
 - A ranked idea in the handoff said "never tried in LOTR" for `LSWTCS_GLPIPE` after 245p had measured it (state `$`, no gain);
   it was proposed to Gabriel again. Before proposing an idea, grep the progress log for its switch and its letter.
+- Build 272's BOOTAB path for Mesa's cache returned on a file hit before the migration, and the migration was limited to launch 1,
+  so Mesa's entries never reached their pack on the console. The emulator could not show it: its pack was already full. When a
+  test changes which branch runs, test that branch from an empty starting state (move the pack away first, as run 517 did).
+- Our own debug log is not free on the console: ~1 MB a minute in ~1 KB writes kept the card busy 16-35 s a minute (272p).
 
 ## Open problems
 0a. **Page hashing replaced by write marks (build 189, state `b`, emulator only so far):** guest stores clear a per-page byte
