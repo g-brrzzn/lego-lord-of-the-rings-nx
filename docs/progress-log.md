@@ -4988,3 +4988,22 @@ pegou, é coisa de 1 frame e tal. ademais, pode analisar e seguir". One handheld
 - **Restaged 274p without the A/B** (Gabriel, 9 December: "não quero testar mais da mesma coisa, por mim parece provado"):
   `env.txt` c0ff009b = plain settings + `LSWTCS_SDIO=1`, `LSWTCS_GLHISTORY=30`, `LSWTCS_GLWAITMS=50`; play as he likes, ZL + ZR
   after a pop. Write batching stays the default on the card-time evidence; the stall link is recorded as suggestive.
+
+## Memory review from the logs we have (Gabriel chose "Memória primeiro", 9 December 2026); no build
+
+- **273p's heap over the session:** in use 1,935 MB at replay 150, 2,552 MB when the boot queue finished (3,192 programs built,
+  ~350 of them in use: about +475 MB for programs, +100 MB render targets, +42 MB textures), 2,880 MB at most later (textures up
+  to 191 MB, render targets 166 MB); free 205-280 MB from replay ~6,000.
+- **Program eviction works by reuse, not by the free figure:** 3,777 programs deleted (most built from the saved list and never
+  drawn, "idle since replay 0"), and "heap now" equals the figure before every time. Known since runs 415-426: rpmalloc keeps the
+  freed memory for reuse and never hands it back to newlib, so `lsw_heap_free_mb` cannot rise; a third compile round grew 6.5x
+  less. The 1,331 "not compiled (low memory)" are the saved-list prebuild stopping at `LSWTCS_GLKEEPMB` (512), by design.
+- **Who holds the rest** (build 253's `[BIGSITES]`): the 360's memory 598 MB, Mesa's mirror of it 553 MB, textures and render
+  targets ~350 MB, thread stacks ~200 MB: structural, no leak.
+- **Does it matter now?** Program waits were 4 % of 273p's hitch time (1.9 of 48.9 s; 71 % is outside our replay, in the
+  game's loads; `tools/hitch_causes.py`). Since build 253 the free heap levels off instead of falling: 265p 231 MB minimum,
+  267p 258 (25 min), 268p 334 (32 min), 270p 501, 273p 205. The crashes at ~100-150 MB free (237p, 251p) were before the XMA
+  contexts went on demand. So: no urgent memory problem; the risk left is a long session meeting a heavy area.
+- **Cheap headroom if needed:** prebuild only the current level's saved programs plus the first part of the order list,
+  instead of all ~3,190 (most are deleted unused later): ~300-400 MB less at the peak and ~50 s less boot worker time, at the
+  price of more first-visit program waits. A switch for a later console A/B, not built.
