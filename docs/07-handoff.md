@@ -12,6 +12,19 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   in-order pack reads. Emulator: reader 31.8 s from files -> 1.3 s from the pack. **Staged: 271p** (migrate on): two launches
   handheld, the second should boot much faster. If it does: MIGRATE on by default; then consider removing the old folders
   (a rename is one write; deleting is thousands). Docked stuck submits still never measured with writes.
+- **Plan for the next console test (9 December, proposed to Gabriel; replaces 271p's two-launch request if he agrees):**
+  1. **Boot A/B over launches** (as TCS's `LSWTCS_BOOTAB`, log141): the first launch migrates; then launches alternate reading
+     the old files and reading the packs (a counter file on the card), 5-6 launches to the open world, ~1.5 min each. Paired
+     launches because TCS's boot stall varied 20x between launches at the same reads (run131). Answers: the reader's time and
+     frame 300 (sure to drop), and whether the boot's stuck submits follow the reads (TCS: no, at 1,962 files).
+  2. **A census of what we still write in play** (`[SDWRITES]` a minute by site: `order.bin`, `levels.bin`, `bopool.bin`, hwprof,
+     logs, `lsw_nvc0.bin`, the packs): the A phases' last stuck submits sat in loads; see what is left to batch.
+  3. **Play ~10-15 min handheld with one in-session A/B** for the 30 frames/s goal. Candidate: `LSWTCS_GLPIPE=1` (two frames in
+     flight, TCS console median 39.7 -> 35.8 ms; one frame more input latency: Gabriel's call; check in the emulator first).
+  4. Optional ~10 min docked: stuck submits docked, and docked frames/s (not measured since 237p).
+  Meanwhile, without the console: price the sky pass (`tools/glpass_sum.py`, docs/08 E5) and pick E1's first native functions.
+- **`docs/09-for-tcs-and-playbook.md` (new):** the list of what LOTR found that TCS and the playbook could use; add to it at each
+  measured gain or new technique (Gabriel, 9 December). Written there only when he asks.
 
 - **Build 270 (progress log):** the shader caches packed into one append-only file each (`sd_pack.cpp`; Mesa via a link
   wrap, ours in `program_list_save` and the boot reader), off by default (`LSWTCS_SDPACK=1`). Console 269p (short,

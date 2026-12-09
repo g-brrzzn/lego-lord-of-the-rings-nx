@@ -17,6 +17,8 @@ Read these first, in order:
    the progress log's end; update it at each hand-over.
 11. `docs/08-plan-30fps-handheld.md`: the plan for Gabriel's goal (30 frames/s stable in handheld, GPU <= 460.8 MHz): budget
    per chain, GPU (resolution, adaptive, vertex fetch), turn and main-thread CPU cuts, order.
+12. `docs/09-for-tcs-and-playbook.md`: what LOTR found that TCS and the recomp playbook could use. Add an entry at every
+   measured gain or new technique; port only when Gabriel asks.
 
 ## What this project is
 

@@ -1,0 +1,30 @@
+# What LOTR found that TCS and the recomp playbook could use (kept from 9 December 2026)
+
+Gabriel (9 December 2026): "vai sempre anotando os teus aprendizados e documentando, depois um dia passamos as melhorias para o tcs
+e para o recomp playbook". This file is that list. Nothing here is written to `$TCS_ROOT` or `$PLAYBOOK_ROOT` until he asks.
+Each entry says what it is, the evidence and its strength, where it lives here, and where it would go. Add an entry whenever a
+change measures better on the console or a technique finds something; update its status when the evidence changes.
+
+Status words: **measured** (console, 90 % interval clears 0), **suggestive** (console, not shown), **emulator** (works, speed not
+measured), **method** (an analysis or test technique).
+
+## For TCS (same runtime, same Mesa 20.1, same card)
+
+| # | What | Evidence | Here | TCS today |
+|---|---|---|---|---|
+| T1 | **Shader-cache writes packed** into one append-only file per cache (Mesa's GLSL entries through `-Wl,--wrap=disk_cache_put,--wrap=disk_cache_get`; our saved programs in `program_list_save`); zlib level 1, CRC per record, 256 KB appends every 15 s and on HOME; torn tail cut at open | **measured** (270p, handheld A/B, a new player): stuck GPU submits 0.59 against 4.29 s a minute (+3.70 s, 90 % +2.44 .. +4.95), outside loads 0.02 against 3.57; 502 entries in 3.4 s of appends against 476 files in 134 s | `sd_pack.cpp`, build 270-271; progress log "Console 270p" | log141's `glprogs2/pack.bin` is a *read* pack, rewritten whole, off by default; new programs and Mesa's entries are still one small file each. TCS has slow submits in 42 of 43 handheld sessions |
+| T2 | **The old files moved into the packs as they are read** (`LSWTCS_SDPACK_MIGRATE`), a 512 KB read-ahead for in-order pack reads, headers scanned in 256 KB reads | **emulator** (runs 507-510: reader 31.8 s -> 1.3 s for 2,007 programs); console 271p staged | `sd_pack.cpp`, `gl_backend.cpp` `read_list` | log141 wrote its pack on `bg_files` on core 3, which never finished on the console (run131); LOTR's `bg_files` is on core 1 and the appends completed in 270p |
+| T3 | **A flat card folder costs more per file as it grows**: the boot reader's time per saved program went 16 -> 34 ms as `glprogs2` went 2,014 -> 3,184 files (109 s at 269p) | **suggestive** (across sessions, the reader thread not profiled) | progress log "Console 270p", recipe 61 | TCS's `glprogs2` has the same layout (1,962 files in run131: 25-30 s) |
+| T4 | **Small-file writes drive the handheld stuck submits** (the GPU idle, a zero-timeout fence query blocked too: the GPU service as a whole stuck); appends to one file barely do | **measured** for the shader caches (T1); 268p per-minute dose-response; 269p `LSWTCS_SDSTRESS` one round each | `[KICKWATCH]` (build 268), `log_async.cpp` SDSTRESS | TCS closed its slow submits as "a known handheld issue"; its run131 showed boot *reads* do not cause them (20x variation at the same reads). Both fit: writes, not reads |
+
+## For the recomp playbook (game-neutral)
+
+| # | What | Evidence | Here | Playbook guide |
+|---|---|---|---|---|
+| P1 | **Never write many small files on the Switch's SD card while the GPU works**: pack caches into append-only files, batch the writes, flush on focus loss | T1, T4 | `sd_pack.cpp` | 07 (GPU, video, caches) |
+| P2 | **Provoke the suspect on purpose, in timed phases, where nothing else happens** (`LSWTCS_SDSTRESS`: none / small files / appends) before believing a per-minute correlation | **method** (269p) | recipe 59, `log_async.cpp` | 05 (triage) or 11 |
+| P3 | **A system service that stops answering**: report every channel's last fence while a submit hangs; a zero-timeout query that blocks too means the service, not the GPU; then line up our own resource use per minute beside it | **method** (268p) | recipe 59, `tools/hwprof_nvcalls.py` | 07 |
+| P4 | **In-session A/B of a write path** (phase A one way, phase B the other, 60 s each), the report binned by log position when the phase lines carry no frame number; check the phases are matched on what drives the metric before reading it | **method** (270p) | recipe 61, `tools/sdpack_report.py` | the A/B section |
+| P5 | **A cache format change: cold/warm pairs, on and off, then over the old format**, counting entries written, read back, compiled again | **method** (runs 499-510) | recipe 60 | 07 |
+| P6 | **A "new player" mode** (`LSWTCS_NEWPLAYER=1`: empty caches in a folder of their own, the real ones untouched; `=2` keeps it for a warm second run): the first-session experience on demand, on the console and the emulator | **method** (build 262) | `gl_backend.cpp` `new_player_setup` | 05 or 07 |
+| P7 | **One cost lined up across every archived session** when it depends on something that only grows (a cache folder): finds growth faster than the count | **method** (270p) | recipe 61 | analysis section |
