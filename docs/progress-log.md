@@ -4749,3 +4749,9 @@ Prologue, the open world at night (WeatherTop, Bree, Trollshores), WeatherTop A,
   entry on the compiling thread and `program_list_save` one `.glsl3` on the background thread, each as a temp file and a rename
   (the program binary cache is off by default). Fix options if writes are shown: hold new cache entries in RAM and write them in
   a trickle or at a quiet moment; pack them into one append-only file as `lsw_nvc0.bin` does (TCS's pack, log141, was for reads).
+- **Crash hunt for run 493 (side session, 9 December):** 14 emulator runs of build 269 (6 plain `level`, 8 with
+  `LSWTCS_LOTR_NAMECHECK=1`), 0 crash lines and 0 `[NAMECHK] BAD`; with 268b's that is ~17 clean runs against one crash. Not
+  reproduced; stopped at the run limit. Kept: the name check (`lotr_game_hooks.inc`, hand hook on `sub_8249A1D8`, off by default:
+  walks the lookup's hash chain and prints the owner, the entry and its neighbours on the first bad name pointer), and
+  `lotr_fn_counts.inc` regenerated without that function (recipe 56). Archived `private/runs/run496-build269-namecheck-level8`.
+  Turn it on in a console test env if the crash shows again.

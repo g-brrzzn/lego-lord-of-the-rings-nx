@@ -1119,3 +1119,46 @@ PPC_FUNC(sub_824D4EB8) {
         fflush(stdout);
     }
 }
+
+// Hunt for the intermittent corrupted-game-data crash (run 493: sub_8242D760 read a garbage name pointer from a resource hash
+// table entry; sub_8249A1D8(r3 resource, r4 out, r5 name) is the lookup). LSWTCS_LOTR_NAMECHECK=1 (off by default): before the
+// lookup, walk the same 64-bucket chain and validate each entry's name pointer (entry+116, entries 160 bytes from [[r3+564]+80],
+// chains 16-bit [[r3+564]+84]); on the first bad one print the owner, the entry and its neighbours' words, the frame and the
+// calling thread. Mode 2 also prints the first 40 good lookups (what a good pointer looks like).
+extern "C" PPC_FUNC(__imp__sub_8249A1D8);
+static bool lotr_name_ptr_ok(uint32_t p) { return p >= 0x82000000u && p < 0xA0000000u; }
+PPC_FUNC(sub_8249A1D8) {
+    static const int mode = [] { const char* e = getenv("LSWTCS_LOTR_NAMECHECK"); return e ? atoi(e) : 0; }();
+    if (mode) {
+        const uint32_t owner = ctx.r3.u32, lr = (uint32_t)ctx.lr, name = ctx.r5.u32;
+        static std::atomic<int> nbad{0}, ngood{0};
+        if (owner && lotr_name_ptr_ok(owner) && nbad.load() < 6) {
+            const uint32_t tab = PPC_LOAD_U32(owner + 564);
+            if (lotr_name_ptr_ok(tab)) {
+                const uint32_t chain = PPC_LOAD_U32(tab + 84), ents = PPC_LOAD_U32(tab + 80), count = PPC_LOAD_U32(tab + 76);
+                if (chain && lotr_name_ptr_ok(ents) && lotr_name_ptr_ok(chain)) {
+                    uint32_t h = 0x811C9DC5u;
+                    for (uint32_t q = name; lotr_name_ptr_ok(q); ++q) { const uint32_t c = PPC_LOAD_U8(q); if (!c) break; h = (h ^ (c | 0x20 * (c >= 'A' && c <= 'Z'))) * 0x01000193u; if (q - name > 255) break; }
+                    int idx = (int16_t)PPC_LOAD_U16(tab + 2 * (44 + (h & 63))); int steps = 0;
+                    while (idx != -1 && steps < 4096) {
+                        const uint32_t e = ents + (uint32_t)idx * 160u, np = PPC_LOAD_U32(e + 116);
+                        bool bad = !lotr_name_ptr_ok(np);
+                        if (!bad) { const uint8_t c0 = PPC_LOAD_U8(np); bad = c0 < 0x20 || c0 > 0x7E; }
+                        if (bad) {
+                            if (nbad++ < 6) {
+                                printf("[NAMECHK] BAD name ptr %08X: owner %08X tab %08X ents %08X chain %08X count %u idx %d step %d entry %08X lr %08X sid %d frame %u lookup '%.40s'\n", np, owner, tab, ents, chain, count, idx, steps, e, lr, g_sched_id, PPC_LOAD_U32(0x82F50210u + 5028u), lotr_name_ptr_ok(name) ? (const char*)(base + name) : "?");
+                                for (int d = -1; d <= 1; ++d) { const uint32_t ee = e + d * 160; printf("[NAMECHK]   entry%+d %08X:", d, ee); for (int w = 0; w < 40; ++w) printf(" %08X", PPC_LOAD_U32(ee + w * 4)); printf("\n"); }
+                                int badn = 0; for (uint32_t i = 0; i < count && i < 100000; ++i) { const uint32_t p2 = PPC_LOAD_U32(ents + i * 160u + 116); if (!lotr_name_ptr_ok(p2)) ++badn; }
+                                printf("[NAMECHK]   %d of %u entries have bad name pointers\n", badn, count); fflush(stdout);
+                            }
+                            break;
+                        }
+                        idx = (int16_t)PPC_LOAD_U16(chain + 2 * idx); ++steps;
+                    }
+                    if (mode == 2 && ngood++ < 40) { printf("[NAMECHK] ok owner %08X tab %08X ents %08X count %u lookup '%.40s' lr %08X\n", owner, tab, ents, count, lotr_name_ptr_ok(name) ? (const char*)(base + name) : "?", lr); fflush(stdout); }
+                }
+            }
+        }
+    }
+    __imp__sub_8249A1D8(ctx, base);
+}
