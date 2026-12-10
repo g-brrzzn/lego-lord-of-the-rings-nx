@@ -218,7 +218,7 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   equal). The farclip is the projection's far plane, not a CPU cull: the cap clipped the sky (Gabriel's "black circle", shot_5758 in
   state `.`). Off everywhere. Fewer objects would need the game's culling or spawn counts (crowd size: spawner +92, not reached).
 - **Visual notes from Gabriel (7 December):** foliage and capes jagged (no AA at 3/4 scale; alpha-to-coverage or post AA would cost
-  GPU); a white disc beside the "Press B to grow a plant" prompt (unknown); black cutscenes (sessions 1-2) still not located.
+  GPU); black cutscenes (sessions 1-2) still not located.
 - **On the card: 239p play build (progress log "Build 239"):** 238's eviction + unused preloaded programs evicted too, preload floor
   back to 512 MB, `[SPLIT]` (1 <-> 2 views) and `[PADS] player 2 pressed Start` lines, frames.log `# views N`. Split screen in
   session 1: 18.5 against 33 frames/s (draws doubled). Read per view count next time.
