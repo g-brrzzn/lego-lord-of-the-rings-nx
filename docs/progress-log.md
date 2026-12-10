@@ -5138,3 +5138,28 @@ faça o que achar melhor nessa build" (visual-change candidates accepted).
   draws..present, CPU per chain (`[THREADCPU]`); `tools/bench_report.py` for the open world's prices; captures per state for
   Gabriel; across sessions against 273p: ns per guest call and main/sched 7/sched 1 CPU (order, toggles, profile), heap and
   program waits (the cap). Kept: `keep/LEIA-ME-276p.md`.
+
+## Console gameplay 277p (Gabriel, 9 December 2026, handheld, 662 s; `private/runs/console-play-build277p`)
+
+States default / `c` / `9` every 15 s, 44 windows (3 dropped for a gap over 1 s: captures, the bench); one mark at ~272 s in the
+open world (Trollshaws), then the GPU bench's 6 rounds; 2 captures (9245 default, 20599 `c`).
+- **5/8 scale (`9`) against 3/4 (`6`): +7.5 % frames/s (90 % interval +1.4 to +13.5 %), shown** (33.97 against 31.61, n=14 each,
+  `ab_windows.py --skip-gaps 1.0`, windows with 20+ frames of 1900+ draws). `[GLSPAN]` medians: GPU draws..present 21.0 against
+  26.9 ms, idle gap 6.6 against 0.6 ms, but swap-to-swap p50 27.8 against 27.7: the median frame is unchanged, the gain is in the
+  slow frames. At 5/8 the GPU waits 6.6 ms a frame: the CPU chain holds the median. CPU per thread unchanged (main 23.7 / 24.5).
+  A visual trade (Gabriel chose 3/4 in gameplay 25), so it stays a letter until he decides.
+- **`c` (PS 4AC0A42C not drawn): -0.8 % (-12.6 to +10.9 %), not shown;** GPU draws..present 26.8 against 26.9 ms. 944-15,908 draws a
+  window skipped, no frame saving at 3/4 in this play: the 4.2-4.6 ms of gameplay 15 (full scale, another scene) does not carry over.
+  Dropped as a candidate; the letter stays for tests.
+- **GPU bench in the open world (`bench_report.py`, 6 rounds, plain 25.8 ms; plain again +2.45 ms median, range -0.1 to +7.3):**
+  pixels off -13.8 ms, trivial pixel shaders -11.0, **resolve copies off -5.2 (range -6.7 to -3.0: every round)**, resolves off
+  -3.9, textures unbound -2.1; specialisation, quads, stamps, clears within the noise. The frame is pixel-bound (resolution and
+  pixel shader cost) and the resolve copies the hand-over cannot replace are the one non-pixel item clear of the noise.
+- **Across sessions, against 273p (`THREADCPU` default state, the same first 300 s):** main 24.8 / 24.9 ms a replay, sched 7
+  15.7 / 15.8, sched 1 7.4 / 7.8, all guest 55.9 / 55.6 ms, ns per guest call 234 / 230: **the hot order, the flush toggles
+  compiled out and the retrained PGO show no CPU change** (within the noise; recipe 40).
+- **The prebuild cap (600 programs at boot):** heap free at the end 436 MB against 279 MB in 273p; 0 programs refused for low
+  memory against 1,331; hitches after 60 s with a program build of 30+ ms 6 (394 ms) against 12 (2,969 ms) in a session 1.5 times
+  longer; all hitches 81 in 662 s (27.2 s, captures and bench included) against 79 in 431 s (47.8 s). The cap stays (default).
+- **Next:** (1) Gabriel's call on 5/8; (2) the resolve copies (~5 ms GPU): which ones the hand-over refuses (`[HANDOVER] no:`
+  lines, 7 kinds) and whether they can be handed over or done at scale; (3) at 5/8 the CPU chain holds the frame again.

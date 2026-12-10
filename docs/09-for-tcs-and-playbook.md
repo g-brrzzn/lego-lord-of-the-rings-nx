@@ -37,3 +37,7 @@ measured), **method** (an analysis or test technique).
 | P9 | **Card traffic census at libnx's own calls** (`-Wl,--wrap=fsFileRead,fsFileWrite,fsFsCreateFile,fsFsRenameFile,fsFsDeleteFile,fsFsOpenFile,fsFileFlush`): per thread and minute, from any library (newlib, Mesa, the guest's file layer, logs); enabled after env.txt is applied | **method** (build 272) | `sd_io.cpp` `LSWTCS_SDIO` | 05 or 07 |
 | P10 | **Samples on a function's first instruction measure code fetch**: count them before calling the first instruction (a counter, a stack store) a hot spot. 273p: 9.6 % of the main thread's guest code; the "hot" counter load was 83 % at instruction 0 | **method** (recipe 63) | `docs/06` 63 | - |
 | P11 | **A generated-code change silently drops the PGO profile of every function it touches** when warnings are off (`-w`): check one unit without `-w` (recipe 64) and retrain if needed. LOTR 276: a header change (four inline methods made empty) dropped the profile of 30 % of a unit's functions | **method**, LOTR 276p (381 -> 0 after retraining) | `docs/06` 64 | - |
+
+- **(277p, 9 December 2026)** In-session 5/8 against 3/4 internal scale on a pixel-bound handheld frame: +7.5 % frames/s (90 %
+  interval +1.4 to +13.5 %), the median frame unchanged and the gain in the slow frames; a prebuild cap at boot (600 of ~3,200
+  saved programs) freed ~150 MB with fewer compile hitches. Both apply to TCS if its handheld frame is pixel-bound; ask first.
