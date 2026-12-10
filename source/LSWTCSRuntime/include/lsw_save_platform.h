@@ -7,7 +7,7 @@
 namespace lsw_save {
 // Keep this identity identical in the HOME launcher and native account saves.
 // LOTR build 279: LOTR's own save container (0x05 "LOTR"). Up to build 278 LOTR used TCS's ID below, so both games shared one
-// container and each listed the other's saves (Gabriel, 9 December 2026). save_switch.cpp moves LOTR's packages out of it.
+// container and each listed the other's saves (the maintainer, 9 December 2026). save_switch.cpp moves LOTR's packages out of it.
 constexpr uint64_t application_id = 0x054C4F5452000000ull;
 constexpr int64_t data_bytes = 16ll << 20;
 constexpr int64_t journal_bytes = 16ll << 20;

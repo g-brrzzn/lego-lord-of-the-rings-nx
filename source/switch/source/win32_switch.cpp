@@ -772,8 +772,8 @@ void map_full(const PadState& pad, u64 b, XiState& st) {
     st.lt = (b & HidNpadButton_ZL) ? 255 : 0;
     st.rt = (b & HidNpadButton_ZR) ? 255 : 0;
     const HidAnalogStickState l = padGetStickPos(&pad, 0), r = padGetStickPos(&pad, 1);
-    // Right stick pitch: TCS inverts it (user's choice 2026-10-11). LOTR (build 246, Gabriel 7 December 2026: the camera's Y came
-    // inverted and he does not like it) passes it through as the 360 pad gives it; LSWTCS_INVERTY=1 inverts it again (and =0 turns
+    // Right stick pitch: TCS inverts it (user's choice 2026-10-11). LOTR (build 246, the maintainer 7 December 2026: the camera's Y came
+    // inverted, which was unwanted) passes it through as the 360 pad gives it; LSWTCS_INVERTY=1 inverts it again (and =0 turns
     // TCS's inversion off). Clamped so -(-32768) cannot overflow.
 #ifdef LSW_GAME_LOTR
     static const bool invert_y = [] { const char* e = getenv("LSWTCS_INVERTY"); return e && e[0] == '1'; }();
@@ -936,7 +936,7 @@ DWORD WINAPI nx_xinput_get_state(DWORD slot, void* out) {
     // The layout changes only while no face button of player 1 is held, so a held button never turns into another. Hold L + R and
     // press Minus for the next layout ([PADLAYOUT]). Player 2 follows player 1's layout, single Joy-Cons too (log71).
     if (slot == 0) {
-        // LOTR build 268: auto is the default (Gabriel, 8 December 2026: the menus' confirm button as on the Switch, as in TCS, whose
+        // LOTR build 268: auto is the default (the maintainer, 8 December 2026: the menus' confirm button as on the Switch, as in TCS, whose
         // player profile sets auto); LSWTCS_PADLAYOUT=position gives back the old default.
         static int layout = [] {
             const char* e = getenv("LSWTCS_PADLAYOUT");

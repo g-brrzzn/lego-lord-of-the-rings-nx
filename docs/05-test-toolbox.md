@@ -1,6 +1,6 @@
 # Test toolbox (emulator)
 
-1 December 2026. Gabriel asked for short test kinds, used when a question needs them, not as a routine.
+1 December 2026. The maintainer asked for short test kinds, used when a question needs them, not as a routine.
 **Rule: pick the shortest kind that answers the question.** The long scripted route and console sessions stay for what only
 they can answer (console speed, the real picture end to end, long sessions).
 

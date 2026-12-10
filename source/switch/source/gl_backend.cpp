@@ -411,7 +411,7 @@ bool egl_init() {
     // programs persist on the SD card, so a program is compiled once per console, not once per
     // launch. Must be set before the screen is created. Ignored by the stock switch-mesa.
     // Build 254: LOTR's own folder (sdmc:/lotr/mesacache), made here. It was TCS's sdmc:/lswtcs/mesacache, shared with that port:
-    // on Gabriel's card its lsw_nvc0.bin held 3,705 translations (14.4 MB, about half of them used by LOTR), which filled the
+    // on the maintainer's card its lsw_nvc0.bin held 3,705 translations (14.4 MB, about half of them used by LOTR), which filled the
     // 16 MB in-memory table at boot ([NVC0DEDUP] 16383 KB kept), so the ~1,150 new translations of each session were never kept
     // nor saved ([NVC0DISK] 0 saved) and were made again every session. In the emulator the folder did not exist at all (nothing
     // made sdmc:/lswtcs), so neither cache wrote. MESA_GLSL_CACHE_DIR in env.txt still wins (the old folder: sdmc:/lswtcs/mesacache).
@@ -4942,8 +4942,8 @@ void core3ab_tick() {
     lsw_guest_nocore3_set(phase);
     phase_t0 = now; n0 = n; ns0 = ns; frames0 = g_frames_posted;
 }
-// Build 267: LSWTCS_MIXAB=seconds, one console session instead of three (Gabriel, 8 December: "não dá pra fazer uma unica sessão
-// A/B/C que fica trocando?"). Four phases in turn, each N seconds: A cores 0-3 + compile worker 1 on (the default), B cores 0-2 +
+// Build 267: LSWTCS_MIXAB=seconds, one console session instead of three (the maintainer, 8 December: could one session switch
+// between A/B/C instead?). Four phases in turn, each N seconds: A cores 0-3 + compile worker 1 on (the default), B cores 0-2 +
 // worker 1 on, C cores 0-3 + worker 1 idle, D cores 0-2 + worker 1 idle. Each phase's end prints [MIXAB] with its replays (to bin [HITCH]
 // lines by replay), frames and submits of 100 ms or more. Console 265p: submits stuck 0.5-15 s in nvservices, 39.6 s in 12 min,
 // the largest beside worker 1's loading-screen prebuild and a busy guest worker. When the timed GPU bench starts (LSWTCS_GPUBENCH_AT) the cycle stops
@@ -5044,22 +5044,22 @@ void ab_cycle_tick() {
     // Console gameplay 25 (235p, handheld, still view, 3-4 windows a state): * (the G-buffer's tile copies handed over) GPU -1.39 ms
     // (90 %: +-0.54), its resolves -1.22 (+-0.23), frames/s +1.2 % (not shown), captures normal; @ (the free XAudio thread on core 3,
     // 4-core forwarder only) the render thread's replay 40.5 -> 33.0 ms (median; -10.1 +-5.3 mean), frames/s +2.8 % (not shown: the
-    // GPU and the main thread hold the frame). 6 (the 3D scene at 12/16 of each side; gameplay 18: GPU ~42 -> 30.6 ms) by Gabriel's
-    // choice (6 December 2026: "aprovo a resolução 3/4"). All three in the default since build 236;
+    // GPU and the main thread hold the frame). 6 (the 3D scene at 12/16 of each side; gameplay 18: GPU ~42 -> 30.6 ms) by the maintainer's
+    // choice (6 December 2026: 3/4 resolution approved). All three in the default since build 236;
     // LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375 turns them off.
     // < (the CPU at 1224 MHz through clkrst; gameplay 25: +6.1 % frames/s at full scale, shown) in the default since build 237 by
-    // Gabriel's choice (6 December 2026: up to 1224 in handheld, never the docked/boost 1785 behind the player's back; 1020 comes back
+    // The maintainer's choice (6 December 2026: up to 1224 in handheld, never the docked/boost 1785 behind the player's back; 1020 comes back
     // above 70 C). LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6 turns it off.
     // Console 248p (build 248, handheld, open world still at ~6,200 recorded draws): " (every shadow cascade skipped at record)
-    // 16.62 -> 18.63 frames/s (+12 %; render replay 48.8 -> 39.1 ms, the turn's sched 7 33.5 -> 28.3, GPU 33 -> 27); Gabriel prefers the
-    // game without shadows (7 December 2026: "prefiro até esteticamente tirar as sombras do jogo"). In the default since build 249;
+    // 16.62 -> 18.63 frames/s (+12 %; render replay 48.8 -> 39.1 ms, the turn's sched 7 33.5 -> 28.3, GPU 33 -> 27); the maintainer prefers the
+    // game without shadows (7 December 2026: the game looks better without shadows anyway). In the default since build 249;
     // LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6> (or LSWTCS_SHADOWSKIP=0) brings the shadows back.
-    // > instead of < from build 249 (Gabriel, 7 December 2026: "eu aceito o overclock alto agora"): the CPU at 1785 MHz in handheld,
+    // > instead of < from build 249 (the maintainer, 7 December 2026: the high overclock is accepted now): the CPU at 1785 MHz in handheld,
     // 248p +27.7 % frames/s in the open world (shown); back to the configuration's clock above 70 C (LSWTCS_CPUCLK_MAXC).
     // LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6<" = the 1224 MHz default of builds 237-248.
-    // | in the default from release 0.1.0 (Gabriel: "use a release com o maximo de performance"): console 249p second session +5.7 %
+    // | in the default from release 0.1.0 (the maintainer: "use a release com o maximo de performance"): console 249p second session +5.7 %
     // (21.2 / 21.3 against 20.1 frames/s, open world still); the water loses its reflection.
-    // 9 (5/8 scale) instead of 6 from build 278 (Gabriel, 9 December 2026: "deixa como padrão tudo que aumentou fps"): console
+    // 9 (5/8 scale) instead of 6 from build 278 (the maintainer, 9 December 2026: every change that raised frames/s goes in the default): console
     // 277p +7.5 % frames/s (90 %: +1.4 to +13.5), GPU draws..present 26.9 -> 21.0 ms. LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6>"|
     // = the 3/4 default of builds 236-277.
     static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1i375@*9>\"|");

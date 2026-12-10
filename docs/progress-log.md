@@ -477,7 +477,7 @@ Every run and decision, in order. Append; never shorten (the full history is par
   (console 92F69629F9491D94, emulator 23CA12DCABE28CCB), 8 bytes at 0x662F2A67 = CF 13 3D D6 05 94 A0 3C on the console vs
   FB FF FF FF 10 20 00 00 in the PC file. Those console bytes occur in none of the six DATs (full scan).
 - **Cause (evidenced, not yet confirmed by a recopy):** the card's copy of GAME.DAT is damaged near its end. Our read path
-  is the same one TCS uses on the console for its game.DAT past 2 GB. Gabriel to delete and recopy GAME.DAT (and compare
+  is the same one TCS uses on the console for its game.DAT past 2 GB. The maintainer to delete and recopy GAME.DAT (and compare
   the other DATs: PowerShell hash compare given in chat).
 - **Fingerprint check at boot** (`platform_switch.cpp`, `lsw_switch_check_game_files`): FNV-1a 64 of the first and last
   64 KB of each GAME*.DAT against the World release's values; a mismatch shows the "Damaged game files" screen naming the
@@ -860,7 +860,7 @@ Every run and decision, in order. Append; never shorten (the full history is par
 - **Console test "gameplay 7" staged** (build 184, handheld, same script; no cycle). `LSWTCS_ABTOGGLE=MPSHBIkwregdqna`: the tester captures a view with the grey band, toggles state `a` (hold L + R, click the left stick), waits ~10 s, captures again, and toggles back. At least 8 minutes of free play (the sound must last). `LSWTCS_GLDUMPPS=auto`; `GLDUMPAT` off. Package: NRO `24991004`, env `652857b7`, ELF `private/console/keep/lotr-build184-m0.elf`.
 
 ## Runs 230-233 (30 November 2026, emulator, builds 184-186): performance candidates before gameplay 7
-Gabriel asked to try performance before the console test. He accepts the emulator's relative performance as a screen, as an in-run A/B (states alternating every 15 s in one run); the console confirms.
+The maintainer asked to try performance before the console test. The emulator's relative performance is accepted as a screen, as an in-run A/B (states alternating every 15 s in one run); the console confirms.
 - **What LOTR already has of TCS's measured gains:** the fast address fold (`LSW_ADDR_FOLD_FAST` in `output_nv`), guest memory without volatile with `-fno-strict-aliasing`, game code at `-O3`, saved shader caches, resolve hand-over, the measured A/B state. **Missing: PGO** (TCS: main thread about 11 % faster). The PGO build and streaming code are here (`LSW_PGO`, `lsw_pgo.cpp`); `tools/pgo_merge.py` copied from TCS; `tools/build_switch.sh` takes `LSW_BUILD_DIR` (PGO in `build/switch-pgo`). A first instrumented build was stopped at 2 %: PGO goes last, after the code it trains on stops changing.
 - **Run 230 (build 184, A/B `W`, the walk off the turn for large IBs):** frames stopped at 15 s, right after `W` came on (replay 477). `[WALKOFF]`: a walk never ended, its walker off the turn, and the tile backlog showed a garbage value (`W` leans on TCS's tile worker). The run was cut. `W` rejected for LOTR.
 - **TCS state `E`** (aged pages hashed one frame in 4) not tried: it caused shimmer in TCS for a gain within noise.
@@ -905,7 +905,7 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   - In-session A/B every 15 s: `MPSHBIkwregdqn` / `+X` / `+l`.
   - Package: NRO `4d9d9f67`, env `28a4901b`, ELF `private/console/keep/lotr-build187-m0.elf`.
 - **PGO:** the instrumented build of 187 (`build/switch-pgo`, `-DLSW_PGO=generate`, NACP `0.0.1-pgo`) is building. Its training package (`private/console/sd-pgo`, `stage-pgo.json`, `profiles/lotr-console-pgo.env`: the scripted route then 8+ minutes of play, no captures or A/B) goes to the console after gameplay 7.
-- **Changed plan (Gabriel: one session instead of two):** gameplay 7's speed-independent checks (the sound over a long session, the grey band with the state-`a` toggle and the composite dumps) go into the PGO training session, on the instrumented build. The performance A/B (`X`, `l`) moves to the session after it, on the PGO-optimized build, because the instrumented build is ~50 % slower and adds its own counters to every function. `profiles/lotr-console-pgo.env` carries both. `stage-pgo.json` stages into `private/console/sd`, replacing build 187's normal package, whose ELF stays kept as `lotr-build187-m0.elf`.
+- **Changed plan (the maintainer: one session instead of two):** gameplay 7's speed-independent checks (the sound over a long session, the grey band with the state-`a` toggle and the composite dumps) go into the PGO training session, on the instrumented build. The performance A/B (`X`, `l`) moves to the session after it, on the PGO-optimized build, because the instrumented build is ~50 % slower and adds its own counters to every function. `profiles/lotr-console-pgo.env` carries both. `stage-pgo.json` stages into `private/console/sd`, replacing build 187's normal package, whose ELF stays kept as `lotr-build187-m0.elf`.
 - **PGO instrumented build** (`build/switch-pgo`, `-DLSW_PGO=generate`, NACP `0.0.1-pgo`): full build ~65 min with 2 jobs; NRO 88.9 MB (normal: 59.6), ELF 290 MB.
 - **Run 236 (instrumented, emulator):** boots and reaches the level, no crash, level ~14.5 frames/s (normal build ~16.5-17 in the emulator). Host heap at the end 2,828 MB in use, 319 MB free (as the normal build).
   - **No counts written:** `[PGO] cannot open sdmc:/lswtcs/pgo/...stream.tmp`. `lsw_pgo.cpp` (from TCS) makes only the last folder level, and a card without TCS's `sdmc:/lswtcs` has none. The training session would have been lost.
@@ -939,7 +939,7 @@ Gabriel asked to try performance before the console test. He accepts the emulato
 - **`[POSTALPHA]` for format 5** (k_16_16_16_16, host RGBA16 SNORM = value / 32, scaled back): the alpha of the 640x360 copies.
 - **`post_<dest>_r<replay>_rgb.png` / `_a.png`:** pictures (at most 640x360) of each float resolve source of at least 640x360: the HDR scene and the two half-size copies, RGB as v / (1 + v) and alpha as grey 0...1, orange 1...2, red > 2, blue < 0, magenta NaN. They show whether the band is already in the scene or comes from the blur amount.
 - PGO-use build done (exit 0, NRO 63.9 MB). The build passes `-w`, so a missing mismatch warning proves nothing; the profile is in use: `gl_backend.o` has 60 `.text.hot` sections in `build/switch-pgo`, 0 in `build/switch`.
-- **Gabriel: polish in the emulator before the next console session.** The emulator judges crashes and relative speed (in-run A/B), not the picture (open problem 2).
+- **The maintainer: polish in the emulator before the next console session.** The emulator judges crashes and relative speed (in-run A/B), not the picture (open problem 2).
 - **`LSWTCS_GLRESOLVECPU=1` (emulator only, off by default; `gl_rt.inc do_resolve`):** on Ryubing a GPU-side read of a render target sees a stale, cropped picture while `glReadPixels` of its framebuffer is right (runs 99-120). This copies each 1x resolve through the CPU: `glReadPixels` of the source (colour as float RGBA, depth as float), the copy's multiplier, `glTexSubImage3D` into the destination; no hand-over; MSAA copies keep the blit. `[RESOLVECPU]` counts them. If the emulator then shows the level's final picture, the grey band can be worked on there.
 - **Run 238 (normal build 188, `lotr_gameplay2.txt`, `LSWTCS_GLRESOLVECPU=1`, 612 s):** script done, no crash; `abtoggle` at the 4 planned points ([ABTOGGLE] presses 1-4), 5 captures.
   - The composite's output (`dumpps_*_1B9B267C`) is now the whole level picture in the emulator, grey band included, as on the console; the final shot is still the 320-column crop (some GPU-side read is left in the present path).
@@ -947,7 +947,7 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   - State `a` leaves the band as it is.
   - `[POSTCONST]` of `1B9B267C`: c0 = (1, 0, 0.2, 0), c2.z = 1, so the blur factor is f = sat(2 A.a - 1). The 640x360 copy's alpha by band: 0.93 0.68 1.00 0.38 0.30 ... 0.30: the band's rows are fully blurred, the ground sharp.
   - `post_11373000_rgb.png`: **the band is already in the HDR scene**, before any blur; its alpha (1-4, red/orange) comes from one draw.
-- **Reference (Gabriel, YouTube, PC version, the same view):** mountains, the distant army and the towers between sky and ground. The band is a fault, not the game's look.
+- **Reference (the maintainer, YouTube, PC version, the same view):** mountains, the distant army and the towers between sky and ground. The band is a fault, not the game's look.
 - **Runs 239-240 (`tests/scripts/lotr_band.txt`: the level, one capture, done; ~8 min):** dumps by draw index missed (this frame had 3,912 records, not 3,891); by pixel shader (`GLDUMPPS`) they hit:
   - after the fog (`42D7A408`) the scene is right: mountains, army, towers, banners;
   - the distant-mist ring (`4AC0A42C`, 2048x256 DXT5, depth LEQUAL with writes) then paints the flat band over all of it, the elves' helmets included.
@@ -957,7 +957,7 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   - **Run 242: the band is gone** (the mist ring changes the scene's mean 45.141 -> 45.142; mountains, army, towers and banners show). But the depth of field now blurs the whole picture: the 640x360 copy's alpha is 1.0 everywhere (run 238: 0.30 on the ground), and the depth-derived amount (0EA15000) is ~0.19 instead of 1.0. The wrong depth had hidden a second fault in that chain. Lead: `CCD62F8B` also reads a 10x5 RGBA8 texture at 0E56F000 straight from guest memory, and no resolve of the frame writes it (a focus value the game may compute on the GPU).
   - So `LSWTCS_GLDEPTHRESTORE` is **off by default** for now (`=1` on); a band is easier to play than a blurred screen.
 - **`LSWTCS_GLRESOLVECPU=N`:** CPU copies from replay N on (1 = all). They made the boot ~2x slower (run 238: frame 400 at 228 s); a picture test can start them a little before the level. Builds; not yet run.
-- **Test toolbox (Gabriel: short tests for when a question needs them; `docs/05-test-toolbox.md`):** `tools/quick_test.py`
+- **Test toolbox (the maintainer: short tests for when a question needs them; `docs/05-test-toolbox.md`):** `tools/quick_test.py`
   `boot | level | picture | play | perf`, `profiles/lotr-quick.env`, generated scripts `tests/scripts/_quick_<kind>.txt`
   (ignored by Git). New script pieces: `resolvecpu on|off` (CPU resolves from that moment) and `waitdraws ... LOADS=K`.
   Measured once each (normal build 188, emulator):
@@ -974,7 +974,7 @@ Gabriel asked to try performance before the console test. He accepts the emulato
 
 ## Console "PGO training 2" (1 December 2026, build 187 instrumented, handheld) and PGO p2
 
-- Gabriel's second training session on the instrumented build 187 (`2026-12-01_09-26-31`): 302 s, 4,020 replays, no crash; 3
+- The maintainer's second training session on the instrumented build 187 (`2026-12-01_09-26-31`): 302 s, 4,020 replays, no crash; 3
   periodic snapshots to `sdmc:/lotr/pgo/lotr_00001941BA61FB87.stream` (5.1, 6.6, 7.0 MB; 0.86-1.53 s each). Chain swap-to-swap
   p50 by window 70-235 ms (instrumented: counters on every edge, as in gameplay 7).
 - **PGO p2:** `tools/pgo_merge.py private/logs/pgo` on both streams (gameplay 7's and this one) into a fresh `private/pp`:
@@ -984,7 +984,7 @@ Gabriel asked to try performance before the console test. He accepts the emulato
 
 ## Dirty-page tracking (1 December 2026, build 189): the walk hashes only pages written since their last hash
 
-- **Why (Gabriel: the largest gain per step, guest threads in parallel next).** Gameplay 6's heavy band, by turn-holding
+- **Why (the maintainer: the largest gain per step, guest threads in parallel next).** Gameplay 6's heavy band, by turn-holding
   samples (`hwprof`): guest code 53.6 %, our native PM4 walk 31.1 %, other runtime 8.8 %, blocked 5.1 %; page hashing (XXH3
   over 4 KB pages in `gpu_shm_track`) ~13-14 % of the turn. Moving the walk to its own thread did not help (run 232: the main
   thread waits for it anyway, 18 -> 26-29 ms per replay), so the walk's own cost goes first.
@@ -1035,7 +1035,7 @@ Gabriel asked to try performance before the console test. He accepts the emulato
 
 ## Route 1, stage 1 (1 December 2026, build 190): the XAudio thread runs beside the turn (state `m`)
 
-- **Gabriel: go on with the threads in parallel (no console tests for now).**
+- **The maintainer: go on with the threads in parallel (no console tests for now).**
 - **Run 246 (build 189, `quick_test play`, `LSWTCS_IMPCOUNT=1`, `LSWTCS_SPINREAL=1` + `L` from boot, 216 s):** no crash, no
   `[SPINLOCK]` stall, sound to the end (37,506 buffers): real spinlocks work in LOTR (first time). Kernel calls per second in
   the level by scheduler id (the census for route 1):
@@ -1111,11 +1111,11 @@ Gabriel asked to try performance before the console test. He accepts the emulato
 - **Gameplay 8 / 8b restaged with build 191** (supersedes the build 189 staging above, never run): `lotr.nro` = PGO p2
   (`keep/lotr-build191-p2.elf`), `lotr-ref.nro` = no PGO, NACP `0.0.1-r191` (`keep/lotr-build191-r191.elf`, byte-identical to the
   ELF runs 250-252 tested); A/B default / `b` / `bm` / `bmy`, 15 s each; `LEIA-ME.md` in Portuguese with the risk of ordering
-  faults the emulator cannot show. Gabriel cannot test now; it waits on the card.
+  faults the emulator cannot show. The maintainer cannot test now; it waits on the card.
 
 ## The walk once the turn is mostly walks (1 December 2026, builds 192-193): state `b`'s all-clean fast path
 
-- **Gabriel: go on with stage 3 (the GPU threads).** First the numbers: in run 251 (`bmy`) the PM4 walk held the turn 7.7 s of
+- **The maintainer: go on with stage 3 (the GPU threads).** First the numbers: in run 251 (`bmy`) the PM4 walk held the turn 7.7 s of
   every 10 s (ring walks 23,000 a window, guest code between walks 2.3 s). Freeing the GPU worker threads could gain at most that
   2.3 s; the walk itself was the larger lever.
 - **Build 192:** `[GPUWALK]` (with `LSWTCS_GPUPROFLOG=1`): the walk's per-frame breakdown on stdout (walk without recording,
@@ -1141,11 +1141,11 @@ Gabriel asked to try performance before the console test. He accepts the emulato
 - **Gameplay 8 / 8b restaged with build 193** (supersedes the build 191 staging, never run): `lotr.nro` = PGO p2 (NACP
   `0.0.1-p2`, `keep/lotr-build193-p2.elf`, NRO `d75bfa6a`), `lotr-ref.nro` = no PGO (NACP `0.0.1-r193`,
   `keep/lotr-build193-r193.elf`, NRO `fc7cc485`); same A/B (default / `b` / `bm` / `bmy`, 15 s each). `LEIA-ME.md` now says `b`
-  includes the fast path. Waits on Gabriel's console session (handheld).
+  includes the fast path. Waits on the maintainer's console session (handheld).
 
 ## Guest-code speed: stack accesses without the address fold (1 December 2026, build 194)
 
-- **Gabriel: go on with guest-code speed.** Where it goes: the console profile of gameplay 6 (heavy band) is flat on the main
+- **The maintainer: go on with guest-code speed.** Where it goes: the console profile of gameplay 6 (heavy band) is flat on the main
   thread (top function 3.6 %), so only a change to every function counts. The PGO ELF of build 193 has 12.4 M guest-code
   instructions; 643,000 are the address fold's `and #0x9fffffff`, each with a `cmp` and `csel` (plus an `add` for the offset and a
   register-offset access): the fold is about a sixth of the guest code. Stack sites (`ctx.r1.u32 + N`) are ~29 % of the memory
@@ -1179,7 +1179,7 @@ Gabriel asked to try performance before the console test. He accepts the emulato
 
 ## Guest-code speed 2: field accesses fold the pointer once (1 December 2026, build 195)
 
-- **Gabriel: go on.** Where the guest code's time is on the console (gameplay 6's hwprof sample PCs on build 180's ELF,
+- **The maintainer: go on.** Where the guest code's time is on the console (gameplay 6's hwprof sample PCs on build 180's ELF,
   scheds 0, 7 and 10 holding the turn, 194,989 samples, a scratchpad script): 34 % runtime, 66 % guest code; of the guest code's
   samples, 26 % on loads from guest memory (`[base, w, uxtw]`), 19 % in a function's first 20 or last 12 instructions (entry and
   exit), 4.2 % on the fold's `and` plus its `cmp`/`csel`. Guest memory latency is the largest item, and the fold sits on every
@@ -1208,7 +1208,7 @@ Gabriel asked to try performance before the console test. He accepts the emulato
 
 ## Guest-code speed 3: leaf functions without a frame record (1 December 2026, build 196)
 
-- **Gabriel: go on (function entry and exit, 19 % of the guest code's console samples).** In build 195 even a function that
+- **The maintainer: go on (function entry and exit, 19 % of the guest code's console samples).** In build 195 even a function that
   calls nothing saves x29/x30 and sets x29 (`stp x29, x30, [sp, #-N]!; mov x29, sp`), only because the prologue's quantum check
   may call `lswtcs_gil_quantum` (once in 1024 entries).
 - **`tools/passes/quantum_tramp.py` (step 13, ppc_context.h only):** the call becomes `LSW_QUANTUM_CALL()`, an asm statement
@@ -1240,7 +1240,7 @@ Gabriel asked to try performance before the console test. He accepts the emulato
 
 ## Gameplay 9 staged: the new code, PGO's share, and stutter logs (1 December 2026, build 197)
 
-- **Gabriel: test on the console now, with the logs needed, including logs to find where the stutters come from.**
+- **The maintainer: test on the console now, with the logs needed, including logs to find where the stutters come from.**
 - **Stutter logs (build 197, runtime only; the game code is build 196's):**
   - `[HITCH]` (gl_backend.cpp `hitch_note`, `LSWTCS_HITCHMS`): for a replay 100 ms and 1.8x the running normal interval or more
     after the previous one: game frame and swap interval, replay time and its top `g_rp` parts ([GLPROF] names), GPU wait,
@@ -1262,7 +1262,7 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   - `env.txt` (`7fbae868`, 5,498 bytes): `LSWTCS_HITCHMS=100`, `LSWTCS_HWPROF_STALLMS=200`, the same A/B (default, b, bm, bmy,
     15 s each). The 193 builds ignore the new settings.
 - Runs archived under `private/runs/run269-build197hw`, `run270-build197` (LZX, ELF hardlinks).
-- **Gabriel: one session, not three builds.** Restaged as gameplay 9 = build 197 alone (`switch/lotr/lotr.nro`, `60032f7f`);
+- **The maintainer: one session, not three builds.** Restaged as gameplay 9 = build 197 alone (`switch/lotr/lotr.nro`, `60032f7f`);
   `env.txt` restaged (`01eca01e`, 5,472 bytes; only the header comment changed). The A/B of b/m/y stays in-session; the code
   changes (compile-time, no runtime switch) are compared with earlier console sessions by ns per guest call (indicative only).
   PGO's share is left for later: the p2 profile was trained on the old code, so the new code needs a training session first.
@@ -1322,7 +1322,7 @@ Gabriel asked to try performance before the console test. He accepts the emulato
 
 ## Toward the frame rate: where the turn goes in bm, and the PM4 walk off the turn (1 December 2026, build 199)
 
-- **Gabriel: the goal is close to 60 frames/s; fix the stutters and the performance.** Today 11.5 frames/s in the level (bm,
+- **The maintainer: the goal is close to 60 frames/s; fix the stutters and the performance.** Today 11.5 frames/s in the level (bm,
   handheld). Honest distance: the turn on core 0 carries ~83 ms a replay (main 43, render worker 28, walk thread 12).
 - **Gameplay 9's hwprof in bm (heavy band, turn-holding samples):** main 53 %, render worker (sched 7) 33 %, sched 1 14 %. The
   main thread is flat guest code (top function 3.1 %; runtime pieces: sched_next_locked 0.7 %, cs_get 0.7 %,
@@ -1338,7 +1338,7 @@ Gabriel asked to try performance before the console test. He accepts the emulato
   half-walk claims 8-13 per 5 s. Run 278 (bm, bmW, bmWK): bmW -11.4 %, bmWK (core 2) -4.1 %; 1900+ draws: 24.1 -> 26.5
   frames/s with W. Run 279 (`play`, bm, bmW, bmyz, bmWyz every 10 s): level at 191 s, no crash, no `[SCHEDWATCH]`, 10 hitches
   after the level.
-- **Gameplay 10 staged instead of the training (Gabriel: the training later):** build 199 (`switch/lotr/lotr.nro`, NACP
+- **Gameplay 10 staged instead of the training (the maintainer: the training later):** build 199 (`switch/lotr/lotr.nro`, NACP
   `0.0.1-r199`, NRO `53a99559`), `env.txt` `84f304b8` (6,063 bytes): A/B bm, bmW, bmyz, bmWyz (15 s each), WALKOFF_MIN 256 and
   WALKOFF_CORE 1, `[HITCH]` and hwprof band 3 at 200 ms. The training package stays in `stage-train.json`.
 - Runs archived under `private/runs/run277-build199` ... `run279-build199` (LZX, ELF hardlinks).
@@ -1369,7 +1369,7 @@ Gabriel asked to try performance before the console test. He accepts the emulato
 
 ## The loaders' decoder off the turn (state x), and the texture storage pool off by default (1 December 2026, builds 201-202)
 
-- **Gabriel: no console for now; keep improving.**
+- **The maintainer: no console for now; keep improving.**
 - **Build 201:** `inflate_offturn.cpp` (new, modelled on `audio_offturn.cpp`): a strong `sub_8244AAE0` (the loaders' bit-stream
   decoder: a leaf in the recompiled code, no guest or kernel calls, no quantum checks) that logs `[INFLATE]` (calls, ms per call
   on the turn, 1/5/20 ms+ counts) and, with **A/B state x**, runs each call through `lswtcs_gil_offturn` (off the turn, core 2,
@@ -1399,7 +1399,7 @@ Gabriel asked to try performance before the console test. He accepts the emulato
 
 ## State x: the cost of a handoff, and where the loader goes back to the turn (1 December 2026, builds 203-205)
 
-- **Gabriel: go on with whatever does not need him.**
+- **The maintainer: go on with whatever does not need a console session.**
 - **Build 203:** `lswtcs_gil_offturn_timed` (kernel_stubs.cpp): the handoff timed in two parts, the core move optional
   (`LSWTCS_INFLATEMOVE`, default 0 = the thread keeps its mask, cores 0-2). Runs 291 (move 0) and 292 (move 1), x on all the
   time: leaving 0.010 against 0.401 ms (the svc calls), back 0.541 against 0.632 ms (the urgent rejoin's wait), work 0.857
@@ -1485,10 +1485,10 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
 ## Console gameplay 10 (build 208p, handheld, 2 December 2026): the main thread stayed on core 1 after z; the level's A/B is not usable; two visual leads
 
 - **Session:** 466 s, level at ~160 s (replay ~3700), script done at 293 s; 31 A/B windows of 15 s (a, bm, bmW, bmyz, bmWyz,
-  bms); 14 captures (2 SHOTAT, 5 by the script, 7 by Gabriel). No crash, 0 `[DIRTYMISS]`, one `[SCHEDWATCH]` (replay 4391,
+  bms); 14 captures (2 SHOTAT, 5 by the script, 7 by the maintainer). No crash, 0 `[DIRTYMISS]`, one `[SCHEDWATCH]` (replay 4391,
   state bm: sched 0 held the turn 2 s at lr 824491C8; the game went on). Archived as
   `private/runs/console-gameplay10-build208p` (session folder, `glprogs2`, ELF hardlink `lotr-build208p-r208p.elf`, LZX).
-  The `pgo` streams Gabriel brought are build 187's two training streams, already archived (same MD5).
+  The `pgo` streams the maintainer brought are build 187's two training streams, already archived (same MD5).
 - **The main thread stayed on core 1 after z** (`[THREADS]`: each thread's placement at the end of each 60 s hwprof window).
   Before the level (replay 3101, bms): `guest_00000000:c0/m7/p3b`. During bmWyz (3662): `c1/m2/p3b`, as z places it. In every
   later bm window (3881, 4373, 4922, 5182): still `c1/m2/p2b`, core 1 only, beside the render thread; a job worker also shows
@@ -1668,7 +1668,7 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
 ## Console gameplay 11 (build 211p, handheld, 2 December 2026): yz +33 %; the far blur's depth is the clear on the console too; i not tried; the placement guard undid live moves
 
 - **Session:** 489 s; the script stopped at 72.8 s (a capture press during it: "the player took over"), level from ~150 s to
-  478 s (~5.5 min of free play); 32 A/B windows of 15 s (bm, bmW, bmyz, bmWyz, bms); 6 captures by Gabriel (replays 2207, 4548,
+  478 s (~5.5 min of free play); 32 A/B windows of 15 s (bm, bmW, bmyz, bmWyz, bms); 6 captures by the maintainer (replays 2207, 4548,
   4578, 4594, 4630, 5056), all "full" (ZL + ZR + right stick). No crash, 0 `[DIRTYMISS]`, no `[SCHEDWATCH]`; 7 `[CSLONG]`, all at
   the level load or at captures (CS 83010AB4, holder sched 7 across VdSwap, as gameplay 10). Archived as
   `private/runs/console-gameplay11-build211p` (session folder, `glprogs2`, ELF hardlink `lotr-build211p-r211p.elf`, LZX).
@@ -1730,7 +1730,7 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
 
 ## Build 213: gameplay 11's frame had ~23 ms of a diagnostic in it; draws that write nothing are skipped (2 December 2026, runs 322-323)
 
-- **Gabriel: no console for now; keep going with what the emulator can check.**
+- **The maintainer: no console for now; keep going with what the emulator can check.**
 - **The `[VFBOUNDS]` scan every frame was the turn's biggest cost in gameplay 11** (hwprof, state bmyz, heavy band):
   sched 1 held the turn 77 % of its samples, 57 % of them in `gpu_record_draw_impl`, and `tools/hwprof_where.py` put 90 % of
   those on kernel_stubs.cpp:7440-7441, the index scan of the `[VFBOUNDS]` check (`LSWTCS_VFBOUNDS_EVERY=1`, set in the profile
@@ -1769,7 +1769,7 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
 
 ## Build 214: the XMA worker's own scan (20 % of a core on the console); the game's clear rectangles as GL clears (2 December 2026, runs 325-331)
 
-- **Gabriel: keep going on large gains, emulator-checked; console tests later with a more advanced build.**
+- **The maintainer: keep going on large gains, emulator-checked; console tests later with a more advanced build.**
 - **Gameplay 11's GPU by program (level frames, handheld, `[GLGPU]`):** PS 6A920C7F (the G-buffer material: 2 texture reads, ~250
   ALU, 3 outputs) 6.2 ms over 304 draws; PS 4AC0A42C 3.9 ms for one draw (one fetch, additive, 128 triangles over the screen:
   overdraw, not the translation); the no-output points 3.8 ms (skipped since 213); depth-only program 972 3.6 ms over 769 draws
@@ -1813,7 +1813,7 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
 
 ## Build 215: state 1, the free main thread and the render thread spread over cores 0-2 (2 December 2026, runs 332-333)
 
-- **Gabriel: spread the CPU well over the three cores, the fourth if possible; use the Switch's advantages (RAM) where they help.**
+- **The maintainer: spread the CPU well over the three cores, the fourth if possible; use the Switch's advantages (RAM) where they help.**
 - **Who runs where in gameplay 11 (bmyz, `[THREADCPU]` and hwprof, ms of CPU per replay):** core 0: the guest threads holding the
   turn (sched 1 ~30, sched 7 ~28; part of it was the `[VFBOUNDS]` scan removed in 213); core 1: the free main thread 36 and the
   render thread 23, both pinned there (mask 2), so they queue behind each other; core 2: mesa_worker 16, the XAudio guest thread
@@ -1824,7 +1824,7 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
 - **RAM:** the console heap is 3,093 MB with 2,699 MB in use at replay 6,750 (gameplay 11), ~393 MB free. No large cache planned
   (stutters without captures were rare in gameplay 11); a small one stays possible.
 - **The fourth core:** `LSWTCS_CORE3=1` exists (`lsw_core3_begin`), but an hbmenu launch gives the process mask 0x7; it needs a
-  sphaira forwarder set to "CPU Cores: 4" (mask 0xF), which is Gabriel's step. Not in gameplay 12.
+  sphaira forwarder set to "CPU Cores: 4" (mask 0xF), which is the maintainer's step. Not in gameplay 12.
 - **Build 215, state `1` (A/B letter; off in the default):** the free main thread (state y) takes mask 7 with ideal core 1 instead of
   mask 2 (`lsw_free_spread_set`, `free_ideal_core` in `free_switch`); the render thread takes mask 7 instead of 2
   (`svcSetThreadCoreMask` at the state change); the guest threads on the turn go to priority 0x3A, one above their start 0x3B
@@ -1844,7 +1844,7 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
 
 ## Console gameplay 12 (build 215p, handheld, forwarder launch, 2 December 2026): spread (1) +30.8 %; the fourth core's mask is there; the GPU is next in handheld
 
-- **Session:** 771 s, launched from a sphaira forwarder with "CPU Cores: 4" and the 39-bit address space (Gabriel): `[NX] process
+- **Session:** 771 s, launched from a sphaira forwarder with "CPU Cores: 4" and the 39-bit address space (the maintainer): `[NX] process
   core mask 0xF`; memory unchanged (TotalMemory 3,189 MB, heap 3,093 MB). The script gave up at 44 s (a button press: "the player
   took over"); level from ~330 s; 52 A/B switches of 15 s. No crash, no `[SCHEDWATCH]`. Only the two automatic captures (replays
   800 and 1300, menus, states yz1 and yz). Archived as `private/runs/console-gameplay12-build215p` (ELF hardlink, LZX).
@@ -1873,7 +1873,7 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
   rects the record step never marked (another VS, viewport or vertex layout): the next look.
 - **Hitches (level, without captures):** 68 in ~7 min, 10.9 s beyond the frame, most file loads around replays 11,420-11,590 (one
   area). Heap at the end: 2,824 of 3,093 MB in use, 268 MB free: no room for a large file cache.
-- **i:** its windows cost -2.5 % (not shown); no capture fell in them, so the picture is unverified. Gabriel's own observation
+- **i:** its windows cost -2.5 % (not shown); no capture fell in them, so the picture is unverified. The maintainer's own observation
   decides; gameplay 13 keeps it.
 
 ## Build 216: spread (1) in the default; state 4 (core 3 for the free main and render threads); why clear-VS draws stay drawn (2 December 2026, runs 334-335)
@@ -1901,7 +1901,7 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
   (done at 245.8 s, replay 5,244; level from ~180 s); then nobody touched the pad until the last seconds (`[PAD] press #1` near the
   end: left stick right, then B), so from ~250 s the character stood still in one view: the windows are load-matched (sd 0.13-0.31
   frames/s). 27 A/B switches of 15 s. No crash, no `[SCHEDWATCH]`, no `[PLACEMENT]` put-backs. Only the two automatic captures
-  (replays 800 and 1300, menus, states 14 and 1): **no capture in the level, none in an `i` window**. No notes from Gabriel yet.
+  (replays 800 and 1300, menus, states 14 and 1): **no capture in the level, none in an `i` window**. No notes from the maintainer yet.
   Archived as `private/runs/console-gameplay13-build216p` (session folder, `glprogs2`, ELF hardlink, LZX).
 - **A/B (`tools/ab_windows.py --from 250 --skip-gaps 1.0`, the still part):**
 
@@ -1949,7 +1949,7 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
   Normal mode's configuration); docked keeps its own (memory already 1600). Why: gameplay 13's handheld frame follows the GPU, and
   TCS estimated about half of its handheld GPU time scales with the memory clock (its progress log, before log 39; an estimate
   from two clock points). The boost check, which reverts the configuration for good when the memory clock moves, accepts 1600 once
-  state 7 has been asked for. The exit path clears state 7 first. Costs battery: the default is Gabriel's call if it measures well.
+  state 7 has been asked for. The exit path clears state 7 first. Costs battery: the default is the maintainer's call if it measures well.
 - **`LSWTCS_SHOTSTATES=STATE,...`** (gl_backend.cpp): one capture per listed state and operation mode, `LSWTCS_SHOTSTATES_S` s
   (default 7) into a window of that state, once the input script is over (`lsw_script_over`, win32_switch.cpp: done, failed or taken
   over) and the frame has 1900+ records. `[SHOTSTATE]` names each. `LSWTCS_SHOTSTATES_ANYTIME=1` for emulator tests (`emu_run.py`
@@ -2053,7 +2053,7 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
   resolves go straight into the composite: `direct`/`stale`, gl_rt.inc). Build 219's state 3 skips it.
 - **Hitches (still part):** 6, 0.5 s beyond the frame in ~250 s. Placement: nothing away from its start.
 - **Decisions:** 1i in the default (picture better, speed neutral twice; build 219), the part skip as state 3; 7 shown (+5.1 %) but costs
-  battery: Gabriel's call; 4 stays out (handheld neutral, docked unmeasured).
+  battery: the maintainer's call; 4 stays out (handheld neutral, docked unmeasured).
 
 ## Build 219: state i in the default; state 3 (the depth restore without the stale part) (4 December 2026, runs 340-341)
 
@@ -2147,7 +2147,7 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
   (`gl_bridge.cc:151`) 1.8 %. Candidates for a docked CPU cut, unpriced.
 - **Handheld idea from it:** `LSWTCS_GLPIPE` (two frames in flight on the glthread worker; TCS hardware 2026-10-09: median 39.7 ->
   35.8 ms, p90 unchanged, one frame of input latency the user noticed) was never tried in LOTR. It would let the render thread
-  plan frame N+1 while the GPU draws frame N. A latency trade: Gabriel's call, after gameplay 16's `[GLSPAN]` says how long the GPU idles.
+  plan frame N+1 while the GPU draws frame N. A latency trade: the maintainer's call, after gameplay 16's `[GLSPAN]` says how long the GPU idles.
 - Recipe 27.
 
 ## Open problem 3 located: Mesa's code-segment resize leaves a 3D bufctx entry on the old segment (4 December 2026, runs 342-348)
@@ -2220,7 +2220,7 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
      Upstream Mesa's current code: not checked (gitlab refused the fetch).
   2. **This repo, no Mesa change: `LSWTCS_TEXTKEEP=1`** (built, off by default): one extra reference on each replaced segment,
      dropped 120 replays later; costs the old segment's 0.5-4 MB for those replays, once per resize. Emulator: no crash in 3
-     forced windows (run 344). The console has not run it. Turning it on by default is Gabriel's call (it is a crash fix, not a
+     forced windows (run 344). The console has not run it. Turning it on by default is the maintainer's call (it is a crash fix, not a
      measured speed change); TCS has the same Mesa and the same crash (its `known-issues.md`).
 - **bostale3 (the committed source):** the wraps' off path is now a flag load and a tail call (the work moved to cold functions;
   bostale2's `__wrap_nouveau_bufctx_refn`, called for every bufctx entry, set up a 4.3 KB frame even when off).
@@ -2240,7 +2240,7 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
 
 ## Build 221: open problem 3's branch merged; gameplay 16 restaged with 221p and LSWTCS_TEXTKEEP=1 (4 December 2026, run 351)
 
-- **Gabriel: merge the side session's branch** (`claude/elated-knuth-be1637`, commit 2e0a917): merged into main (merge 33b36d8;
+- **The maintainer: merge the side session's branch** (`claude/elated-knuth-be1637`, commit 2e0a917): merged into main (merge 33b36d8;
   conflicts only in docs: its recipe stays 26, the lock-wait recipe became 27). Code: `bo_check.cpp` (LSWTCS_BOSTALE diagnostics,
   LSWTCS_TEXTKEEP candidate fix; both off by default) and six more libdrm wraps in CMakeLists.txt.
 - **Gameplay 16's profile turns `LSWTCS_TEXTKEEP=1` on** (the code default stays off until the console agrees: no crash over
@@ -2270,7 +2270,7 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
   from gameplay 15's hwprof (~25 and ~14 ms with the ~4x turn-sample density): the turn is ~39 ms busy of a ~49 ms frame.
 - **Picture:** 1i375's capture (replay 5776) right: whole scene, HUD, bottom rows sharp. Capture 9535 (taken as 1i37 handed over
   to 1i3754) shows the old stretched triangles (large dark wedges from the upper middle; open visual problem, VS 949E25BE, progress
-  log "Visual 1"); `[VFBOUNDS]` still finds draws past their fetch size in 7 of 43 sampled frames. Gabriel saw "blur triangles" in
+  log "Visual 1"); `[VFBOUNDS]` still finds draws past their fetch size in 7 of 43 sampled frames. The maintainer saw "blur triangles" in
   many frames and shadows changing size during the session (comment, no frames kept); not caused by this build as far as the
   captures show (the triangles predate 5 and TEXTKEEP); the shadow size is not looked at yet.
 - **Build 222 (source only):** 5 in the default (`MPSHBIkwregdqnbmyz1i375`, measurement in the comment; `LSWTCS_ABSTATES=
@@ -2281,7 +2281,7 @@ Without the console; emulator only ("nothing broke"). From gameplay 9's console 
 
 ## Build 223: A1 (static internal resolution scale) and C1 (main-thread frame timers); gameplay 18 staged (4-5 December 2026, runs 352-357)
 
-Gabriel: "pode começar, não consigo rodar no dock hoje" (docs/08's first steps, handheld only; no GPU clock above 460.8 MHz).
+The maintainer: go ahead; no docked run that day (docs/08's first steps, handheld only; no GPU clock above 460.8 MHz).
 Build 223 is also the first built with `5` in the default (build 222 was source only).
 
 - **A1, the internal resolution scale (gl_rt.inc, gl_backend.cpp):** every scene texture (EDRAM render targets, resolve targets,
@@ -2360,12 +2360,12 @@ Build 223 is also the first built with `5` in the default (build 222 was source 
 
 ## Console gameplay 18 analysed (build 223p, handheld): A1's GPU gain is real, the frame then waits on the main thread; the black band at 7/8 and 5/8 (build 224a) (5 December 2026, runs 365-370)
 
-Gabriel: "trouxe os logs do gameplay 18, pode analisar". Archive `private/runs/console-gameplay18-build223p` (ELF hardlink, LZX).
+The maintainer: gameplay 18 logs brought for analysis. Archive `private/runs/console-gameplay18-build223p` (ELF hardlink, LZX).
 
 - **The session:** handheld only (one `# mode` line), 4-core forwarder. The script ended at 194.3 s on "a button was pressed on
   the pad" (the level already loaded), so the still view ran from there. The log stops at 500.5 s (~8.3 min of the asked 12),
   right after the 31st scale change (full to 3/4 at replay 11201, a 297 ms hitch) with `[LOTR*]` lines still coming and no
-  `crash.log` brought: whether Gabriel closed it there or it froze is asked (unverified). States 1i375 / 1i3758 / 1i3756 / 1i3759
+  `crash.log` brought: whether the maintainer closed it there or it froze is asked (unverified). States 1i375 / 1i3758 / 1i3756 / 1i3759
   every 15 s; tags 1 / 2 / 3 / 4.
 - **Scale changes:** 31, in the level 160-276 ms of CPU each (median 224; emulator 38-365), hitches of 202-~340 ms (median 309);
   scene textures 295 MB at full size, 169 at 3/4, 119 at 5/8 (the same footprints as the emulator's runs).
@@ -2399,7 +2399,7 @@ Gabriel: "trouxe os logs do gameplay 18, pode analisar". Archive `private/runs/c
   replay 5658, then 0x506 (invalid framebuffer operation) in the 3/4 and 5/8 captures' `[GLSHOT]` lines: a scene texture's
   storage failed to allocate in a fragmented heap (which one is not logged). The pictures still looked whole. Scale changes
   fragment the heap; an adaptive scale (A2) must not reallocate (docs/08).
-- **The captures (sent to Gabriel with a full-scale one from gameplay 16; the full-scale captures of this session, 5624/5625,
+- **The captures (sent to the maintainer with a full-scale one from gameplay 16; the full-scale captures of this session, 5624/5625,
   fell on a frame with the old stretched triangles):** 7/8, 3/4 and 5/8 whole, HUD in place, softer as the scale drops. **At 7/8
   and 5/8 a black band at the bottom: guest rows ~711-719 at 7/8, ~708-719 at 5/8 (about 7 storage rows each), none at 3/4 or
   full**, already in the composite 1B9B267C's output.
@@ -2426,7 +2426,7 @@ Gabriel: "trouxe os logs do gameplay 18, pode analisar". Archive `private/runs/c
 - **Also:** `tools/span_states.py`, `tools/tick_states.py`, `tools/edge_rows.py` (recipe 30); `quick_test.py picture` waits 60 s
   of CPU copies by default (was 30; docs/05); docs/04 (two mistakes), docs/08 (A1 measured, A2 without reallocation, C1's
   console split and next timers, the order). Side session `locate-the-stretched-blu` used runs 360-364; this session 365-370.
-- **Asked Gabriel:** the lowest acceptable scale (captures in `private/console/gameplay18-capturas/`), and whether gameplay 18
+- **Asked the maintainer:** the lowest acceptable scale (captures in `private/console/gameplay18-capturas/`), and whether gameplay 18
   was closed at ~8.3 min or froze.
 
 ## Build 224: the main-thread timers as a calling-context tree, eight levels deep (5 December 2026, run 379; the side session used runs 371-378)
@@ -2567,7 +2567,7 @@ run 363 on, build/switch held the main session's build-223 work in progress (gl_
 
 ## Build 225: the stretched-triangle fix merged as the A/B letter 0; gameplay 19 restaged (5 December 2026, run 380)
 
-Gabriel: "Sim, junta" (the side session's branch into main, and gameplay 19 redone with it).
+The maintainer: "Sim, junta" (the side session's branch into main, and gameplay 19 redone with it).
 - **Merge:** branch `claude/kind-elbakyan-871bfa` (the side session's two commits; its section above, runs 360-364 and 371-378)
   into main; conflicts only where both appended to `progress-log.md` and `06-analysis-recipes.md` (its recipe renumbered 32). All
   of its code is off by default (`LSWTCS_VSIMEM`, `LSWTCS_SLOTPATCH`, `LSWTCS_VSSTALE`, `LSWTCS_LOTR_HONESTGET`).
@@ -2592,10 +2592,10 @@ Gabriel: "Sim, junta" (the side session's branch into main, and gameplay 19 redo
 
 ## Console gameplay 19 (225p, handheld) analysed (5 December 2026)
 
-Log `private/runs/console-gameplay19-build225p/2026-12-05_16-56-27` (65,388 lines, hwprof, Gabriel's captures), ELF hardlinked
+Log `private/runs/console-gameplay19-build225p/2026-12-05_16-56-27` (65,388 lines, hwprof, the maintainer's captures), ELF hardlinked
 beside it. States `...1i375`, `...1i375V` (timers), `...1i3750` (the triangle fix), `...1i3758` (7/8), every 15 s.
-- **Session:** no crash, no GL error, no `GL_OUT_OF_MEMORY`. **The scripted walk stopped at 78.7 s:** Gabriel pressed the capture
-  combo (`[CAPCOMBO]` at replay 2237), which ends the script. He then played (~170-260 s, into 1_1PrologueB) and left the still
+- **Session:** no crash, no GL error, no `GL_OUT_OF_MEMORY`. **The scripted walk stopped at 78.7 s:** the maintainer pressed the capture
+  combo (`[CAPCOMBO]` at replay 2237), which ends the script. The maintainer then played (~170-260 s, into 1_1PrologueB) and left the still
   view running to ~677 s. Frames/s from 270 to 640 s (`ab_windows.py --skip-gaps 1.0`; load-matched still view).
 - **Frames/s (base `...1i375` 19.00, 6 windows, sd 0.06):**
   - `V` (timers) **-2.2 %** (90 %: -3.0 to -1.3): shown. Main thread 46.71 ms of CPU a replay against 42.37.
@@ -2607,7 +2607,7 @@ beside it. States `...1i375`, `...1i375V` (timers), `...1i3750` (the triangle fi
 - **The triangle fix on the console:** `[VSIMEM]` 23,077 of 9,000,000 draws checked in `0` windows ran a slot whose bytes changed
   after its IM_LOAD (0.26 %, ~11 a frame) and were given the IM_LOAD's copy; 986,820 VS IM_LOADs copied, 172 contents, 0 refused.
   `[VFBOUNDS]` census (one frame in 300): 2 of 41 checked frames had over-reads, both in base windows. The stretched triangles
-  show in two of Gabriel's manual captures (replay 4643 in `...1i375`, 12425 in `...1i3758`), both without the fix; no manual
+  show in two of the maintainer's manual captures (replay 4643 in `...1i375`, 12425 in `...1i3758`), both without the fix; no manual
   capture fell in a `0` window, so the picture evidence is weak, but the counter and the census agree with emulator run 380.
 - **The band at 7/8 (224a's fix):** capture 12425, bottom 12 rows: mean 18-21, dark share <= 0.12 (the scene's own shade), no black
   band. Fixed on the console (one capture).
@@ -2671,7 +2671,7 @@ beside it. States `...1i375`, `...1i375V` (timers), `...1i3750` (the triangle fi
 
 ## Build 227: the timers' flat table, a lighter tree, untimed leaves; the main thread's 1 ms sleeps as state + (5 December 2026, runs 382-383)
 
-Gabriel: "pode seguir da melhor forma. a ideia é não ter mais aqueles bugs visuais e aumentar a performance."
+The maintainer: go ahead as judged best; the aims are no more visual glitches and more performance
 - **Timers (`lotr_tick_prof.inc`):**
   - a flat table per function id beside the tree: own time (wall outside timed callees), inclusive time (outermost activations
     only) and calls, at any depth to 47 (`kFlatDepth` 48); `[TICKFLAT]` lines after each window's tree (functions with >= 0.05 ms
@@ -2702,12 +2702,11 @@ Gabriel: "pode seguir da melhor forma. a ideia é não ter mais aqueles bugs vis
   the prologue (is the prologue's army the worst case?), and a capture of any visual bug after the script.
 - **Visual check on gameplay 19's captures:** besides the stretched triangles (fixed, default), some objects on the ground draw
   black with lit studs (e.g. replay 4283, bottom middle): likely black LEGO pieces, not a bug as far as one capture shows
-  (no reference picture of the original to compare). Gabriel's "shadows change size" (gameplay 16) has no capture yet.
+  (no reference picture of the original to compare). The maintainer's "shadows change size" (gameplay 16) has no capture yet.
 
 ## Console gameplay 20 (227p, handheld) analysed (5 December 2026)
 
-Gabriel: "trouxe os logs, continue da melhor forma"; then "(e sim, temos alguns bugs de algumas coisas que ficam pretas que não
-eram pra tar, isso é verdade)". Folder `private/runs/console-gameplay20-build227p/2026-12-05_18-30-47` (ELF hardlinked).
+The maintainer: logs brought; continue as judged best; then confirmed that some objects turn black when they should not. Folder `private/runs/console-gameplay20-build227p/2026-12-05_18-30-47` (ELF hardlinked).
 - **The script ended at 138.5 s:** the capture combo was pressed during the intro's Ring cutscene (replay 4079), which ends the
   script (the second session in a row; gameplay 19: 78.7 s). The level came at ~204 s with the player standing; the log ends at
   405.7 s (6.8 of the 15 minutes; closed or froze is unknown; no crash.log, 0 crash and 0 GL error lines).
@@ -2724,14 +2723,14 @@ eram pra tar, isso é verdade)". Folder `private/runs/console-gameplay20-build22
   function holds more than ~6 % of the main thread's ~50 ms: the render-list path (8280EAA0 > ... > 82809C78 > 8249F5E0 >
   82523758 > 82522978, ~750-990 object parts a frame) is the largest group, ~9.4 ms inclusive. Six more skip candidates
   (827F5160, 827F4978, 82523758, 823E4E28, 824CAAC0, 824FBC48: 6,510 calls a tick).
-- **Captures:** 4079 (Gabriel's, the Ring cutscene) shows the Ring black with only its glowing inscription, and large black angular
+- **Captures:** 4079 (the maintainer's, the Ring cutscene) shows the Ring black with only its glowing inscription, and large black angular
   shapes behind it; 4085 (`...1i375`, automatic) a fade, nearly black; 4439 (`...1i375+`, automatic) the army cutscene. No
   stretched triangles. The black surfaces are the bug of the next section: 65 of capture 4079's draws (298 in 4085, 76 in 4439)
   sampled the DXT1 texture at 0D08E000 as a resolved target.
 
 ## Build 228: block-compressed fetches never take resolved data (the black objects, the black Ring) (5 December 2026, runs 384-387)
 
-Gabriel: "(e sim, temos alguns bugs de algumas coisas que ficam pretas que não eram pra tar, isso é verdade)".
+The maintainer: confirmed that some objects turn black when they should not.
 - **Where the black came from (gameplay 19 capture 4283, [GLDRAWCAP] unit lists):** 68 of the level's G-buffer draws (pixel
   shaders 38AFB130 x52, unit 2; 4881FE1E x16, units 1 and 3) bound the 2048x2048 DXT1 texture at 0D08E000 as `RESOLVED`, a host
   texture standing for resolved render-target data; 705 such binds across gameplay 19's captures (and 2 of a 256x256 DXT1 at
@@ -2768,7 +2767,7 @@ Gabriel: "(e sim, temos alguns bugs de algumas coisas que ficam pretas que não 
 
 ## Build 229: two cuts for gameplay 21, the FPCR toggles ('!') and 7e3 targets at 4 bytes ('^') (5 December 2026)
 
-Gabriel: "deixo a sua escolha o que fazer, pode ir fazendo bastante coisa ai, visando os 30 fps"; gameplay 21 waits for more to test.
+The maintainer: free choice of what to do next, aiming at 30 frames/s; gameplay 21 waits for more to test.
 - **Budget from gameplay 20 (227p, handheld):** CPU per replay render 26.6 ms, main 41.5-42.7, sched 7 26.5-26.9, sched 1 15.1,
   mesa_worker 15.2, sched 10 12.9-14.1, arena_copy 4.4: ~143 ms of CPU a frame, where 30 frames/s on 4 cores allows at most 133.
   The main thread waits 21.3 % of its samples in svcArbitrateLock (the D3D lock held through VdSwap's one-frame hold, recipe 27):
@@ -2800,7 +2799,7 @@ Gabriel: "deixo a sua escolha o que fazer, pode ir fazendo bastante coisa ai, vi
 
 ## Console gameplay 21 (229p, handheld) analysed (5 December 2026)
 
-Gabriel: "trouxe os logs da gameplay 21. pode continuar da melhor forma". Folder `private/logs/2026-12-05_22-08-29` (archived as
+The maintainer: gameplay 21 logs brought; continue as judged best. Folder `private/logs/2026-12-05_22-08-29` (archived as
 `private/runs/console-gameplay21-build229p`, ELF hardlink). No crash, no crash.log; the script ran to its end (238 s); **the session
 ended at 516 s** (8.6 min, not 15), so 3-5 windows a state, and the last minute ran ~8 % slower in every state (scene drift).
 - **Frames/s (`tools/ab_windows.py --skip-gaps 1.0 --from 240`):** 1i375 19.73, 1i375! 19.73, 1i3756 21.31, 1i375!6 21.06 (two
@@ -2858,7 +2857,7 @@ ended at 516 s** (8.6 min, not 15), so 3-5 windows a state, and the last minute 
 
 ## Console gameplay 22 (230p, handheld) analysed (5 December 2026)
 
-Gabriel: "trouxe os logs da gameplay 22". Folder `private/logs/2026-12-05_23-17-42` (archived as
+The maintainer: gameplay 22 logs brought. Folder `private/logs/2026-12-05_23-17-42` (archived as
 `private/runs/console-gameplay22-build230p`, ELF hardlink, LZX). No crash; the script ended at 241.6 s, the session ran to 987 s
 (the full 15 min: 10 windows a state after the script).
 - **Frames/s (`tools/ab_windows.py --skip-gaps 1.0 --from 245`):** 1i375 19.66, 1i375~ 19.62, 1i375^ 19.77, 1i3756 20.41,
@@ -2892,7 +2891,7 @@ Gabriel: "trouxe os logs da gameplay 22". Folder `private/logs/2026-12-05_23-17-
 
 ## Build 231: two exact cuts on the turn threads, [CSWAIT] (6 December 2026, runs 399-402)
 
-Gabriel: the 2-hour PGO retrain waits for tomorrow; do what is shorter. Gameplay 22: the main thread holds the frame, ~6.6 ms of it
+The maintainer: the 2-hour PGO retrain waits for tomorrow; do what is shorter. Gameplay 22: the main thread holds the frame, ~6.6 ms of it
 waiting for the D3D lock held by sched 7 while it runs D3D code and the PM4 walk and draw record. Shorter record work on the turn
 threads (sched 7 and sched 1) should shorten that hold.
 - **The record's zero fill (`&` = old, `LSWTCS_RECZERO=1`):** `f.draws.emplace_back()` value-initialised the 1,760 B record (gameplay
@@ -2935,7 +2934,7 @@ threads (sched 7 and sched 1) should shorten that hold.
 
 ## Console gameplay 23 (231p, handheld) analysed (6 December 2026)
 
-Gabriel: "trouxe os logs da gameplay 23". Folder `private/logs/2026-12-06_00-29-37` (archived as
+The maintainer: gameplay 23 logs brought. Folder `private/logs/2026-12-06_00-29-37` (archived as
 `private/runs/console-gameplay23-build231p`, ELF hardlink, LZX). No crash; the script ended at 228.8 s; **the session ended at
 ~465 s** (frame 9,870), so 15 windows after the script, 3-5 a state.
 - **Turn threads' CPU (`tools/threadcpu_fit.py --factors '&,='`, 15 windows):** with the old record fill `&` sched 1 +4.6 % (90 %:
@@ -2976,7 +2975,7 @@ Gabriel: "trouxe os logs da gameplay 23". Folder `private/logs/2026-12-06_00-29-
 
 ## PGO retrained on build 232's code: build 233p; gameplay 24 restaged with it (6 December 2026, runs 404-405)
 
-Gabriel: "pode começar esse negócio do nro ai" (the PGO retrain he had planned for 6 December).
+The maintainer: go ahead with the NRO (the PGO retrain planned for 6 December).
 - **Instrumented build:** `build/switch-pgo3` reconfigured `LSW_PGO=generate`, NACP `0.0.1-pgo4` (build 232's code; 71 objects
   compiled, ~40 min). Kept as `keep/lotr-build232-pgo4.nro` and `.elf`. The old profile (build 199's, run 295) is kept in
   `private/pq-199`.
@@ -3005,7 +3004,7 @@ Gabriel: "pode começar esse negócio do nro ai" (the PGO retrain he had planned
 
 ## Console gameplay 24 (233p, handheld) analysed (6 December 2026)
 
-Gabriel: "trouxe os logs da gameplay 24". Folder `private/logs/2026-12-06_13-33-19` (archived as
+The maintainer: gameplay 24 logs brought. Folder `private/logs/2026-12-06_13-33-19` (archived as
 `private/runs/console-gameplay24-build233p`, ELF hardlink, LZX). The build is 233p (hwprof's code range 0x3143000 = the 233p ELF's
 text segment; 232p's is 0x3192000). Launched from the 4-core forwarder (process core mask 0xF). No crash; the script ended at
 247.7 s; **the session ended at ~688 s** (frame 15,330), so 28 windows after the script (6-8 a state; 2 dropped for gaps over 1 s).
@@ -3031,7 +3030,7 @@ text segment; 232p's is 0x3192000). Launched from the 4-core forwarder (process 
 
 ## Where the 45 ms frame goes, and build 234: CPU clock, XAudio on core 3, the pipeline per state (6 December 2026, runs 406-407)
 
-Gabriel: "pode seguir ... precisamos chegar em pelo menos 30 fps".
+The maintainer: go ahead; at least 30 frames/s is the target.
 - **Three chains at the frame (gameplay 24, 233p, default, full scale):** GPU 41.5-45.6 ms a frame (`[GLGPU]`; `[GLSPAN]` draws..present
   43-45 with no idle gap; `[CLOCK]` gpu_load 76-97 %), the main thread 38.7-40.1 ms of CPU a replay (span 43.4), the render thread's
   replay 38 ms of wall plus present 2.7 (`[GLPROF]`; 19 ms of its own CPU). The turn: sched 7 22.5 + sched 1 10.6 ms. CPU in all
@@ -3051,7 +3050,7 @@ Gabriel: "pode seguir ... precisamos chegar em pelo menos 30 fps".
 - **Build 234 (three A/B letters, all off by default):**
   - `<` / `>`: the CPU at 1224 / 1785 MHz through `clkrstSetClockRate` (pcv before 8.0), `LSWTCS_CPUMHZ` picks 1224/1428/1581/1785
     for `>`; leaving the letter puts 1020 back; the monitor thread re-applies a clock the system changed and drops to 1020 for the
-    launch above `LSWTCS_CPUCLK_MAXC` (default 70 C) (`hw_monitor.cpp`, `[CPUCLK]`). An overclock in handheld: Gabriel's call.
+    launch above `LSWTCS_CPUCLK_MAXC` (default 70 C) (`hw_monitor.cpp`, `[CPUCLK]`). An overclock in handheld: the maintainer's call.
   - `@`: the free XAudio thread on core 3 at its 0x2B when the process has core 3 (a 4-core forwarder launch), so the worker keeps
     core 2 (`kernel_stubs.cpp` `g_free_xa_mask`).
   - `$`: `LSWTCS_GLPIPE` per state: the render loop switches between replays, and turning it off first waits until the worker has
@@ -3064,14 +3063,14 @@ Gabriel: "pode seguir ... precisamos chegar em pelo menos 30 fps".
   70c8768f... (58,435,781 B), env.txt 7ad675ed... (20,403 B); ELF `keep/lotr-build234p-r234p.elf`; `private/console/stage-pgo234.json`.
   `<` and `>` are not in the list.
 - Runs archived under `private/runs/run406-build234` and `run407-build234`.
-- **Gameplay 25 restaged with the clocks (same NRO):** Gabriel (6 December): "pode testar com outros clocks, mas não deixe de atacar
-  os problemas além do overclock". Six states: `1i375`, `1i375@`, `1i375$`, `1i375@$`, `1i375<@` (1224 MHz), `1i375>@` (1785 MHz);
+- **Gameplay 25 restaged with the clocks (same NRO):** the maintainer (6 December): other clocks may be tested, but the problems beyond
+  the overclock must still be attacked. Six states: `1i375`, `1i375@`, `1i375$`, `1i375@$`, `1i375<@` (1224 MHz), `1i375>@` (1785 MHz);
   `<@`/`>@` against `@` give the clock alone (a measurement; no clock goes into the default). env.txt 783ca0e4... (20,606 B);
   read-me kept as `keep/LEIA-ME-gameplay25-234p.md`.
 
 ## Build 235: the G-buffer's tile copies handed over as one (state *), GPU cuts priced per pass; gameplay 25 restaged (6 December 2026, runs 408-412)
 
-Gabriel: "pode testar com outros clocks, mas não deixe de atacar os problemas além do overclock".
+The maintainer: other clocks may be tested, but the problems beyond the overclock must still be attacked.
 - **GPU time per pass (new `tools/glpass_sum.py`, gameplay 24, 33 logged level replays):** 42.2 ms of stamps a replay = draws 32.2 +
   resolves 10.0. The G-buffer pass alone 12.5 ms (474 draws, 1.1 M vertices, 3 RGBA8 targets + depth); its resolves (8: three colour
   targets and depth, two tiles each) 2.2 ms; then a 1-draw pass 2.6-3.9 ms (PS 4AC0A42C, program 1127: one texture sample and ~40
@@ -3114,7 +3113,7 @@ Gabriel: "pode testar com outros clocks, mas não deixe de atacar os problemas a
   (battery 100 %), SoC at most 41.1 C (also at 1785 MHz); memory 1600 MHz.
 - **Frames/s:** `>@` 22.74 (+11.3 %, 90 %: +6.6 to +16.1, shown), `<@` 21.67 (+6.1 %, +0.4 to +11.8, shown), `$` +3.8 %, `@` +2.8 %,
   `*` +1.2 % (none shown); default 20.43.
-- **Why the clock gave only +11 % (Gabriel asked):** at 1785 MHz the main thread's CPU fell 39.6 -> 27.4 ms a replay (-31 % for
+- **Why the clock gave only +11 % (the maintainer asked):** at 1785 MHz the main thread's CPU fell 39.6 -> 27.4 ms a replay (-31 % for
   +75 % clock: memory latency does not scale; its guest code is 61 % loads) and the game's span to 30.5 ms (`tools/chain_states.py`:
   the wait for the previous frame 13.2 ms, present 21.6 ms), so the GPU (42 ms, `gpu_load` 96.5 %) held the frame. The clock did
   its part; the GPU was the next wall. At 1224 MHz: game span 40.0, present 15.6.
@@ -3131,10 +3130,10 @@ Gabriel: "pode testar com outros clocks, mas não deixe de atacar os problemas a
   cutscenes); ~0.2 s after the script. XAudio's callback waited past 16 ms 16 times (longest 42 ms; gameplay 24: 106 ms).
 - **Build 236 (default `MPSHBIkwregdqnbmyz1i375@*6`):** `*` (shown GPU gain, captures normal) and `@` (shown render-thread gain; acts
   only in a 4-core forwarder launch) by the measured-default rule; `6` (the scene at 12/16 of each side; gameplay 18: GPU ~42 -> 30.6
-  ms; gameplay 22: +3.8 to +4.0 % frames/s alone, as the main thread held the frame) by Gabriel's choice ("aprovo a resolução 3/4").
+  ms; gameplay 22: +3.8 to +4.0 % frames/s alone, as the main thread held the frame) by the maintainer's choice (3/4 resolution approved).
   `LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375` = the old default. Expected: with the GPU at ~31 ms, the clock's gain shows: `>` at 3/4
   might reach ~30 frames/s (estimate; gameplay 26 measures it).
-- **Detail and draw distance (research; Gabriel: the game becomes open world after the Prologue):**
+- **Detail and draw distance (research; the maintainer: the game becomes open world after the Prologue):**
   - Web: no documentation of TT's engine settings; TT's own Switch LEGO ports cut resolution (~576p handheld for Skywalker Saga,
     a site's estimate), draw distance and shadows; UnleashedRecomp optimised shadow maps and skips unneeded texture copies.
   - The XEX holds the engine's keys: `farclip_360`, `farclip_hack`, `global_farclip`, `special_draw_distance`,
@@ -3158,11 +3157,11 @@ Gabriel: "pode testar com outros clocks, mas não deixe de atacar os problemas a
 
 ## Build 237: the CPU at 1224 MHz in the default; crowd LOD and draw distances as A/B letters (D2); gameplay 26 restaged (6 December 2026, run 414)
 
-Gabriel: "de padrão pro portátil nós poderíamos fazer até 1224, não seria legal usar sem o player saber clocks de docked em
-portátil" and "pra essa próxima build ... já vale começar a testar essas distâncias de desenho". Gameplay 26 as staged with 236p was
+The maintainer: the handheld default could go up to 1224; docked clocks in handheld without the player knowing would
+not be right and the next build can start testing draw distances. Gameplay 26 as staged with 236p was
 not run; it is restaged with 237p.
 - **Default `MPSHBIkwregdqnbmyz1i375@*6<`:** `<` (CPU 1224 MHz through clkrst, re-applied if the system changes it, 1020 back above
-  70 C; gameplay 25: +6.1 % frames/s at full scale, shown) by Gabriel's choice. 1785 (`>`) stays a measurement letter only. It applies
+  70 C; gameplay 25: +6.1 % frames/s at full scale, shown) by the maintainer's choice. 1785 (`>`) stays a measurement letter only. It applies
   docked too (docked's CPU is also 1020 by default; docked is CPU-bound, so it should help more there; unmeasured).
   `LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6` turns it off.
 - **Where the detail settings live (generated code, `tools/ppcdis.py`; string addresses from `private/image.bin`):**
@@ -3223,8 +3222,8 @@ the script), `tools/ab_windows.py --from 330`; 3-5 windows a state.
 
 ## A build to play (237p, profile `lotr-console-play.env`; 6 December 2026)
 
-Gabriel: "tenta fazer uma build pra jogar agora, com a melhor performance que temos, ainda pegando logs ... e quero multiplayer coop
-local também".
+The maintainer: a build to play now with the best performance so far, logs still on, and local
+co-op too.
 - **No new code:** the 237p NRO (405a6d85...) already has the best measured default (`1i375@*6<`: 3/4 scale, CPU 1224 MHz, `@`,
   `*`; gameplay 26: 24.98 frames/s handheld) and local co-op: `LSWTCS_PLAYERS=2` is the runtime's default (from TCS log70,
   win32_switch.cpp pads_init: handheld, controller 1, controller 2 in that order; player 2 joins with Start; L + R + Plus opens the
@@ -3242,7 +3241,7 @@ local também".
 
 ## Play sessions 1-2 analysed (237p + play profile, docked, local co-op; 7 December 2026)
 
-Gabriel: long sessions docked and in co-op; "teve bugs visuais, algumas cutscenes ficam totalmente pretas, bastante stutters e
+The maintainer: long sessions docked and in co-op; "teve bugs visuais, algumas cutscenes ficam totalmente pretas, bastante stutters e
 crashes". Archived: `private/runs/console-play-build237p` (2026-12-06_23-01-16: 1396 s; 2026-12-06_23-24-51: 267 s) and
 `private/runs/console-gameplay26-crash-build237p` (2026-12-06_21-23-11, a first gameplay 26 attempt), each with the 237p ELF.
 - **Co-op works:** `[PADS] player 1: controller 1 (two Joy-Cons); player 2: controller 2 (Pro Controller)`, `the game reads player
@@ -3268,7 +3267,7 @@ crashes". Archived: `private/runs/console-play-build237p` (2026-12-06_23-01-16: 
   balanced (or a binary cache: nouveau reports no binary formats; TCS's log141 single-file shader store is related, handoff 4b).
 - **Black cutscenes: not located.** No movie (FMV) log lines; LOTR's cutscenes may be in-engine. Suspects (unverified): the 3/4
   scale (`6`) or the region hand-over (`*`) on a cutscene's render path (cutscenes may use other targets/letterbox), or a missing
-  resolve. Needs Gabriel's time stamps or captures of a black cutscene, then an A/B with `6` and `*` off in that cutscene.
+  resolve. Needs the maintainer's time stamps or captures of a black cutscene, then an A/B with `6` and `*` off in that cutscene.
 - **Crash in the first gameplay 26 attempt (2026-12-06_21-23-11, handheld, script, 169 s):** guest code fault, desc 0x101 pc
   +0x29A0CBC = `__imp__sub_82769D30` (ppc_recomp.95.cpp:6854) called from sub_82774120; far 0x678E8A9180 = guest 0x4B2A9180
   (x2 = 0x4B2A9174). Not triaged; the next attempt (gameplay 26) ran 680 s clean.
@@ -3276,7 +3275,7 @@ crashes". Archived: `private/runs/console-play-build237p` (2026-12-06_23-01-16: 
 
 ## Build 238: idle GL programs evicted under memory pressure (the long-session crash); play build restaged (7 December 2026, runs 415-416)
 
-Gabriel: "Sim, conserta" (the host-heap crash of play sessions 1-2).
+The maintainer: "Sim, conserta" (the host-heap crash of play sessions 1-2).
 - **Checked first:** the shaders are already detached and deleted after a link (gl_backend.cpp program_build), so the ~495 KB a
   link keeps is Mesa's linked program (no simple knob). A program's GLuint is held only by `g_programs` (shader-pointer set ->
   SettledProg), `g_prog_ckeys`, `g_prog_entries` (content key -> state) and the state cache's bound program (`g_sc.prog`);
@@ -3298,7 +3297,7 @@ Gabriel: "Sim, conserta" (the host-heap crash of play sessions 1-2).
 
 ## Play session 1 explored further (docked, co-op, 237p; 7 December 2026)
 
-Gabriel: "agora faz aquele passo 2 ... de exploração".
+The maintainer: go ahead with step 2, the exploration.
 - **Who holds the frame docked:** the main thread (`tools/chain_states.py`, 477 windows of 1300+ draws): game span p50 33.3 ms,
   render replay 22.0, present 0.7. Docked's GPU (768 MHz) leaves the render side at ~22 ms; the frame is the game thread's, as in
   handheld at 1224 MHz (38.7 there, with the Prologue's heavier scene).
@@ -3307,20 +3306,20 @@ Gabriel: "agora faz aquele passo 2 ... de exploração".
   7000+ 78 ms. About +10 ms per 1000 draws, so the game thread's cost is per object drawn. Split screen (two views) should sit in
   the upper bins, but the log has no split marker: not separated (unverified). Lighter open-world areas already exceed 30 frames/s.
 - **Capture 30006 (1075 s, 1221 draws):** the "New Characters Available to Buy" screen: two portraits, a few coloured circles, the
-  rest empty circles and padlocks. Empty circles may be characters not yet met (normal) or missing portraits: Gabriel to say.
+  rest empty circles and padlocks. Empty circles may be characters not yet met (normal) or missing portraits: the maintainer to say.
   `[GLSHOT]` err 0x502.
 - **Capture 36846 (1367 s, 6880 draws, letterboxed = a cutscene):** the whole picture is garbage: huge stretched triangles in flat
   pink, yellow, grey and black, nothing of the scene recognisable. 29 s before the abort; the heap was then at ~2995 MB of 3090 in use
   (94-125 MB free); the capture's RESDUMP met bad_alloc (caught), `[GLSHOT]` err 0x501. No GL_OUT_OF_MEMORY or driver failure
   lines, `[VFBOUNDS]` 0 over-reads in the frames before. **Suspect (unverified):** allocations failing near the heap's end (Mesa
   buffers, the arena) corrupting a cutscene's geometry; or a cutscene-only vertex path (the stretched-triangle fix VSIMEM is on).
-  If build 238's eviction keeps the heap away from the end and cutscenes look right, it was memory. The **black cutscenes** Gabriel
+  If build 238's eviction keeps the heap away from the end and cutscenes look right, it was memory. The **black cutscenes** the maintainer
   saw may be the same failure or another: not located (no time stamps).
 
 ## Build 239: split screen and player 2 marked in the logs; eviction covers unused preloaded programs (7 December 2026, runs 417-418)
 
-Gabriel: "tente fazer os logs marcarem quando a tela divide no coop se der, ou pelo menos ... quando entrar o player 2" and "no dock
-o clock sobe pra 1.9 GHz mais ou menos né?" (no: the Switch's CPU is 1020 MHz docked and handheld; 1785 is the system's boost for
+The maintainer: have the logs mark when co-op splits the screen, or at least when player 2 joins and does the clock
+rise to about 1.9 GHz when docked? (no: the Switch's CPU is 1020 MHz docked and handheld; 1785 is the system's boost for
 loading; ours runs 1224 in both, `[CLOCK]` cpu=1224.0 op=docked; the GPU is 768 MHz docked, 460.8 handheld).
 - **Split-screen signal found in existing logs:** frames.log's "merged tile groups" column: play session 1 frames with 2 groups had
   5405 draws p50 against 2170 with 1 (the scene drawn twice) and 54 against 30 ms (18.5 against 33 frames/s); 3,391 frames, 185 s
@@ -3341,7 +3340,7 @@ loading; ours runs 1224 in both, `[CLOCK]` cpu=1224.0 op=docked; the GPU is 768 
 
 ## Build 240: fewer objects, three ways (fixed farclip, stronger crowd LOD, crowd size searched); per-object cost split; open-world detail test staged (7 December 2026, runs 419-420)
 
-Gabriel: "tenta fazer essas 3 coisas que vc disse sobre os objetos, vamos testar".
+The maintainer: try the three object ideas; to be tested.
 - **Per-object cost, ours or the game's (`tools/hwprof_classes.py`, play session 1, main thread, 126,026 samples):** guest code 58.9 %
   + guest wrappers 5.4 %, blocked 29.3 %, runtime/native 6.4 % (top: lotr_memexport_cpu 0.9 %, memcpy sub_82C858A0 0.9 %, free 0.7 %,
   cs_get 0.6 %). The ~10 ms per 1000 draws is mostly the game's own translated code; XenonRecomp's locals options are all on
@@ -3364,8 +3363,8 @@ Gabriel: "tenta fazer essas 3 coisas que vc disse sobre os objetos, vamos testar
 
 ## Console open-world detail test analysed (240p): the distance letters cut no draws; program eviction frees no heap; the black sky is the farclip cap (7 December 2026)
 
-Gabriel ran it handheld (4-core forwarder, 1224 MHz), 615 s of free play in the open world (Hobbiton), no crash. "Não notei nada de
-diferente no visual"; he also reported "o céu tem um bug que deixa ele com um círculo preto" (he thought it was not from this
+The maintainer ran it handheld (4-core forwarder, 1224 MHz), 615 s of free play in the open world (Hobbiton), no crash. nothing different
+noticed in the picture; also reported: the sky has a bug that leaves a black circle in it (thought not to be from this
 test) and that foliage and capes look jagged. Logs: `private/runs/console-detail-build240p` (ELF hardlinked, LZX).
 - **Draws and frames/s per state (default, `.` cap 800, `?` cap 400, `_` crowd LOD x0.25, `?_`):** draws p50 3472-3707 and 20.1-22.5
   frames/s in every state; in draws-matched bins (3000-4500 draws) all states take ~35 ms. **No effect, not even in the open world.**
@@ -3374,7 +3373,7 @@ test) and that foliage and capes look jagged. Logs: `private/runs/console-detail
   800): a large black region with a soft edge where the sky should be. shot_6047 / 6091 (state `?_`) show dark patches in the sky
   through the trees. So the farclip moves the projection's far plane (the sky dome beyond it is clipped to the clear colour) and
   does not cull on the CPU, which explains why draws did not change. The letters stay off (not in any default or play profile).
-  If Gabriel sees the black sky in the play profile, it is a separate bug. The capture has a resource dump (`res_5758`).
+  If the maintainer sees the black sky in the play profile, it is a separate bug. The capture has a resource dump (`res_5758`).
 - **A white disc beside the "Press B to grow a plant" prompt** (shot_6047/6091): a HUD icon drawn as a flat white shape; cause
   unknown, unverified whether it happens without the letters.
 - **Program eviction (238/239) does not return memory, at least not where the heap can use it.** 2395 programs deleted over
@@ -3398,9 +3397,9 @@ test) and that foliage and capes look jagged. Logs: `private/runs/console-detail
 
 ## Build 241: smoother foliage (alpha-tested textures a mip coarser) and grass far clip as A/B letters; web search; the game's own quality knobs listed (7 December 2026)
 
-Gabriel: foliage and capes look jagged, "talvez tirar detalhe e deixar a folhagem lisa seria uma ideia boa"; "tente pesquisar na
-internet se tem algo sobre objetos ... às vezes tem algum port de Switch que nos dê dicas pra otimizar esse jogo". The white disc
-beside the prompt is right (Gabriel), not a bug.
+The maintainer: foliage and capes look jagged, "talvez tirar detalhe e deixar a folhagem lisa seria uma ideia boa"; look online for anything
+on objects; another Switch port may give hints for this game. The white disc
+beside the prompt is right (the maintainer), not a bug.
 - **Web search (little that applies):** LEGO LOTR was never released on Switch. The Xenia patch repo (xenia-canary/game-patches)
   has no file for 5752081D; its two LEGO files (TCS: swear filter; Clone Wars: 60 frames/s byte) hold nothing about detail.
   Coverage of TT's Switch ports (Skywalker Saga, City Undercover, Worlds, 2K Drive) names the usual cuts: lower resolution
@@ -3431,15 +3430,15 @@ beside the prompt is right (Gabriel), not a bug.
   last picture run before it (5 December, no bias): the emulator's captures are unusable now (pre-existing), the console judges
   the look.
 - **Foliage test staged (241p + `profiles/lotr-console-foliage.env`):** the play profile with `1i375@*6<`, `[`, `]`, `{`, `}` every
-  20 s and `LSWTCS_ABTOGGLE` = `]`, `[` (hold L + R, click the left stick) for Gabriel's side-by-side look. NRO fccd300c...
+  20 s and `LSWTCS_ABTOGGLE` = `]`, `[` (hold L + R, click the left stick) for the maintainer's side-by-side look. NRO fccd300c...
   (58,480,837 B), env.txt 1cd556a8... (23,910 B); ELF `keep/lotr-build241p-foliage-r241p.elf`; `private/console/stage-foliage241.json`;
   read-me `keep/LEIA-ME-foliage-241p.md`.
 
 ## Other Xbox 360 -> Switch recomps researched for ideas; Wii graphics and a PC-version recomp ruled out; one combined test planned for tomorrow (7 December 2026)
 
-Gabriel asked whether the Wii version's settings could be switched on in the code, whether recompiling the PC version would be
-better, and to research other Xbox 360 recomps on the Switch for performance ideas; "daria pra pôr tudo isso num teste só,
-documenta pra fazermos isso amanhã".
+The maintainer asked whether the Wii version's settings could be switched on in the code, whether recompiling the PC version would be
+better, and to research other Xbox 360 recomps on the Switch for performance ideas; could all of this go in one test?
+document it for the next day.
 - **Wii graphics: no as a whole.** Platform code is compiled per platform; the 360 executable carries the `Quality Scalar (Wii/PS3)`
   names only because the level data is shared (the reflection system must parse the field). The Wii's lighter models and textures
   live on the Wii disc in Wii formats. What can be done: read per-object values the 360 data carries (the crowd zone's Wii scalar at
@@ -3482,11 +3481,11 @@ documenta pra fazermos isso amanhã".
        the risk.
     7. The D3D state of each draw as one marker instead of ~14 PM4 packets (less guest D3D work and parsing; needs the D3D layer
        hooked).
-- **Tomorrow's combined test (one build, handheld, open world; Gabriel's request):** see the handoff's first item.
+- **Tomorrow's combined test (one build, handheld, open world; the maintainer's request):** see the handoff's first item.
 
 ## Build 242: shadows and god rays through the game's own light settings (letters ( ) | #); the post-process volume knobs found; combined test staged (7 December 2026 morning, run 423)
 
-Gabriel: "amanheceu, pode começar aquelas premissas que tu tinha pro lego lotr, vai documentando". No new console logs (the 241p
+The maintainer: start on the planned LOTR leads, documenting as it goes. No new console logs (the 241p
 foliage test is still on the card, not run yet).
 - **New tool `tools/serializer_fields.py <fn>`:** lists the fields a TT serializer visits (name string, object offset, stream
   method: 124 byte, 196 float, 180/148 int, 212 vector).
@@ -3563,7 +3562,7 @@ foliage test is still on the card, not run yet).
 
 ## Build 244 (reverted): writing the post-process volume flags crashed the game; the instances found are not what the offsets describe (7 December 2026)
 
-Gabriel ran the 242p combined test on the console meanwhile ("vai procurando isso enquanto eu vou rodando aqui").
+The maintainer ran the 242p combined test on the console meanwhile (keep looking meanwhile; the console run is under way).
 - **Where the volumes are built:** the class "PostEffect" (name string right after its vtable data at 0x8213ADA0) has the
   constructor sub_8271DE10 (sets the vtable 0x8213ADA0), called only by the factory sub_82720F90, whose address sub_82721030 builds
   (the class registration); the destructor sub_8271DF00 sets the vtable again and may free. Methods sub_82714D40 and sub_82716500
@@ -3587,7 +3586,7 @@ Gabriel ran the 242p combined test on the console meanwhile ("vai procurando iss
 
 ## Console combined test 242p analysed: the open world already has soft shadows and god rays off; no letter measurable; the chain, not the GPU, holds the frame (7 December 2026)
 
-Gabriel: "trouxe os logs daquela sessão" (no visual verdict given, no `[ABTOGGLE]` presses). Session 656 s, handheld, CPU 1224 /
+The maintainer: logs of that session brought (no visual verdict given, no `[ABTOGGLE]` presses). Session 656 s, handheld, CPU 1224 /
 GPU 460.8 / memory 1600 MHz the whole time, SoC 29 -> 38 C; 33 A/B windows of 20 s (3-5 per state); the camera stood still from
 replay ~3800 to ~10000 (`[CAMPROBE]` matrices equal), which gives load-matched windows. No crash; heap at the end 2801 of 3090 MB in
 use, free 288 MB (2293 programs compiled, 637 in use, textures 133 MB). Logs: `private/runs/console-combined-build242p` (ELF
@@ -3612,13 +3611,13 @@ hardlinked, LZX).
 - **Conclusion for docs/08:** E2 (shadow and god-ray cuts through the game's settings) is closed for the open world: those effects are
   already off. The ceiling is CPU-side: render-thread replay work, Mesa's worker and the guest main thread (E1 guarded native
   replacements; the render thread's bind 7.0 ms and program 4.5 ms a replay in `[GLPROF]`).
-- **Gabriel's verdict on `[` / `]` (7 December 2026): "não vi diferença na folhagem".** Neither goes in the play default; the jagged
+- **The maintainer's verdict on `[` / `]` (7 December 2026): no difference seen in the foliage.** Neither goes in the play default; the jagged
   foliage is not helped by a mip bias (its cause is the alpha test's edge, not texture detail; alpha-to-coverage or a wider alpha
   edge would be the next idea, untested).
 
 ## The CPU-side plan after 242p: what is left for 30 frames/s (7 December 2026, in progress)
 
-Gabriel: "então estamos ferrados? ... o que sobra?" then "é, tenta fazer essas coisas que sobram" and "vai documentando isso".
+The maintainer: is that a dead end? what is left? then try what is left and document it.
 Where we are (console, handheld): Prologue level ~26 frames/s (38.7 ms; 30 needs -15 %), open world ~18 (55 ms; needs -40 %). In
 the open world each frame costs (CPU a replay, 242p): render thread ~35 ms, main ~31, ring walk (sched 7) ~32, Mesa worker ~25; the
 GPU 29-50 ms. Ranked work (estimates, nothing measured yet):
@@ -3652,7 +3651,7 @@ GPU 29-50 ms. Ranked work (estimates, nothing measured yet):
 
 ## Console test 245p analysed: the open world's frame is the guest turn, not the render thread; the key memo and the glthread pipeline gave nothing (7 December 2026)
 
-Gabriel: "trouxe os logs do novo teste proposto". Session 570 s, handheld, 4-core forwarder, CPU 1224 / GPU 460.8 / memory 1600
+The maintainer: logs of the new proposed test brought. Session 570 s, handheld, 4-core forwarder, CPU 1224 / GPU 460.8 / memory 1600
 MHz, no crash, no hitch in the still parts; 29 A/B windows of 20 s (the four states in shuffled order). The camera stood still in
 three places (frames.log turn 0): 140-260 s at 8,483 recorded draws, 280-400 s at 8,907, 440-520 s at 11,160 (heavier spots than
 242p's 3,300). Logs: `private/runs/console-render-build245p` (ELF hardlinked, LZX).
@@ -3711,7 +3710,7 @@ three places (frames.log turn 0): 140-260 s at 8,483 recorded draws, 280-400 s a
 
 ## Console test 245p-turn analysed: `W` (walk off the turn on core 3) is a loss, -33 %; the CPU at 1785 MHz +27.5 %; three CPU chains tie in the open world (7 December 2026)
 
-Gabriel: "trouxe os logs, pode continuar". Session 572 s, handheld, 4-core forwarder (mask 0xF), CPU 1224 MHz (1785 in `>`
+The maintainer: logs brought; continue. Session 572 s, handheld, 4-core forwarder (mask 0xF), CPU 1224 MHz (1785 in `>`
 windows) / GPU 460.8 / memory 1600, key memo off (`LSWTCS_GLKEYMEMO=0`), no crash; 29 windows of 20 s. Still view 160-520 s at
 ~5,930 recorded draws (~3,400 GL draws), camera turn 0. Logs: `private/runs/console-turn-build245p` (ELF hardlinked, LZX).
 - **frames/s per window in the still view (`tools/still_windows.py`):** default 17.21, 17.02, 17.05, 17.20 (mean 17.12); `>` 21.48,
@@ -3733,8 +3732,8 @@ windows) / GPU 460.8 / memory 1600, key memo off (`LSWTCS_GLKEYMEMO=0`), no cras
   the turn. Main's lock wait rises 19.4 -> 51.9 ms. Third loss for this idea (run 232's async walker, gameplay 11's `W` on core 1).
   `W` stays off.
 - **`>` shortens every CPU chain** (swap 57.5 -> 45.0 ms; CPU a replay x0.75-0.85 for a clock x1.46, the rest memory-bound): the
-  open world here is CPU-bound on all three chains at once. Not the default: Gabriel set handheld to at most 1224 MHz unless the player
-  knows ("não seria legal usar sem o player saber clocks de docked em portátil", 6 December).
+  open world here is CPU-bound on all three chains at once. Not the default: the maintainer set handheld to at most 1224 MHz unless the player
+  knows (docked clocks in handheld without the player knowing would not be right, 6 December).
 - **Three chains tie at 1224 MHz (default, ~5,930 draws):** the turn sched 7 33.1 + sched 1 17.6 = 50.7 ms; the render thread's
   replay 50.5 ms of wall for 35.6 of CPU; the main thread 34.3 of CPU + 19.4 waiting for the D3D lock. A cut to one chain alone cannot
   show; that is why `W` (turn) and the memo / `$` (render) in 245p moved nothing or lost.
@@ -3768,7 +3767,7 @@ windows) / GPU 460.8 / memory 1600, key memo off (`LSWTCS_GLKEYMEMO=0`), no cras
   Shader queries (GetShaderiv / GetProgramiv) only for new programs (`[GLSYNCLONG]`: 8 waits of 0.2-4 s at area loads). **The
   replay's first finish pays for the whole queue** (the rest find it nearly empty).
 - **Build 246 (emulator build, NACP unchanged):** the key memo off by default (`LSWTCS_GLKEYMEMO=1` or `` ` `` on); **the right
-  stick's Y no longer inverted** (Gabriel, 7 December: the camera came inverted by default and he does not like it;
+  stick's Y no longer inverted** (the maintainer, 7 December: the camera came inverted by default, which was unwanted;
   `win32_switch.cpp` `map_full`, LOTR only; `LSWTCS_INVERTY=1` inverts it again; TCS keeps its inversion, `=0` there); DIAG
   `LSWTCS_GLFBOLOG=1`: `[GLFBO]` lines (first 400 after replay 3000) for textures made / freed and framebuffers made, with size,
   format and caller offset from `fbo_log_now`.
@@ -3795,15 +3794,15 @@ windows) / GPU 460.8 / memory 1600, key memo off (`LSWTCS_GLKEYMEMO=0`), no cras
   and **test 246p-sync staged** (`profiles/lotr-console-sync.env`, `private/console/stage-sync246.json`, read-me
   `keep/LEIA-ME-sync-246p.md`; env.txt 6d820057): open world, handheld, ~5 min still then ~5 min free play, states default, `;`,
   `;$` every 20 s, `LSWTCS_GLSYNCLOG=1`. Read the render thread's replay wall and `[GLSYNC]` per state (frames/s expected equal),
-  and Gabriel's word on the right stick's Y.
+  and the maintainer's word on the right stick's Y.
 - **Run 435 (build 246p, the staged PGO NRO, emulator `level`, state `;$` throughout):** in the level at 281 s, 0 crash lines;
   the pipeline on from replay 0. Logs `private/runs/run435-build246p`. Runs 431-434 archived as `private/runs/run431-build245`,
   `run432-build246a` (the `[GLFBO]` build, before `;`), `run433-build246`, `run434-build246` (ELFs kept, LZX).
 
 ## Console test 246p-sync analysed: `;` moves the render thread's wait, `;$` removes it (-3 to -4 ms of replay), frames/s unchanged as predicted; the turn's split (7 December 2026)
 
-Gabriel: "trouxe os logs do 246p-sync, pode continuar ... se for fazer algo, quero testes com mais coisas ... aprovo agora um
-overclock maior, mas só se chegarmos a 30 fps". Session 452 s, handheld, 4-core forwarder (mask 0xF), CPU 1224 / GPU 460.8 /
+The maintainer: 246p-sync logs brought; continue; any next test should cover more; a higher
+overclock is approved now, but only if it reaches 30 frames/s. Session 452 s, handheld, 4-core forwarder (mask 0xF), CPU 1224 / GPU 460.8 /
 memory 1600, 0 crash lines; 23 windows of 20 s. Logs: `private/runs/console-sync-build246p` (ELF hardlinked, LZX).
 - **Frames/s, two still blocks (`tools/still_windows.py`):** ~6,070 recorded draws (120-200 s): default 17.27, `;` 17.20, `;$`
   17.31 / 17.22. ~9,800 recorded draws (260-420 s): default 11.59 / 11.73 / 11.68 (11.67), `;` 11.68 / 11.74 (11.71), `;$` 11.67 /
@@ -3824,7 +3823,7 @@ memory 1600, 0 crash lines; 23 windows of 20 s. Logs: `private/runs/console-sync
   (33 ms) would need -56 %.
 - **Where 30 frames/s stands (handheld):** the Prologue (gameplay 26, 237p): 24.98 frames/s, the main thread's span 38.7 ms holds
   it, GPU 30.1 ms at 3/4; `>` there was estimated to reach ~30 but never measured. The open world: 17.3 / 11.7 frames/s (light /
-  heavy spot) at 1224, 21.8 at 1785 (light spot); every CPU chain needs -35 to -56 %. Gabriel now accepts a higher clock if it
+  heavy spot) at 1224, 21.8 at 1785 (light spot); every CPU chain needs -35 to -56 %. The maintainer now accepts a higher clock if it
   reaches 30: next test measures CPU 1785 and GPU 768 MHz (the docked clocks) in a level and in the open world.
 - **Defaults unchanged:** `;` and `;$` stay letters (no frames/s gain; `$` costs a frame of input latency and +9 ms of Mesa CPU).
 
@@ -3833,7 +3832,7 @@ memory 1600, 0 crash lines; 23 windows of 20 s. Logs: `private/runs/console-sync
 - **Letter `'` (build 247, `hw_monitor.cpp` `lsw_gpu_clock_set`):** the GPU at 768 MHz in handheld (the docked clock;
   `LSWTCS_GPUMHZ` picks 537 / 614 / 691 / 768), set through clkrst after the apm configuration, as the CPU's `>`. Handheld only; the
   monitor re-applies it if the system changes it; the CPU's thermal guard (`LSWTCS_CPUCLK_MAXC`, 70 C) drops both for the rest of the
-  launch; leaving the letter puts back the clock read before the first change. Off by default (an overclock: Gabriel accepts it only
+  launch; leaving the letter puts back the clock read before the first change. Off by default (an overclock: the maintainer accepts it only
   if 30 frames/s is reached).
 - **Run 436 (build 247, emulator, `perf` default against `>'` every 10 s, 60 s, `LSWTCS_GPUPROFLOG=1`):** 0 crash lines, in the level
   at 192 s. The emulator's monitor is off (no `[CLOCK]`), so the clock calls are not exercised there; the console's `[CLOCK]` lines
@@ -3845,8 +3844,8 @@ memory 1600, 0 crash lines; 23 windows of 20 s. Logs: `private/runs/console-sync
 
 ## Build 248: the shadow cascades skipped at record as letters `"` and `\`; the frame's draws by pass kind; test 248p-shadows staged (7 December 2026, runs 437-438)
 
-Gabriel: "mas só isso? só uma sessão pra overclock? não tem nada mais que tu queira cortar ou testar que realmente acha que vá nos
-dar um up na performance além do overclock?". The staged 247p-clocks (not run) is replaced by 248p-shadows, which keeps its clock
+The maintainer: only one session for the overclock? is there nothing else worth cutting or testing that could raise
+performance beyond the overclock?. The staged 247p-clocks (not run) is replaced by 248p-shadows, which keeps its clock
 states and adds the shadow letters.
 - **Why draws, not per-draw cost:** in the open world every CPU chain grows ~10 ms per 1000 draws, and the turn's runtime part is
   spread thin (`tools/hwprof_lines.py` on 246p-sync's default state, sched 1 + 7: the largest line is pm4_extract_ib's register block
@@ -3893,14 +3892,14 @@ states and adds the shadow letters.
   248p-shadows staged** (`profiles/lotr-console-shadows.env`, made from the clocks profile; `private/console/stage-shadows248.json`;
   read-me `keep/LEIA-ME-shadows-248p.md`; request `keep/TEST_REQUEST_r248p.md`; env.txt bcee425d, 26,005 B): handheld, the open
   world still ~5 min at the 245p spot, a story level still ~5 min, then ~4 min free play; states every 20 s: default, `>`, `>'`,
-  `"`, `\`, `>'\`; the A/B toggle holds `\` then `"` (free play only, for Gabriel's look); `[GPUWALK]` on. Questions: frames/s per
-  state per place (does any reach 30?), the cascades' price per chain, whether the first group is the nearest (his character's
-  shadow stays in `\`), and whether distant shadows going is acceptable to him.
+  `"`, `\`, `>'\`; the A/B toggle holds `\` then `"` (free play only, for the maintainer's look); `[GPUWALK]` on. Questions: frames/s per
+  state per place (does any reach 30?), the cascades' price per chain, whether the first group is the nearest (the player character's
+  shadow stays in `\`), and whether distant shadows going is acceptable.
 
-## Console test 248p-shadows analysed: no shadow cascades +12 % frames/s in the open world (shown), the near cascade alone +8 %; CPU 1785 +28 %; Gabriel wants no shadows (7 December 2026)
+## Console test 248p-shadows analysed: no shadow cascades +12 % frames/s in the open world (shown), the near cascade alone +8 %; CPU 1785 +28 %; the maintainer wants no shadows (7 December 2026)
 
-Gabriel: "trouxe os logs. pode continuar. alias, prefiro até esteticamente tirar as sombras do jogo, nem precisa carregar só as
-proximas, pode tirar mesmo." Session 623 s, handheld, 4-core forwarder, charger on (SoC 33-40 C, no thermal drop; `[CLOCK]` shows
+The maintainer: logs brought; continue; the game looks better without shadows anyway, so remove them entirely,
+not only the far ones Session 623 s, handheld, 4-core forwarder, charger on (SoC 33-40 C, no thermal drop; `[CLOCK]` shows
 1785 / 768 MHz held in their states), 0 crash lines; 32 windows of 20 s (the cycle's order is shuffled per round); no `[ABTOGGLE]`
 presses. Logs: `private/runs/console-shadows-build248p` (ELF hardlinked, LZX). No story level was recognised: the session shows the
 open world's still view (two camera spots, 140-480 s) and, after a walk, a heavier spot (540-620 s, ~8,300 recorded draws; whether
@@ -3918,7 +3917,7 @@ that was a level is not known from the log).
   of a 60.2 -> 53.7 ms frame: it still holds the frame, so the render side's larger cut shows only as far as the turn falls.
 - **`[SHADOWSKIP]`:** 3 cascade groups a frame everywhere; the first is the smallest (324-341 draws against 510-561 and 440-488 at the
   still spot; 275 / 447-474 / 538-553 at the heavier one), so build 248's guess (first = nearest) holds for the draw counts.
-- **Decision:** Gabriel prefers the game without shadows, and `"` measured +12.1 % (shown: the windows agree within 0.6 %): `"` is in
+- **Decision:** the maintainer prefers the game without shadows, and `"` measured +12.1 % (shown: the windows agree within 0.6 %): `"` is in
   the default state from build 249 (gl_backend.cpp's built-in default and `profiles/lotr-console-play.env`), off with
   `LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6<` or `LSWTCS_SHADOWSKIP=0`. The near-cascade variant is not
   used (`\` keeps its meaning, reachable only in a state without `"`).
@@ -3926,7 +3925,7 @@ that was a level is not known from the log).
 ## Build 249: no shadows by default (`"`); the game-side cascade cut tried and dropped; letter `|` skips the open world's early 512x512 render; test 249p-reflect staged (7 December 2026, runs 439-440)
 
 - **Default:** `"` (every shadow cascade skipped at record, build 248) is in gl_backend.cpp's built-in default state
-  (`MPSHBIkwregdqnbmyz1i375@*6<"`) and in `profiles/lotr-console-play.env`, by Gabriel's choice and 248p's +12.1 %. The shadows come
+  (`MPSHBIkwregdqnbmyz1i375@*6<"`) and in `profiles/lotr-console-play.env`, by the maintainer's choice and 248p's +12.1 %. The shadows come
   back with `LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6<` or `LSWTCS_SHADOWSKIP=0`. `\` keeps build 248's meaning (all but the
   first cascade), only reachable in a state without `"`.
 - **The game-side cut failed (run 439, emulator, states D, D", D"\ with the then-new `\`):** the count NuLightDescNextGen +896
@@ -3952,19 +3951,19 @@ that was a level is not known from the log).
   open world (1-2 a frame in the intro and menus, 13 in one frame near the level). Fixed: a frame skips only when the previous frame
   had 100+ such draws (the open world's reflection has ~538). Run 441 (same, level at 175 s, 0 crash lines): 10 `[EARLYSKIP]` lines,
   every one `skipped 0`. Run 439's archive: `private/runs/run439-build249a` (its ELF was overwritten, see NOTE.txt).
-- **The CPU at 1785 MHz is the default from build 249** (Gabriel, 7 December 2026: "eu aceito o overclock alto agora. e vamos usar
-  a build nossa com maior desempenho + overclock alto como padrão"; 248p `>` +27.7 %, shown). The default state is
+- **The CPU at 1785 MHz is the default from build 249** (the maintainer, 7 December 2026: the high overclock is accepted now; the fastest build plus the high overclock
+  becomes the default; 248p `>` +27.7 %, shown). The default state is
   `MPSHBIkwregdqnbmyz1i375@*6>"` in gl_backend.cpp and `profiles/lotr-console-play.env`; above 70 C the configuration's clock comes
   back (`LSWTCS_CPUCLK_MAXC`); `LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6<"` = 1224 MHz. The GPU stays at 460.8 MHz: `'` (768) gave
   nothing in the open world (248p); the final test measures it in a level.
 - **Final test 249p-reflect** (`profiles/lotr-console-reflect.env`, `private/console/stage-reflect249.json`, read-me
   `keep/LEIA-ME-reflect-249p.md`): handheld, open world still ~3 min, a story level still ~5 min, free play ~3 min; states every
   20 s: default (`">`), `|`, `'`, `<` (1224 MHz, the overclock's gain without shadows), shadows back (`>` without `"`); the
-  toggle holds `|` then the default. After it Gabriel publishes the repository with an honest README.
+  toggle holds `|` then the default. After it the maintainer publishes the repository with an honest README.
 
 ## Console test 249p-reflect: visual faults in a story level in every state; overclock +28 % there; run 442 (7 December 2026)
 
-Gabriel: "trouxe os logs, tiveram bugs visuais a todo momento, mal deu pra ver o jogo rodando." Session 314 s, handheld: menus and
+The maintainer: logs brought; visual glitches all the time, the game was hard to see Session 314 s, handheld: menus and
 loading 0-140 s, then ~170 s in one place after a 172 MB load (`[LOADEP]` #12-13, 57 + 115 MB: a level load; the HUD shows Frodo,
 "Connect controller" for player 2 and "Follow the trail of Guide Studs", so probably a Shire story level; the name is not in the
 log). No open-world still part. 5 captures (ZL + ZR + right stick). Logs: `private/runs/console-final-build249p` (ELF hardlinked, LZX).
@@ -3982,14 +3981,14 @@ log). No open-world still part. 5 captures (ZL + ZR + right stick). Logs: `priva
 - **Frames/s in that level (`tools/still_windows.py`, camera still, 20 s windows):** `>"` 21.14 (5,013 draws), `<"` 16.54 (same
   draws: the overclock **+28 %**), `>"'` 21.17 (GPU 768: nothing), `>"|` 22.44 (4,393 draws: `|` picked ~620 draws in this level
   too, +6 %), `>` (shadows on) 18.1-19.5 at ~6,240 draws (no shadows +9-17 %). One or two windows a state: suggestive.
-- **Next:** which level and whether the open world was clean (asked); reach that level in the emulator (Gabriel's save on the
+- **Next:** which level and whether the open world was clean (asked); reach that level in the emulator (the maintainer's save on the
   emulated card), then `LSWTCS_VFBOUNDS_EVERY=1` and a capture to tie the fans to the over-reading draws; candidate fix: track each
   vertex range past its size (pages up to the indices' reach).
 
 ## Console 249p, second session: no visual faults; the open world with the new default 20.1 frames/s; correction to the first session (7 December 2026)
 
-Gabriel: "é a fase do mundo aberto, igual eu sempre testo nela. trouxe logs de uma nova gameplay, não houveram esses bugs visuais
-dessa vez." **Correction to "Console test 249p-reflect":** the first session's place was the open world (its 112-172 MB loads are
+The maintainer: the open-world level, the usual test level; new gameplay logs, without those visual glitches
+this time **Correction to "Console test 249p-reflect":** the first session's place was the open world (its 112-172 MB loads are
 the open world's, as in this session), not a story level. Its faults (fans from the screen centre, `[VFBOUNDS]` over-reads after
 the load) did not come back here: intermittent, cause unknown; earlier sessions never showed them. Open problem.
 
@@ -4006,12 +4005,12 @@ recorded in `"`): camera not the same.
 
 ## Release 0.1.0 prepared; history rewritten; cutscene logs ([CUTLOG]); emulator runs 443-444 (7 December 2026)
 
-Gabriel: "resolva o ponto 1, reescreva o histórico; sobre a release, use a release com o maximo de performance que temos, overclock
-da cpu a 1785mhz e tudo mais", then a personal build with captures and "logs extras pra cutscenes", and a look at the video
-cutscenes ("da ultima vez estavam pretas").
+The maintainer: fix point 1 and rewrite the history; the release should use the fastest build, the CPU overclock at
+1785 MHz included, then a personal build with captures and extra logs for cutscenes, and a look at the video
+cutscenes (black last time).
 
 - **History:** personal local paths replaced in every commit (git filter-branch, index filter `private/rewrite_index_filter.py`;
-  backup `private/backup-before-rewrite.bundle`), tip tree unchanged, force-pushed with lease by his order. Two local worktree
+  backup `private/backup-before-rewrite.bundle`), tip tree unchanged, force-pushed with lease on request. Two local worktree
   branches (never pushed) keep the old history.
 - **Release 0.1.0:** the built-in default `MPSHBIkwregdqnbmyz1i375@*6>"|` (CPU 1785, no shadows, no water reflection, 3/4),
   `profiles/lotr-release.env` shipped as `sdmc:/lotr/env.txt` (the runtime's code defaults differ from every tested env: GIL, heap
@@ -4030,15 +4029,15 @@ cutscenes ("da ultima vez estavam pretas").
   `run444-build250cut`.
 - **Video cutscenes black (sessions 1-2): still not located.** No FMV plays in the reachable part of the game in the emulator; the
   console logs will show which movie is opened, whether its file is found, and the frame, to tie to a capture.
-- **Staged:** one PGO NRO for both (sha256 e4142d36..., NACP 0.1.0; the zip rebuilt, cca1a72f...); Gabriel's card gets
+- **Staged:** one PGO NRO for both (sha256 e4142d36..., NACP 0.1.0; the zip rebuilt, cca1a72f...); the maintainer's card gets
   `profiles/lotr-console-cutscenes.env` as env.txt (release settings + play diagnostics + CUTLOG). ELF
   `private/console/keep/lotr-release-0.1.0.elf` (the first zip's ELF: `lotr-release-0.1.0-first.elf`). Handheld or docked.
-- Repository renamed to `g-brrzzn/lego-lord-of-the-rings-nx` (Gabriel: "faltou o nx ali").
+- Repository renamed to `g-brrzzn/lego-lord-of-the-rings-nx` (the maintainer: "faltou o nx ali").
 
 ## Release test on the console: fans and black areas after the open world loads, black cutscenes; the record-time skips suspected; build 250 (7 December 2026, runs 445-447)
 
-Gabriel ("muitos bugs visuais fora da cutscene e dentro da cutscene tem partes que só ficam inteiras pretas. não tá legal pra
-lançar isso assim"). Two sessions with the 0.1.0 NRO and `lotr-console-cutscenes.env` (`>"|`, CUTLOG on), handheld, 93 s and
+The maintainer (many visual glitches outside cutscenes, and parts of cutscenes stay fully black; not fit for
+release like this). Two sessions with the 0.1.0 NRO and `lotr-console-cutscenes.env` (`>"|`, CUTLOG on), handheld, 93 s and
 ~205 s; logs `private/runs/console-release-build250cut` (ELF hardlinked, LZX). **Release 0.1.0 not published.**
 - **Captures:** large triangles fanning from the screen centre and big black areas in the open world (session 1 replay 3550,
   session 2 replays 2708 and 3198), as in 249p's first session; a cutscene (replay 5260) all black but its subtitle; replay 5059
@@ -4067,12 +4066,12 @@ lançar isso assim"). Two sessions with the 0.1.0 NRO and `lotr-console-cutscene
 
 ## Console A/B (build 250p): fans gone in A, the black cutscenes in both; cause found: 3D textures were refused (the cutscenes' colour LUT); build 251 (7 December 2026, runs 449-452)
 
-Gabriel: "em ambos parte das cutscenes ficam pretas, isso é um problema que ocorre desde sempre nesse recomp" (his guess: video
+The maintainer: in both, parts of the cutscenes go black, a problem present since the recomp began (the guess: video
 decoding, as TCS's attract movie). Sessions (handheld): A = `>"|` with build 250's memexport fix, 311 s; B = `>` (no skips), 141 s.
 Logs `private/runs/console-ab-build250p` (ELF hardlinked, LZX).
 - **Fans / over-reads:** A: `[SKIPSPARE]` 532,001 point lists prepared in the skips' windows, **52,056 of them memexport copies**
   (each one dropped before build 250); `[VFBOUNDS]` 0 over-reads in all 30 checked frames (the release test session had 2-216 from
-  the open world's load on); Gabriel reported no fans this time. One session: suggestive, consistent with the hypothesis.
+  the open world's load on); the maintainer reported no fans this time. One session: suggestive, consistent with the hypothesis.
 - **Black cutscenes: not video.** The game's FMV player opened only the load screen's movie in both sessions. The black frames
   (A 6585, the Ringwraith cutscene; earlier 5059 and 5260; B 4385/4388/4428) draw their scene (G-buffer ~180 draws) and the post
   chain, but where a good frame (console 2708/3198; the Prologue's opening cutscene in emulator run 449) runs the composite
@@ -4092,11 +4091,11 @@ Logs `private/runs/console-ab-build250p` (ELF hardlinked, LZX).
 
 ## Console play session of build 251p: cutscenes fixed, 0 over-reads, a crash in Mesa's texture upload at 826 s; build 252 (crash context) (7 December 2026, run 453)
 
-Gabriel played 825 s, handheld, through several areas ("avançando por varios cenarios diferentes"): "pelo menos consertou esse
-negócio da cutscene"; still "alguns bugs visuais" (no captures); "crashou no final". Settings: `lotr-console-cutscenes.env` (release
+The maintainer played 825 s, handheld, through several areas (moving through several different areas): the cutscene problem at least
+is fixed; still "alguns bugs visuais" (no captures); "crashou no final". Settings: `lotr-console-cutscenes.env` (release
 default `>"|` + diagnostics + CUTLOG); CPU 1785, GPU 460.8, memory 1600 MHz; GPU load ~97 % in `[CLOCK]`.
 Logs `private/runs/console-play-build251p` (ELF hardlinked, LZX).
-- **Black cutscenes: fixed on the console** (his report; build 251's 3D texture decode). All 30 logged volumes were the 64x32x16
+- **Black cutscenes: fixed on the console** (the maintainer's report; build 251's 3D texture decode). All 30 logged volumes were the 64x32x16
   k_8_8_8_8 LUT, GL error 0.
 - **Fans / over-reads:** `[VFBOUNDS]` 0 over-reads in all 75 checked frames; `[SKIPSPARE]` 24,790 memexport copies spared. Second
   session without fans after build 250's fix (one A/B, one play session): consistent, still not a controlled test.
@@ -4105,7 +4104,7 @@ Logs `private/runs/console-play-build251p` (ELF hardlinked, LZX).
     stretch, windows 32-38, slowest 1 s (p10) 16-33.
   - 698-826 s, ~3,200-3,600 draws (the open world's draw count, run 437's ~3,460): **27.9 frames/s**, windows 26-30, p10 15-25.
   - The game is not capped at 30 here; loads and first visits (shader builds) give the 4-25 frames/s windows.
-  - Not shown which areas these are; Gabriel's read matches (open world below 30, closed levels near it).
+  - Not shown which areas these are; the maintainer's read matches (open world below 30, closed levels near it).
 - **Crash at 826 s (render thread):** symbolised with `lotr-build251p.elf`: memcpy <- `_mesa_store_compressed_texsubimage` <-
   `st_CompressedTexSubImage` <- `_mesa_CompressedTexSubImage3D` <- `create_texture` (gl_backend.cpp, the compressed upload) <-
   `texture_prepass`'s upload lambda <- `replay` <- `render_thread_main`. The write faults at the first bytes of the destination
@@ -4126,7 +4125,7 @@ Logs `private/runs/console-play-build251p` (ELF hardlinked, LZX).
 
 ## Console session of build 252p: Hobbiton, no crash; the speed is the place, not the build (7 December 2026)
 
-Gabriel walked around the hobbits' village for 477 s, handheld, no story level and no cutscene ("acho que o fps no geral
+The maintainer walked around the hobbits' village for 477 s, handheld, no story level and no cutscene ("acho que o fps no geral
 melhorou"). Same settings as the 251p play session (`>"|`, CPU 1785, GPU 460.8, memory 1600). Closed normally, no crash.
 Logs `private/runs/console-hobbiton-build252p` (ELF hardlinked, LZX).
 - **Frames/s (30 s windows):** 45 at ~1,900 draws from 240 to 390 s, but `[PADREC]` shows no input then (standing still); while
@@ -4174,7 +4173,7 @@ saying whose.
 - **Run 456** (`level`, PGO build 253p, NACP 0.0.1-r253p): level at 172 s, 0 crash lines. Staged (handheld, long play, listen for
   missing sounds): NRO b69ee4fd... (ELF `private/console/keep/lotr-build253p.elf`), env.txt unchanged; read-me
   `private/console/LEIA-ME.md` (252p's in `keep/LEIA-ME-252p.md`).
-- **Disk cleanup (8 December 2026, Gabriel's OK):** emulated-SD log folders deleted only where every file had an identical copy
+- **Disk cleanup (8 December 2026, the maintainer's OK):** emulated-SD log folders deleted only where every file had an identical copy
   (SHA-1) in `private/runs` or `private/emu-runs` (470 folders, 12.9 GB); the NROs inside `private/runs` deleted (99, the ELFs
   stay); 102 byte-identical ELFs replaced by hardlinks (SHA-256); `build/switch-pgo`, `build/vsstale` and two stale side-session
   worktrees removed (their branches kept; their work is in main); `private/runs`, `keep` and `emu-runs` LZX-compressed.
@@ -4271,7 +4270,7 @@ saying whose.
     the reads (a handheld submit effect, cause unknown); not ported.
   - Still open: the nvc0 table's 16 MB cap (mesa_dedup_edits.py / mesa_nvc0disk_edits.py) needs a Mesa rebuild; the Mesa
     libraries are built in the TCS checkout, which this project does not write to, so it needs a Mesa build of our own first.
-- **Debug strings in the executable (image.bin, Gabriel's question):** no debug menu, `LoadLevel`, `DebugMenu` or god mode.
+- **Debug strings in the executable (image.bin, the maintainer's question):** no debug menu, `LoadLevel`, `DebugMenu` or god mode.
   - `LevelSelect*` are the game's own level-select pages (unlocked levels only).
   - The engine's command-line switches: `main` is `sub_8277A600(argc, argv)`, `sub_8244E450` stores them at 0x82F5025C/60,
     `sub_8243F158` matches `CATCHCODECULL`, `SOAKTEST`, `DVPORT N`, `DVACTIVE`, `NOTMSERVER`, `TMSERVER_NOFILESERVER`, `TMSERVER`,
@@ -4344,7 +4343,7 @@ saying whose.
 
 ## Console session of build 260p: the native inflate 3.2x faster, the game's hitches -60 %; a cold shader session (8 December 2026)
 
-Gabriel, handheld, about 8 min (frames.log 9,745 frames): the Prologue's intro, the open world (Hobbiton, BuckleBerry, Bree), Black
+The maintainer, handheld, about 8 min (frames.log 9,745 frames): the Prologue's intro, the open world (Hobbiton, BuckleBerry, Bree), Black
 Rider story. Archived `private/runs/console-cold-build260p` (ELF hardlinked). 0 crash lines, no crash.log.
 - **Native inflate on the console:** 17,322 calls, all native (506.7 MB out), 0 fell back, **0.300 ms a call** against 0.973 ms
   (251p) and 0.886 (252p) for the guest's code: **3.2x**, ~11.6 s of turn time saved over these calls.
@@ -4390,7 +4389,7 @@ lost every GLSL cache entry and every translation.
 
 ## Build 262: a new player's first session: GLSL optimised once, a bounded wait while cold, a new-player test mode (runs 475-479, 8 December 2026)
 
-Gabriel: a new player has no old cache, and the first session's stutters push players away. The plan's five steps, in order:
+The maintainer: a new player has no old cache, and the first session's stutters push players away. The plan's five steps, in order:
 1. **Where the cold time goes (run 475, build 261, `MESA_GLSL_CACHE_DISABLE=true`, `LSWTCS_GLTIMING=1`):** 1,293 programs in
    235.0 s of worker time, **182 ms a program** (warm, run 474: 6 ms). Compile (`glCompileShader`) 37 %, link 63 % (medians 51 and
    77 ms). The generated GLSL is large: median 36 KB a program (VS+PS), ~1,000 lines a stage (Xenia's translator via SPIRV-Cross).
@@ -4423,7 +4422,7 @@ Gabriel: a new player has no old cache, and the first session's stutters push pl
 
 ## Console 262p: black screen and a hung system; build 263 drops the GLSL cache copy (run 480, 8 December 2026)
 
-Gabriel, handheld: both boots ended in a black screen; HOME did not answer, the console needed the power button held for 20 s.
+The maintainer, handheld: both boots ended in a black screen; HOME did not answer, the console needed the power button held for 20 s.
 Logs archived in `private/runs/console-hang-build262p` (ELF hardlinked). Not a crash (no crash.log).
 - **Boot 1 (13:23):** the log stops early, the stdout buffer was lost when the power was cut. The nvc0 merge did finish
   (boot 2 loaded 2,237 translations, 9,066 KB, with no `[CACHEMIGRATE]` line, so its marker was there). The GLSL copy thread had
@@ -4434,7 +4433,7 @@ Logs archived in `private/runs/console-hang-build262p` (ELF hardlinked). Not a c
   (as in 260p) and polling the pad; the loader threads were idle. Game reads stopped (`[LOTRREAD]` 0 from t=40 s).
 - **Reading:** a hang of system services, not of the game. The only new heavy system work in those boots was the GLSL cache copy
   (thousands of small files created on the SD card from a low-priority thread). Most likely cause; not proven.
-- **Build 263:** the GLSL copy removed (`migrate_old_caches` keeps the nvc0 merge, already done on Gabriel's card). **Run 480**
+- **Build 263:** the GLSL copy removed (`migrate_old_caches` keeps the nvc0 merge, already done on the maintainer's card). **Run 480**
   (`picture --leveldraws 2000`, nvc0 marker removed to run the merge again): `nvc0: nothing to add (1516 old, 1516 new)`, level at
   160 s, 0 crash lines; 1,990 programs in 31.9 s of worker time.
 - **Staged 263p** (NACP 0.0.1-r263p, NRO fe50081a..., 58,615,634 bytes; ELF `keep/build263p.elf`). If the black screen comes back,
@@ -4444,7 +4443,7 @@ Logs archived in `private/runs/console-hang-build262p` (ELF hardlinked). Not a c
 
 ## Console 263p: 10.5 minutes, no crash; build 264 frees GPU buffers without waiting for the GPU (run 481, 8 December 2026)
 
-Gabriel's 263p session (handheld, normal caches, not the new-player mode): boots and plays; he asks for as few stutters as
+The maintainer's 263p session (handheld, normal caches, not the new-player mode): boots and plays; the ask is as few stutters as
 possible for a new player. Archived `private/runs/console-play-build263p` (ELF hardlinked).
 - **Caches:** `[GLSLONCE] on`; nvc0 2,237 translations loaded, 1,971 used, 288 saved; 2,762 programs in 140.9 s of worker time
   (51 ms each); `[GLCOLD]` once (average 406 ms at the start), 1 frame held. The black screen of 262p did not come back.
@@ -4487,7 +4486,7 @@ possible for a new player. Archived `private/runs/console-play-build263p` (ELF h
 
 ## Build 265: guest threads off core 3 as a timed A/B; the game's own shader compiler and a smaller GLSL assessed (run 484, 8 December 2026)
 
-Gabriel asked for the remaining stutter work in order: (1) the in-play 1-2 s submits, (2) caching the game's own shader
+The maintainer asked for the remaining stutter work in order: (1) the in-play 1-2 s submits, (2) caching the game's own shader
 compiles, (3) a smaller generated GLSL.
 - **(1) `LSWTCS_CORE3AB=seconds` (gl_backend.cpp `core3ab_tick`, hw_profiler.cpp `lsw_guest_nocore3_set`):** every A/B letter is
   taken, so a separate cycle: phases of N seconds, guest threads on cores 0-3 (as the forwarder launch starts them) then 0-2
@@ -4537,7 +4536,7 @@ Item (2) of build 265 (cache the game's own shader compiles), done as emulator h
 
 ## The GPU bench added to 265p's console request as a third session (run 487, 8 December 2026)
 
-Gabriel asked for the GPU measurement to go with the new-player sessions. The bench (`LSWTCS_GPUBENCH=N`, build 218) was last run
+The maintainer asked for the GPU measurement to go with the new-player sessions. The bench (`LSWTCS_GPUBENCH=N`, build 218) was last run
 on the console in gameplay 15 (221p era: full scale, shadows on; plain 43.56 ms). Since then the defaults changed (no shadows `"`,
 3/4 scale `6`, `*`, `|`), so its prices are stale. No code change: 265p already has it.
 - **Run 487** (build 266, `picture`, `LSWTCS_GPUBENCH=15`, default profile): level at 181 s, 0 crash lines; 13 rounds on frames
@@ -4551,7 +4550,7 @@ on the console in gameplay 15 (221p era: full scale, shadows on; plain 43.56 ms)
 
 ## Console 265p, two play sessions analysed: GPU submits stuck in nvservices are the largest stutter; a guest heap crash (8 December 2026)
 
-Gabriel: "ainda com bastante stutters principalmente em cutscenes"; and a question on input lag. Neither session had the
+The maintainer: "ainda com bastante stutters principalmente em cutscenes"; and a question on input lag. Neither session had the
 request's extra lines (both logs: `[NX] 26 env settings`, the plain `env.txt`): no `LSWTCS_NEWPLAYER`, `LSWTCS_CORE3AB` or
 `LSWTCS_GPUBENCH`. Both are warm-cache handheld play with build 264's deferral on (it held only 4 frees in session 2). CPU 1785
 MHz (`>` in the release state). Archived `private/runs/console-play-build265p-s1-crash`, `console-play-build265p-s2` (ELF
@@ -4580,7 +4579,7 @@ MHz (`>` in the release state). Archived `private/runs/console-play-build265p-s1
 - **Second: program holds in a level new to the card** (`hold` 2.5, 1.7, 0.86, 0.76, 0.6, 0.45 s in Black Rider, in play and
   cutscenes). The bounded wait (build 262) only acts when the builds average 150 ms+ (a cold card); a warm card meeting new
   shaders waits for them in full.
-- **Input lag (Gabriel's question), from `[CHAIN]` in play:** swap-to-swap 26-46 ms; from the game's frame start to the picture
+- **Input lag (the maintainer's question), from `[CHAIN]` in play:** swap-to-swap 26-46 ms; from the game's frame start to the picture
   ~ one game frame (input is read then) + "swap..done" ~40 ms + the panel's scan: ~80-100 ms, an estimate (no input-to-photon
   measure). Every stage scales with the frame time, so most of it is the low frame rate; no extra queued frame in the default
   (`$` is not in the release state).
@@ -4595,7 +4594,7 @@ MHz (`>` in the release state). Archived `private/runs/console-play-build265p-s1
 
 ## Build 267: one console session instead of three (LSWTCS_MIXAB, LSWTCS_GPUBENCH_AT); runs 489-490; staged 267p (8 December 2026)
 
-Gabriel: "não dá pra fazer uma unica sessão A/B/C que fica trocando?". Code in `gl_backend.cpp`:
+The maintainer: could one session switch between A/B/C instead?. Code in `gl_backend.cpp`:
 - **`LSWTCS_MIXAB=seconds` (`mixab_tick`, after `core3ab_tick`):** four phases in turn: A cores 0-3 + compile worker 1 on (the
   default), B cores 0-2 (`lsw_guest_nocore3_set`), C worker 1 idle, D both. Each phase's end prints `[MIXAB] phase X ended: from-to
   s, replays r0-r1, frames, submits of 100 ms+ N (ms)`. Without core 3 only the worker half changes.
@@ -4625,7 +4624,7 @@ Gabriel: "não dá pra fazer uma unica sessão A/B/C que fica trocando?". Code i
 
 ## Console 267p analysed; build 268: the Switch's confirm button, "Xbox 360" in all 39 text lines, a watchdog on stuck submits (8 December 2026)
 
-Gabriel: "trouxe os logs", plus three asks: the menus' confirm button as on the Switch (as in TCS), "Xbox 360" in the text
+The maintainer: logs brought, plus three asks: the menus' confirm button as on the Switch (as in TCS), "Xbox 360" in the text
 replaced by the Switch (as in TCS), and a plan for performance and stutters.
 
 **Console 267p (one handheld session, 1,539 s = 25.7 min, no crash).** Archived `private/runs/console-play-build267p` (ELF
@@ -4687,7 +4686,7 @@ replaced by the Switch (as in TCS), and a plan for performance and stutters.
 
 ## Console 268p analysed: the stuck submits follow our SD card writes; build 269: menu-only button swap, LSWTCS_SDSTRESS (8-9 December 2026)
 
-Gabriel: the buttons swapped in play too ("só deve trocar no menu ... se não der pra fazer de forma boa, destroque"), and the logs.
+The maintainer: the buttons swapped in play too (the swap belongs in menus only; if that cannot be done cleanly, undo it), and the logs.
 The test lines were in this time (`[NX] 30 env settings`, MIXAB, KICKWATCH, bench). Handheld, 1,930 s, no crash; route: boot,
 Prologue, the open world at night (WeatherTop, Bree, Trollshores), WeatherTop A, B, C (C new to the card). Archived
 `private/runs/console-play-build268p` (ELF `keep/build268p.elf`).
@@ -4758,7 +4757,7 @@ Prologue, the open world at night (WeatherTop, Bree, Trollshores), WeatherTop A,
 
 ## Console 269p: a short handheld session with LSWTCS_SDSTRESS (9 December 2026)
 
-Gabriel: "fiz uma gameplay curta". ~7 min, all handheld (no docked half), boot, Prologue intro, the open world at night, a shop.
+The maintainer: a short gameplay. ~7 min, all handheld (no docked half), boot, Prologue intro, the open world at night, a shop.
 `[NX] 28 env settings` (SDSTRESS=60 and GLWAITMS=50 in). No crash. Archived `private/runs/console-play-build269p`.
 - **Boot and loads still dominate:** 51.5 s at boot (phase 0, before any test write), 14.2/11.3/12.8/7.2 s through the boot's
   cache reads, 8.7 s and nine of 1.3-1.9 s at the open world's load (phase 0 by then), 4.7 + 9.4 s with a shop load.
@@ -4771,7 +4770,7 @@ Gabriel: "fiz uma gameplay curta". ~7 min, all handheld (no docked half), boot, 
 
 ## Build 270: the shader caches packed into one append-only file each (LSWTCS_SDPACK, 9 December 2026)
 
-Gabriel, after 269p: "pode fazer da melhor forma, acho que otimizar a escrita do sd não faz mal de nenhuma forma".
+The maintainer, after 269p: go ahead as judged best; optimising SD writes can do no harm.
 - **Why:** each new program cost two small files on the card, each a create, a write and a rename: Mesa's GLSL cache entry
   (`disk_cache_put` -> `cache_put`, synchronous on the compiling thread on the Switch, ~7 KB) and our `glprogs2/KEY.glsl3`
   (~49 KB, `program_list_save` on `bg_files`). 269p (one round each, not shown): small files 10 a second came with ~5 s stuck a
@@ -4808,7 +4807,7 @@ Gabriel, after 269p: "pode fazer da melhor forma, acho que otimizar a escrita do
 
 ## Console 270p: the packs measured (handheld A/B, a new player, 9 December 2026)
 
-Gabriel: "fiz uma gameplay meio curta, mas acho que deve entregar algo". 13.7 min, all handheld (`[CLOCK]` op=handheld 165 of 165;
+The maintainer: a rather short gameplay that should still tell something. 13.7 min, all handheld (`[CLOCK]` op=handheld 165 of 165;
 no docked half), `[NX] 30 env settings` (SDPACK=1, SDPACK_AB=60, NEWPLAYER=1, GLWAITMS=50 in), boot, Prologue intro, the open
 world at night (Weathertop, Bree, Trollshores). No crash, no freeze (frames.log runs to 818.7 s, drawing normally); run 497's
 emulator hang did not show. Log `private/logs/2026-12-09_13-08-23`, archived `private/runs/console-play-build270p`.
@@ -4873,9 +4872,9 @@ emulator hang did not show. Log `private/logs/2026-12-09_13-08-23`, archived `pr
 
 ## Build 272: boot A/B over launches, a census of the card traffic, Mesa's nvc0 file buffered; runs 511-516; staged 272p (9 December 2026)
 
-Gabriel, asked whether the next console test should carry more: "sim e se tiver mais coisa que quiser testar, pode planejar e
-fazer tambem, siga da melhor forma". Planned in the handoff; one item dropped: `LSWTCS_GLPIPE` had been proposed as "never tried"
-from a stale handoff line, but 245p measured it as state `$` (no gain); corrected to Gabriel and in the handoff.
+The maintainer, asked whether the next console test should carry more: yes, and plan and run anything else worth testing,
+as judged best. Planned in the handoff; one item dropped: `LSWTCS_GLPIPE` had been proposed as "never tried"
+from a stale handoff line, but 245p measured it as state `$` (no gain); corrected to the maintainer and in the handoff.
 - **TCS's record first** (`$TCS_ROOT` progress log log141, run131): TCS has a *read* pack (`glprogs2/pack.bin`, rewritten whole,
   stages deduplicated), off by default: its write on `bg_files` (core 3) never finished on the console, and five launches with
   the same reads had boot stalls varying twentyfold. So one boot is one noisy sample, and reads alone did not cause their stall.
@@ -4909,7 +4908,7 @@ from a stale handoff line, but 245p measured it as state `$` (no gain); correcte
 
 ## Console 272p analysed: two launches; the packs boot in 2.8 s against 89 s; our own small writes fill the card (9 December 2026)
 
-Gabriel: "trouxe logs de 2 gameplays, pode seguir". Handheld, two launches instead of the six asked
+The maintainer: logs of two gameplays brought; continue. Handheld, two launches instead of the six asked
 (`private/runs/console-play-build272p/`): launch 1 (old files first, migrating) ~7.5 min, launch 2 (packs first) ~4 min.
 - **Boot (`tools/boot_ab.py`):** the boot reader took 92.8 s (89.2 s reading 3,188 files) in launch 1 and 3.9 s (2.8 s from
   the pack) in launch 2; frame 300 at 93.0 against 17.8 s. One launch each, launch 1 also writing the migration (29 MB), so no
@@ -4952,10 +4951,10 @@ Gabriel: "trouxe logs de 2 gameplays, pode seguir". Handheld, two launches inste
   launch, ~20-25 min of play (10+ minutes a phase); the first launch packs Mesa's entries once. Kept: `keep/env-272p/`,
   `keep/LEIA-ME-272p.md`.
 
-## Console 273p analysed: the write A/B; Mesa's entries packed; Gabriel's one-frame texture pops (9 December 2026)
+## Console 273p analysed: the write A/B; Mesa's entries packed; the maintainer's one-frame texture pops (9 December 2026)
 
-Gabriel: "trouxe os logs. achei uns pops visuais de textura, imagino que seja lod ou sei la, tentei capturar, mas não sei se
-pegou, é coisa de 1 frame e tal. ademais, pode analisar e seguir". One handheld launch, ~7 min, four full captures
+The maintainer: logs brought; some texture pops seen, perhaps LOD, one frame long, maybe not
+captured; analyse and continue. One handheld launch, ~7 min, four full captures
 (`private/runs/console-play-build273p/`).
 - **`LSWTCS_WRITEAB` (`tools/sdio_report.py`), minutes 1-6 (3 A, 3 B):** card writes 140 against 3,097 a minute, write time
   3.6 against 70.6 s (log writer 0.5 against 35.7 s, `bg_files` 2.6 against 31.5 s). Hitch time lost 1.4 against 13.7 s a
@@ -4985,11 +4984,11 @@ pegou, é coisa de 1 frame e tal. ademais, pode analisar e seguir". One handheld
 - **Staged: 274p** (NRO 461c8646, 58,693,458 bytes, 0.0.1-r274p; `env.txt` 2168b8c2 = plain settings + `LSWTCS_WRITEAB=1`,
   `LSWTCS_SDIO=1`, `LSWTCS_GLHISTORY=30`, `LSWTCS_GLWAITMS=50`). Handheld, one launch, ~20-25 min with loads; ZL + ZR right
   after a pop, a minute apart; describe the pop. Kept: `keep/env-273p/`, `keep/LEIA-ME-273p.md`.
-- **Restaged 274p without the A/B** (Gabriel, 9 December: "não quero testar mais da mesma coisa, por mim parece provado"):
-  `env.txt` c0ff009b = plain settings + `LSWTCS_SDIO=1`, `LSWTCS_GLHISTORY=30`, `LSWTCS_GLWAITMS=50`; play as he likes, ZL + ZR
+- **Restaged 274p without the A/B** (the maintainer, 9 December: no more tests of the same thing; it looks proven):
+  `env.txt` c0ff009b = plain settings + `LSWTCS_SDIO=1`, `LSWTCS_GLHISTORY=30`, `LSWTCS_GLWAITMS=50`; play freely, ZL + ZR
   after a pop. Write batching stays the default on the card-time evidence; the stall link is recorded as suggestive.
 
-## Memory review from the logs we have (Gabriel chose "Memória primeiro", 9 December 2026); no build
+## Memory review from the logs we have (the maintainer chose memory first, 9 December 2026); no build
 
 - **273p's heap over the session:** in use 1,935 MB at replay 150, 2,552 MB when the boot queue finished (3,192 programs built,
   ~350 of them in use: about +475 MB for programs, +100 MB render targets, +42 MB textures), 2,880 MB at most later (textures up
@@ -5010,8 +5009,8 @@ pegou, é coisa de 1 frame e tal. ademais, pode analisar e seguir". One handheld
 
 ## Build 275: the boot prebuild capped (`LSWTCS_GLPREBUILD`); runs 521-523; staged 275p; the 30 frames/s candidates re-ranked (9 December 2026)
 
-Gabriel: "ve se da pra pre compilar alguma coisa pra aliviar a memoria se for a ação mais inteligente, e me diga os proximos
-canditatos para o passo dos 30 fps".
+The maintainer: precompile something to relieve memory if that is the smartest step, and name the next
+candidates toward 30 frames/s.
 - **Why:** 273p built all 3,190 saved programs at boot (54 s of worker time, ~475 MB); the eviction later deleted 2,603 of them
   "idle since replay 0", never drawn (82 %). Each level's list (`levels.bin`, 350-450 programs per open-world area) is already
   moved ahead or read again from the pack at the level's start (`prog_queue_level_first`, `prog_level_reread`).
@@ -5030,7 +5029,7 @@ canditatos para o passo dos 30 fps".
 
 ## E1 (native main-thread functions) checked against 273p's profile: not worth it as hand rewrites (9 December 2026)
 
-Gabriel asked whether E1 could be done mostly in the emulator, and to start. Census first (`tools/hwprof_report.py --band 2`,
+The maintainer asked whether E1 could be done mostly in the emulator, and to start. Census first (`tools/hwprof_report.py --band 2`,
 273p, minutes of play; `--nm` must be the devkitA64 nm under msys2/opt):
 - **The main thread is still flat:** the largest guest function is 1.2 % of its samples (sub_82512620), the top 40 sum ~25 %;
   13.7 % is blocked on the D3D lock (rmutexLock) and 3.8 % in the game's 1 ms sleeps (KeDelayExecutionThread). The top ones are
@@ -5039,14 +5038,14 @@ Gabriel asked whether E1 could be done mostly in the emulator, and to start. Cen
 - **By instruction (`tools/hwprof_classes.py --sched 0 --band 2`):** guest code 70 % of the thread; of it, loads 67 % and
   stores 20 %; the leaf `ldr` alone 55 %; loads at `[x0 + imm<1024]` 13 %. The cost is memory traffic spread over all guest
   code, which points at code generation (how values travel through memory), not at single functions.
-- **Answer to Gabriel:** correctness of a native function can be checked in the emulator (the guard), the gain only on the
-  console; but with this profile hand rewrites pay too little. Options put to him: (a) one native version of the render-list
+- **Answer to the maintainer:** correctness of a native function can be checked in the emulator (the guard), the gain only on the
+  console; but with this profile hand rewrites pay too little. Options put to the maintainer: (a) one native version of the render-list
   path (82522978 and its callers, ~3 ms own, ~9 ms inclusive a frame), or (b) a code-generation study of the loads (what
   `[x0]` is in the hot functions, whether values could stay in registers), which helps every guest thread.
 
 ## The main thread's guest code by memory kind; build 276: hot guest functions together (`hot_order.ld` generated at last); run 524 (9 December 2026)
 
-Gabriel: attack the loads "da forma mais inteligente", emulator first; the console test waits for a build with more in it.
+The maintainer: attack the loads in the smartest way, emulator first; the console test waits for a build with more in it.
 - **273p, main thread, guest code by the leaf instruction's base register** (ctx and base registers from each function's
   prologue moves; scratchpad script, now recipe 63): guest memory loads ~46 % (base+reg 24 %, derived pointers 22 %), the
   PPCContext 27 % (argument registers r3-r12 loads 7.5 % and stores 3.5 %, **the quantum counter `gil_ctr` (+328) 5.0 %**,
@@ -5064,7 +5063,7 @@ Gabriel: attack the loads "da forma mais inteligente", emulator first; the conso
   pattern also names `.text.hot.X` and `.text.unlikely.X` (PGO's section names, which TCS's `.text.X` alone would miss). Layout
   only, relink only. Checked: `_start` at 0, the hottest at 0x130, 1,940 of 1,942 under 5 MB.
 - **Run 524** (emulator, `level`, 276a): the level in 154 s, frame 7,309, 0 crash lines. The gain needs the console: by ns per
-  guest call and the main thread's CPU against 273p (Gabriel tests it later, with other changes).
+  guest call and the main thread's CPU against 273p (the maintainer tests it later, with other changes).
 - **What is left in the 27 % of context traffic:** arguments go through memory by design (calls read r3-r10 from the
   context), so cutting it means a different calling convention, not a pass. Small, separate cuts: the counter in a fixed host
   register (`-ffixed-x28` in GameCode: no load and store a call, one register fewer for big functions), the flush toggles as
@@ -5072,7 +5071,7 @@ Gabriel: attack the loads "da forma mais inteligente", emulator first; the conso
 
 ## Build 276b: the flush toggles compiled out (`LSW_FPCR_CONST`); the counter-in-a-register and lr ideas dropped; runs 525-526 (9 December 2026)
 
-Gabriel: "Sim, siga" (the three small context cuts).
+The maintainer: "Sim, siga" (the three small context cuts).
 - **Dropped, the quantum counter in a fixed register (`-ffixed-x28`):** the runtime forces a turn holder to its quantum by
   writing another thread's counter (`g_sched_ctxp[holder]->gil_ctr |= 0x3FF`, kernel_stubs.cpp), which a register cannot
   take; and host code calling into guest code would see x28 changed. Also dropped: counting only in non-leaf or looping
@@ -5089,7 +5088,7 @@ Gabriel: "Sim, siga" (the three small context cuts).
 
 ## The turn checked again (nothing large left); PGO retrained for build 276 (the flush change broke 30 % of the profile); 276p staged; runs 527-530 (9 December 2026)
 
-Gabriel: "tenta fazer a proxima atividade que acha que vale a pena e vamos ganhar performance que não precise de mim".
+The maintainer: take the next task worth doing, for performance that needs no console session.
 - **The turn (273p, band 2):** sched 1's busy time: `pm4_extract_ib` ~22 % (the NEON register copy, memory-bound), memmove /
   memcmp ~14 % (the record's constant blocks, `pack_floats`, `get_shader`'s ucode compare), `gpu_shm_track` 7 %. All tuned over
   builds 189-262; each remaining item ~0.2-0.5 ms a frame. Sched 7: ~13 % of its turn samples in the game's D3D layer
@@ -5115,10 +5114,10 @@ Gabriel: "tenta fazer a proxima atividade que acha que vale a pena e vamos ganha
 
 ## Build 277: one console test for every performance candidate (letter c, 5/8 in session, the GPU bench at a mark); runs 531-534; staged 277p (9 December 2026)
 
-Gabriel: "melhor fazer uma build então com todos os candidatos de performance pra matar logo a questão?", then "pode fazer então.
-faça o que achar melhor nessa build" (visual-change candidates accepted).
+The maintainer: one build with every performance candidate, to settle it?, then go ahead;
+do what is best in that build (visual-change candidates accepted).
 - **What is left to measure and what is not:** 3/4 scale (`6`) is already the default (gameplay 25); the picture letters (grass,
-  foliage, detail, farclip) changed nothing measurable in 242p and stay out; GPU 768 MHz is excluded by Gabriel's goal; adaptive
+  foliage, detail, farclip) changed nothing measurable in 242p and stay out; GPU 768 MHz is excluded by the maintainer's goal; adaptive
   resolution (A2) needs a Mesa width edit, not built; the sky pass (E5) is not identified, so it waits for the bench's prices.
 - **Letter `c` (build 277; was ZCULL, now `LSWTCS_ZCULL=1`, out since run 62):** draws whose pixel shader key's top 32 bits are in
   `LSWTCS_GLSKIPPS` (default `4AC0A42C`, the additive effect: 4.2-4.6 ms of GPU at full scale in gameplay 15) are not issued, capture
@@ -5136,10 +5135,10 @@ faça o que achar melhor nessa build" (visual-change candidates accepted).
 - **Staged 277p** (NRO d8cbbf3f, 56,870,738 B, 0.0.1-r277p; `env.txt` 42480b9d: 275p's plus the three states and the bench at the
   mark, 6 rounds 20 s apart). Replaces 276p (never run). Read: per state, load-matched frames/s and swap-to-swap p50/p90, GPU
   draws..present, CPU per chain (`[THREADCPU]`); `tools/bench_report.py` for the open world's prices; captures per state for
-  Gabriel; across sessions against 273p: ns per guest call and main/sched 7/sched 1 CPU (order, toggles, profile), heap and
+  The maintainer; across sessions against 273p: ns per guest call and main/sched 7/sched 1 CPU (order, toggles, profile), heap and
   program waits (the cap). Kept: `keep/LEIA-ME-276p.md`.
 
-## Console gameplay 277p (Gabriel, 9 December 2026, handheld, 662 s; `private/runs/console-play-build277p`)
+## Console gameplay 277p (the maintainer, 9 December 2026, handheld, 662 s; `private/runs/console-play-build277p`)
 
 States default / `c` / `9` every 15 s, 44 windows (3 dropped for a gap over 1 s: captures, the bench); one mark at ~272 s in the
 open world (Trollshaws), then the GPU bench's 6 rounds; 2 captures (9245 default, 20599 `c`).
@@ -5147,7 +5146,7 @@ open world (Trollshaws), then the GPU bench's 6 rounds; 2 captures (9245 default
   `ab_windows.py --skip-gaps 1.0`, windows with 20+ frames of 1900+ draws). `[GLSPAN]` medians: GPU draws..present 21.0 against
   26.9 ms, idle gap 6.6 against 0.6 ms, but swap-to-swap p50 27.8 against 27.7: the median frame is unchanged, the gain is in the
   slow frames. At 5/8 the GPU waits 6.6 ms a frame: the CPU chain holds the median. CPU per thread unchanged (main 23.7 / 24.5).
-  A visual trade (Gabriel chose 3/4 in gameplay 25), so it stays a letter until he decides.
+  A visual trade (the maintainer chose 3/4 in gameplay 25), so it stays a letter until decided.
 - **`c` (PS 4AC0A42C not drawn): -0.8 % (-12.6 to +10.9 %), not shown;** GPU draws..present 26.8 against 26.9 ms. 944-15,908 draws a
   window skipped, no frame saving at 3/4 in this play: the 4.2-4.6 ms of gameplay 15 (full scale, another scene) does not carry over.
   Dropped as a candidate; the letter stays for tests.
@@ -5161,12 +5160,12 @@ open world (Trollshaws), then the GPU bench's 6 rounds; 2 captures (9245 default
 - **The prebuild cap (600 programs at boot):** heap free at the end 436 MB against 279 MB in 273p; 0 programs refused for low
   memory against 1,331; hitches after 60 s with a program build of 30+ ms 6 (394 ms) against 12 (2,969 ms) in a session 1.5 times
   longer; all hitches 81 in 662 s (27.2 s, captures and bench included) against 79 in 431 s (47.8 s). The cap stays (default).
-- **Next:** (1) Gabriel's call on 5/8; (2) the resolve copies (~5 ms GPU): which ones the hand-over refuses (`[HANDOVER] no:`
+- **Next:** (1) the maintainer's call on 5/8; (2) the resolve copies (~5 ms GPU): which ones the hand-over refuses (`[HANDOVER] no:`
   lines, 7 kinds) and whether they can be handed over or done at scale; (3) at 5/8 the CPU chain holds the frame again.
 
 ## Build 278: 5/8 scale and the prebuild cap in the default; run 535 (9 December 2026)
 
-Gabriel: "sim, deixa como padrão tudo que aumentou fps".
+The maintainer: yes, every change that raised frames/s goes in the default.
 - **The built-in default state is `MPSHBIkwregdqnbmyz1i375@*9>"|`** (5/8 scale, console 277p +7.5 % frames/s, shown);
   `LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6>"|` = the 3/4 default of builds 236-277. `private/console/sd/lotr/env-normal.txt` updated
   the same way (it sets ABSTATES itself).
@@ -5179,13 +5178,13 @@ Gabriel: "sim, deixa como padrão tudo que aumentou fps".
 
 ## Release 0.1.0 rebuilt on build 278 (9 December 2026, run 536)
 
-Gabriel: "tá prepara a primeira versão e atualiza o readme.md do github". Release 0.1.0 had never been published (its build-250
+The maintainer: prepare the first release and update the GitHub README. Release 0.1.0 had never been published (its build-250
 test showed fans and black cutscenes, since fixed), so the version stays 0.1.0.
 - **NRO:** build 278 with PGO (`build/switch-pgo3`, `LSW_RELEASE_VERSION=0.1.0`, cleared again after: NACP 0.0.1-r278p), sha256
   3f291c7b...; ELF `private/console/keep/lotr-release-0.1.0-build278.elf`. `profiles/lotr-release.env` and
   `lotr-release-testing.env` set the 5/8 state (`@*9>"|`).
 - **Zip:** `private/release/v0.1.0/lotr-v0.1.0.zip` (sha256 f5c29613..., 24,575,520 B: `switch/lotr/lotr.nro`, `lotr/env.txt`,
-  `lotr/env-testing.txt`); the build-250 zip kept in `private/release/old-build250/`. Not published (Gabriel's OK needed).
+  `lotr/env-testing.txt`); the build-250 zip kept in `private/release/old-build250/`. Not published (the maintainer's OK needed).
 - **Run 536** (emulator, the release NRO, `play --secs 60`): 10,379 frames over 224 s, 0 crash lines, prebuild cap 600, state
   `...@*9>"|`.
 - **README and CHANGELOG** rewritten for this 0.1.0: about 34 frames/s handheld open world (277p, 5/8), the nine console sessions
@@ -5193,7 +5192,7 @@ test showed fans and black cutscenes, since fixed), so the version stays 0.1.0.
 
 ## Build 279: LOTR's own save container (it shared TCS's); the save move; release 0.1.0 rebuilt; runs 537-539 (9 December 2026)
 
-Gabriel: a save made in LOTR showed up as a new save in TCS ("como se tivesse salvando no mesmo lugar"); the saves must be laid out as
+The maintainer: a save made in LOTR showed up as a new save in TCS ("como se tivesse salvando no mesmo lugar"); the saves must be laid out as
 in TCS, with the Switch's dates right. "corrija antes".
 - **Cause:** `lsw_save_platform.h` was copied from TCS with its save ID (`0x054C535443530000`, "LSTCS") and the comment "always use
   TCS's explicit ID": both games mounted one account save container. The packages do not collide (LOTR `00000001/savegame_<n>`,
@@ -5213,4 +5212,4 @@ in TCS, with the Switch's dates right. "corrija antes".
   left in place; the level at 180 s, 0 crash lines. Backup of the emulator's saves before: `private/emu/ryubing-1.3.3/save-backup-before-279`.
 - **Run 539** (emulator, the release NRO, `play --secs 45`): 9,209 frames over 198 s, 0 crash lines, `[SAVEMOVE]` 0 packages left.
 - **Release 0.1.0 rebuilt:** PGO NRO ae9d0a19 (ELF `keep/lotr-release-0.1.0-build279.elf`), zip `private/release/v0.1.0/lotr-v0.1.0.zip`
-  cf7affd2 (24,593,449 B); staged for Gabriel's card with `env-testing.txt` to be used as env.txt.
+  cf7affd2 (24,593,449 B); staged for the maintainer's card with `env-testing.txt` to be used as env.txt.

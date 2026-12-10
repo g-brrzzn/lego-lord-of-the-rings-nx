@@ -166,7 +166,7 @@ extern "C" void lsw_gpu_boost_set(bool on) {
 
 // Build 234, A/B states '<' (CPU 1224 MHz) and '>' (CPU 1785 MHz; LSWTCS_CPUMHZ picks another of 1224/1428/1581/1785 for '>'):
 // the CPU clock set through clkrst (pcv before 8.0), as sys-clk does. Off by default and in every state without the letter: an
-// overclock against the handheld configurations (1020 MHz in all of them that keep the GPU at 460.8), so Gabriel's call per
+// overclock against the handheld configurations (1020 MHz in all of them that keep the GPU at 460.8), so the maintainer's call per
 // session. Gameplay 24 (233p): the main thread's 40 ms of CPU a frame is the frame's longest chain with the GPU, and its profile
 // is flat (no function over 2.4 %). Leaving the letter puts 1020 MHz back. The monitor thread re-applies a clock the system
 // changed (logged), and drops to 1020 MHz for the rest of the launch if the SoC passes LSWTCS_CPUCLK_MAXC (default 70 C).
@@ -183,7 +183,7 @@ bool cpu_clock_apply(unsigned mhz, const char* why) {
     fflush(stdout);
     return R_SUCCEEDED(rc);
 }
-// Build 247, A/B state ' (Gabriel, 7 December 2026: "aprovo agora um overclock maior, mas só se chegarmos a 30 fps"): the GPU at
+// Build 247, A/B state ' (the maintainer, 7 December 2026: a higher overclock is approved now, but only if it reaches 30 frames/s): the GPU at
 // 768 MHz in handheld, the docked clock (LSWTCS_GPUMHZ picks 537, 614, 691 or 768), set through clkrst like the CPU's, after the
 // apm configuration (which sets 460.8). Handheld only: docked already runs 768. The monitor thread re-applies it if the system
 // changes it, and the CPU's thermal guard (LSWTCS_CPUCLK_MAXC) drops it with the CPU's for the rest of the launch. Leaving the

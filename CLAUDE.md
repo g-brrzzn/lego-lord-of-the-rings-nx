@@ -15,10 +15,10 @@ Read these first, in order:
    Add to it when an analysis finds a new move worth repeating.
 10. `docs/07-handoff.md`: where the work stands, what is staged for the console, the ranked next ideas. Read it right after
    the progress log's end; update it at each hand-over.
-11. `docs/08-plan-30fps-handheld.md`: the plan for Gabriel's goal (30 frames/s stable in handheld, GPU <= 460.8 MHz): budget
+11. `docs/08-plan-30fps-handheld.md`: the plan for the maintainer's goal (30 frames/s stable in handheld, GPU <= 460.8 MHz): budget
    per chain, GPU (resolution, adaptive, vertex fetch), turn and main-thread CPU cuts, order.
 12. `docs/09-for-tcs-and-playbook.md`: what LOTR found that TCS and the recomp playbook could use. Add an entry at every
-   measured gain or new technique; port only when Gabriel asks.
+   measured gain or new technique; port only when the maintainer asks.
 
 ## What this project is
 
@@ -37,18 +37,21 @@ It is not an emulator.
 
 ## The user
 
-- Gabriel. Reply in Portuguese, plainly; say what is unverified.
-- He wants brief updates with numbers:
+- The maintainer. Reply in Portuguese, plainly; say what is unverified.
+- Brief updates with numbers:
   - how feasible it looks;
   - what fraction of a milestone is done;
   - once the game runs, performance relative to the previous build, measured on the console.
 - Repo docs are in short, evidence-qualified English.
+- **Public text never quotes or names the maintainer** (docs, comments, commits, README, profiles): no chat words,
+  no "X asked / said / wants". At most an impartial third-person reference ("the maintainer"), with the decision stated
+  in plain English. Author credits in the README stay.
 
 ## Rules (from the TCS port; each cost us time once)
 
-- **Nothing is installed, published or contacted without his explicit OK.** The remote is the private GitHub repo
-  `g-brrzzn/lego-lord-of-the-rings-nx` (since 28 November 2026; renamed from `lego-lord-of-the-rings` on 7 December 2026). Since 5 December 2026 Gabriel wants `main` pushed after each
-  local commit ("pode ir dando push tambem pro github"): check the diff for game data and personal paths first; never
+- **Nothing is installed, published or contacted without the maintainer's explicit OK.** The remote is the private GitHub repo
+  `g-brrzzn/lego-lord-of-the-rings-nx` (since 28 November 2026; renamed from `lego-lord-of-the-rings` on 7 December 2026). Since 5 December 2026 `main` is pushed after each
+  local commit: check the diff for game data and personal paths first; never
   force-push, never push side-session branches.
 - **No game data in Git:** XEX, DAT files, images, generated code, saves, keys and personal paths stay under
   `private/` (ignored).
@@ -77,7 +80,7 @@ It is not an emulator.
   Never frame measured defaults as pending decisions.
 - **Build:** at most 2 compile jobs (15 GB RAM).
 - **Concrete techniques** (measured on the console, or proven to work) are proposed for recomp-playbook. Write there
-  only when he asks.
+  only when the maintainer asks.
 
 ## Layout
 

@@ -692,7 +692,7 @@ void fill_vertex_ranges(const RegisterFile& regs, const SpirvShader& vs, LswGpuD
   }
 }
 // Slots holding vertex fetches stay zero, so a new vertex buffer does not make a new block.
-// Build 241 (Gabriel, 7 December 2026: foliage and capes look jagged, "tirar detalhe e deixar a folhagem lisa"): alpha-tested draws
+// Build 241 (the maintainer, 7 December 2026: foliage and capes look jagged, "tirar detalhe e deixar a folhagem lisa"): alpha-tested draws
 // with depth testing (leaves, grass, cut-out cloth; not the HUD, which draws without depth) read their textures this many quarter
 // mips coarser. A coarser mip's alpha is averaged, so the cut-out edge is smoother and shimmers less; the colour is blurrier, and
 // fewer texels are read. A/B letters '[' (+1 mip) and ']' (+2 mips); LSWTCS_FOLIAGEBIAS=quarters forces it in every state.

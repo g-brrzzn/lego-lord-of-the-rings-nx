@@ -466,7 +466,7 @@ if(LSW_RPMALLOC)
 endif()
 
 # LOTR: test-build name per milestone; a release passes LSW_RELEASE_VERSION. Icon: assets/icon.jpg, from the cover
-# art Gabriel gave (7 December 2026; the cover is for the forwarder, not the README).
+# art the maintainer gave (7 December 2026; the cover is for the forwarder, not the README).
 set(LSW_NACP_VERSION "0.0.1-m0" CACHE STRING "NACP version of a test build")
 set(LSW_RELEASE_VERSION "" CACHE STRING "Release version for the NACP, X.Y.Z (empty: the test build's name)")
 if(LSW_RELEASE_VERSION)

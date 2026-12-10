@@ -1064,7 +1064,7 @@ const HostTex* resolved_view(uint32_t base, Resolved& src, uint32_t w, uint32_t 
     }
     return &v.t;
 }
-// Build 228 (LOTR, the black objects; Gabriel: "algumas coisas que ficam pretas que não eram pra tar"): a resolve writes only
+// Build 228 (LOTR, the black objects; the maintainer: some objects turn black when they should not): a resolve writes only
 // uncompressed formats, so a block-compressed fetch (DXT1, DXT2_3, DXT4_5, DXN, their _AS_16_16_16_16 forms, DXT3A, DXT5A, CTX1)
 // never reads resolved data. tfmt_bpp's 4 bytes a pixel made the 2048x2048 DXT1 texture at 0D08E000 (2 MB) span 16 MB, so the
 // 1280x720 resolve at 0D604000 counted as its row 699 (and as row 60 of the 256x256 DXT1 at 0D5F5000): the texture became a
