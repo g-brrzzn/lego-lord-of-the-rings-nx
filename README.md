@@ -12,21 +12,20 @@ the Switch provides the Xbox 360's services (memory, threads, files, saves, inpu
 Mesa/Nouveau). The runtime is the one of our *LEGO Star Wars: The Complete Saga* port
 ([lswtcs-nx](https://github.com/lswtcs-nx/lswtcs-nx)).
 
-## Status: work in progress
+## Status: first test release (0.1.0)
 
 An honest summary, as measured on a real Switch (December 2026):
 
-- **It plays:** the game boots, loads, plays the Prologue level and the open world, with sound, saves and two-player
-  local co-op.
-- **It is not yet 30 frames/s in the open world.** Handheld, the current build, a play session of 14 minutes (7 December
-  2026): about **28 frames/s** while playing in the open world (26-30 over 30-second windows) and about **35 frames/s** in a
-  story level (32-38; the two told apart by how much each frame draws). Loads and first visits to a place are slower (see
-  [Known issues](#known-issues)). The build runs the handheld CPU at 1785 MHz (the docked clock; +30 % against 1224 MHz in
-  the open world), draws no sun shadows (+16 %) and no water reflections (+6 %). 30 frames/s everywhere is the goal, not
+- **It plays:** the game boots, loads, plays the Prologue, the open world and the first story levels (Black Rider,
+  WeatherTop), with sound, saves, cutscenes and two-player local co-op.
+- **Speed, handheld, open world: about 34 frames/s on average** (an 11-minute session on 9 December 2026, 30-second
+  windows of heavy frames, the slowest at 30.5; single frames still drop lower). Loads and first visits to a place are slower (see
+  [Known issues](#known-issues)). The build runs the handheld CPU at 1785 MHz (the docked clock), draws no sun shadows and no
+  water reflections, and draws the 3D scene at 5/8 resolution. 30 frames/s everywhere, every moment, is the goal, not
   reached.
-- **Not played end to end.** Most story levels have not been tried yet.
-- **Long sessions can close the game:** the latest test session closed after 14 minutes, while loading textures (see
-  [Known issues](#known-issues)).
+- **Stable in the tests so far:** the nine play sessions on the console after the last crash (8 December 2026), up to 32 minutes
+  long, had none; that crash, in the game's own memory bookkeeping, was seen once (see [Known issues](#known-issues)).
+- **Not played end to end.** Most story levels have not been tried yet; docked play was tested much less than handheld.
 
 Every run and measurement is in [docs/progress-log.md](docs/progress-log.md); the performance plan is
 [docs/08-plan-30fps-handheld.md](docs/08-plan-30fps-handheld.md).
@@ -102,25 +101,25 @@ The game shows Xbox 360 button icons. The buttons keep the Xbox 360 positions: t
 360's A.
 - **Plus** pauses (the 360's Start), **Minus** is the 360's Back.
 - **L / R** and **ZL / ZR** are the 360's bumpers and triggers.
-- **L + R + Minus** switches how the face buttons are read: by position (as on the 360), by letter (as on the Switch),
-  or both.
+- **In menus, A confirms and B goes back** (as on the Switch); in play the buttons keep the 360's positions.
+  **L + R + Minus** switches how the face buttons are read: this automatic mode, by position (as on the 360) everywhere,
+  or by letter (as on the Switch) everywhere.
 - **The right stick's vertical axis is not inverted** (the 360 game's default was).
 - **Player 2:** press **Plus** on a second controller.
 
 ## Known issues
 
-- **Below 30 frames/s in the open world** (about 28; see [Status](#status-work-in-progress)).
-- **No sun shadows and no water reflections:** turned off on purpose, for speed (+16 % and +6 % in the open world).
-- **Long sessions can close the game.** The latest test session closed after 14 minutes while the game loaded new textures
-  (in the graphics driver's texture upload; the cause is being looked for). Memory is tight in long sessions: unused shader
-  programs are freed under pressure, but memory still grows, most likely in long docked co-op sessions.
-- **Large translucent triangles fanning from the centre of the screen** appeared in one test session after the open world
-  loaded. A fix for their likely cause is in (some GPU memory copies were dropped together with the skipped shadow and
-  reflection passes); the two test sessions since showed none.
-- **Some visual glitches remain** in places (reports with captures help).
-- **The picture is drawn at 3/4 resolution** and scaled up, so foliage and capes look jagged.
+- **Below 30 frames/s at times in the open world** (about 34 on average; see [Status](#status-first-test-release-010)).
+- **No sun shadows and no water reflections:** turned off on purpose, for speed (+12-16 % and +6 % in the open world).
+- **The picture is drawn at 5/8 resolution** and scaled up, so it is softer than the 360's, and foliage and capes look jagged.
+- **A rare crash:** one test session (8 December 2026) closed in the game's own memory bookkeeping (a damaged block in its
+  heap); not seen again in the sessions since. The cause is not known yet.
 - **Short stutters on the first visit to a place**, while its shaders are prepared. They are saved on the SD card, so
-  later visits are smoother.
+  later visits are smoother. The very first launch on a card is the slowest.
+- **One-frame texture pops** can show now and then.
+- **Large translucent triangles fanning from the centre of the screen** appeared in two early test sessions; a fix for their
+  likely cause is in, and none were seen since.
+- **Some visual glitches remain** in places (reports with captures help).
 - A white disc can appear beside the "Press B to grow a plant" prompt.
 
 ## Reporting a problem
@@ -146,7 +145,8 @@ What the port does to run on the Switch. Every change was measured on a real Swi
 
 **Game code (CPU)**
 - Guest memory accessed without `volatile`, with compiler barriers only at guest sync instructions and loop headers.
-- Profile-guided optimisation (GCC), with counts from a play session on an instrumented build.
+- Profile-guided optimisation (GCC), with counts from a play session on an instrumented build; the hottest game functions
+  placed together in the executable.
 - The game's memory copy and some hot functions run as native code.
 
 **Threads**
@@ -157,10 +157,13 @@ What the port does to run on the Switch. Every change was measured on a real Swi
 **Rendering (OpenGL on Mesa/Nouveau)**
 - The world is drawn once per frame, not once per EDRAM tile; resolves go straight into the stitched target.
 - A draw's preparation is reused while no register changed; unchanged guest pages are not hashed again.
-- The scene is drawn at 3/4 resolution in each direction and scaled up at the end.
+- The scene is drawn at 5/8 resolution in each direction and scaled up at the end.
 - The sun's shadow cascades are not drawn (about a third of the open world's draws), nor the open world's water
   reflection render (a smaller second view of the scene each frame).
-- Every shader program the game used is saved on the SD card and prepared again in the background on later boots.
+- Every shader program the game used is saved on the SD card, packed in one file per cache, and the most used ones are
+  prepared again in the background on later boots (the rest when their level loads).
+- The game's file decompression runs as native code (3.2 times faster on the console).
+- The port's own small SD card writes (logs, lists) are batched, so they no longer hold up the GPU.
 
 **Next:** fewer draws, the draw recording moved off the game's threads, and possibly a move from OpenGL to deko3d, the
 Switch's native graphics library.

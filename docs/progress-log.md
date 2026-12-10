@@ -5176,3 +5176,17 @@ Gabriel: "sim, deixa como padrão tudo que aumentou fps".
   PGO retrain) stay in as they cost nothing.
 - **Run 535** (emulator, 278a, `level`, no env states): `[GLPROG] boot prebuild capped at 600`, state `...@*9>"|`, the level in
   179 s, frame 8,464, 0 crash lines.
+
+## Release 0.1.0 rebuilt on build 278 (9 December 2026, run 536)
+
+Gabriel: "tá prepara a primeira versão e atualiza o readme.md do github". Release 0.1.0 had never been published (its build-250
+test showed fans and black cutscenes, since fixed), so the version stays 0.1.0.
+- **NRO:** build 278 with PGO (`build/switch-pgo3`, `LSW_RELEASE_VERSION=0.1.0`, cleared again after: NACP 0.0.1-r278p), sha256
+  3f291c7b...; ELF `private/console/keep/lotr-release-0.1.0-build278.elf`. `profiles/lotr-release.env` and
+  `lotr-release-testing.env` set the 5/8 state (`@*9>"|`).
+- **Zip:** `private/release/v0.1.0/lotr-v0.1.0.zip` (sha256 f5c29613..., 24,575,520 B: `switch/lotr/lotr.nro`, `lotr/env.txt`,
+  `lotr/env-testing.txt`); the build-250 zip kept in `private/release/old-build250/`. Not published (Gabriel's OK needed).
+- **Run 536** (emulator, the release NRO, `play --secs 60`): 10,379 frames over 224 s, 0 crash lines, prebuild cap 600, state
+  `...@*9>"|`.
+- **README and CHANGELOG** rewritten for this 0.1.0: about 34 frames/s handheld open world (277p, 5/8), the nine console sessions
+  after 265p's guest-heap crash without one, menus confirming with A, packs, native inflate, batched writes.
