@@ -17,9 +17,9 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   rebuilt (NRO f6445b1c).
 - **Build 279: LOTR's own save container** (it shared TCS's ID); LOTR's saves moved out of TCS's container at boot
   (`[SAVEMOVE]`); whether LOTR shows save dates is open (`[TIMEFIELDS]` on the console). Release 0.1.0 rebuilt on 279.
-- **Build 278 (default): 5/8 scale (`9`) and `LSWTCS_GLPREBUILD=600` built in** (the maintainer: every measured frames/s gain in
+- **Build 278 (default): 5/8 scale (`9`) and `LSWTCS_GLPREBUILD=600` built in** (every measured frames/s gain in
   the default). Release 0.1.0's zip still to rebuild with the final NRO.
-- **Build 277p run (console gameplay 277p, 9 December):** 5/8 scale +7.5 % frames/s, shown (a visual trade: the maintainer's call);
+- **Build 277p run (console gameplay 277p, 9 December):** 5/8 scale +7.5 % frames/s, shown (a visual trade: undecided);
   `c` (PS 4AC0A42C off) nothing; open-world GPU bench: pixel-bound (pixels off -13.8 of 25.8 ms), resolve copies -5.2 ms every
   round (next GPU target); hot order + flush + PGO retrain: no CPU change against 273p; the prebuild cap: 436 MB free, 0 refused
   programs, fewer compile hitches (kept).
@@ -32,10 +32,10 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 - **Memory reviewed (9 December, no build):** no leak, free heap levels off at ~200-330 MB since build 253; program waits 4 % of
   hitch time. Optional later: prebuild only the level's saved programs (~300-400 MB headroom). Next front: 30 frames/s in the
   open world (doc 08).
-- **Build 274, staged 274p (progress log):** restaged without the A/B (the maintainer does not want it repeated; batching stays default). Was: `LSWTCS_WRITEAB` again (273p: card write
+- **Build 274, staged 274p (progress log):** restaged without the A/B (not repeated; batching stays default). Was: `LSWTCS_WRITEAB` again (273p: card write
   time 3.6 against 70.6 s a minute; hitches 1.4 against 13.7 s, but only 2 + 2 minutes clean of captures: not shown). Read
   `tools/sdio_report.py` (captures left out). If it holds, the write batching stays default (on since 274) and the next card
-  items are Mesa's nvc0 appends and the log's volume. `LSWTCS_GLHISTORY=30`: the maintainer presses ZL + ZR after a one-frame
+  items are Mesa's nvc0 appends and the log's volume. `LSWTCS_GLHISTORY=30`: ZL + ZR pressed after a one-frame
   texture pop; read `hist_<replay>/` frame by frame (blurry-then-sharp = the game's mip streaming; black or wrong = ours).
   Memory is tight late in a session (279 MB free, 1,331 programs not compiled for low memory in 273p): worth a look.
 - ~~Build 273, staged 273p:~~ (done)  one handheld launch, ~20-25 min of play. `LSWTCS_WRITEAB` alternates by minute
@@ -60,7 +60,7 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   in-order pack reads. Emulator: reader 31.8 s from files -> 1.3 s from the pack. **Staged: 271p** (migrate on): two launches
   handheld, the second should boot much faster. If it does: MIGRATE on by default; then consider removing the old folders
   (a rename is one write; deleting is thousands). Docked stuck submits still never measured with writes.
-- **Plan for the next console test (9 December, proposed to the maintainer; replaces 271p's two-launch request if accepted):**
+- **Plan for the next console test (9 December, proposed; replaces 271p's two-launch request if accepted):**
   1. **Boot A/B over launches** (as TCS's `LSWTCS_BOOTAB`, log141): the first launch migrates; then launches alternate reading
      the old files and reading the packs (a counter file on the card), 5-6 launches to the open world, ~1.5 min each. Paired
      launches because TCS's boot stall varied 20x between launches at the same reads (run131). Answers: the reader's time and
@@ -69,11 +69,11 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
      logs, `lsw_nvc0.bin`, the packs): the A phases' last stuck submits sat in loads; see what is left to batch.
   3. ~~One perf A/B: `LSWTCS_GLPIPE=1`~~ **wrong: already measured in LOTR as state `$` (245p: frames/s equal, Mesa's worker +7-8
      ms CPU, a frame of latency; progress log "The pipeline `$` cut nothing").** The "never tried in LOTR" in idea 2 below was
-     stale and was repeated to the maintainer; corrected on 9 December. The play part instead reads warm-cache hitches by cause.
+     stale and was repeated; corrected on 9 December. The play part instead reads warm-cache hitches by cause.
   4. Optional ~10 min docked: stuck submits docked, and docked frames/s (not measured since 237p).
   Meanwhile, without the console: price the sky pass (`tools/glpass_sum.py`, docs/08 E5) and pick E1's first native functions.
 - **`docs/09-for-tcs-and-playbook.md` (new):** the list of what LOTR found that TCS and the playbook could use; add to it at each
-  measured gain or new technique (the maintainer, 9 December). Written there only when asked.
+  measured gain or new technique (9 December). Written there only when asked.
 
 - **Build 270 (progress log):** the shader caches packed into one append-only file each (`sd_pack.cpp`; Mesa via a link
   wrap, ours in `program_list_save` and the boot reader), off by default (`LSWTCS_SDPACK=1`). Console 269p (short,
@@ -140,7 +140,7 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   open world's draw count (~3,400), ~34.8 at ~2,300 draws (a story level, most likely). **Open: a crash at 826 s** in Mesa's
   compressed texture upload (memcpy into an unmapped staging mapping, render thread, `create_texture`), during a texture burst
   with ~147 MB heap free. Build 252 adds the faulting mapping and the upload in progress to crash.log; next crash names them.
-  Release 0.1.0 still held (the maintainer); its zip must be rebuilt with the final NRO.
+  Release 0.1.0 still held; its zip must be rebuilt with the final NRO.
 - **Open problem: intermittent visual faults (progress log "Console 249p, second session").** 249p's first session (open world,
   not a story level) showed triangles fanning from the screen centre after the area load, with `[VFBOUNDS]` over-reads (0 in every
   other session); the second session had neither. Candidate: pages past a vertex range never tracked. Open world with the new
@@ -156,7 +156,7 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   16.62 frames/s, `"` 18.63 (+12.1 %, shown), `\` (near cascade kept) +7.9 %, `>` 21.23 (+27.7 %), `>'` = `>` (GPU 768 gives nothing:
   CPU-bound), `>'\` 22.88; heavier spot (~8,300 draws) 12.67 default, 16.86 with `>`. No state reaches 30. With `"` the render replay
   falls 9.7 ms, sched 7 5.2, Mesa 6.8, GPU 6.3, but sched 1 (the walk's parse) stays 18.1: the turn (46.4 ms) still holds the frame.
-  No story level was entered (no large `[LOADEP]`). The maintainer prefers no shadows: **`"` is in the default from build 249** (off:
+  No story level was entered (no large `[LOADEP]`). No shadows preferred: **`"` is in the default from build 249** (off:
   `LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6<` or `LSWTCS_SHADOWSKIP=0`).
 - **The game-side cascade cut failed (build 249, run 439; progress log "Build 249"):** NuLightDescNextGen's count +896 = 0 on every
   loaded and copied desc left 3 cascade groups (every desc has the dynamic-cascades flag +883 = 0, so that count is not read; 242p's
@@ -164,11 +164,11 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   block in another struct; not followed).
 - **Staged: final test 249p-reflect (progress log "Build 249"; read-me `private/console/LEIA-ME.md`, copy
   `keep/LEIA-ME-reflect-249p.md`; request `keep/TEST_REQUEST_r249p.md`; NRO a5a492d0, env.txt d06fdcea; play env `env-jogo.txt`
-  fda4e483).** The default is now no shadows + CPU 1785 (the maintainer accepted the overclock). States every 20 s: default (`">`), `|`
+  fda4e483).** The default is now no shadows + CPU 1785 (overclock approved). States every 20 s: default (`">`), `|`
   (the open world's 512x512 reflection render skipped; only after a frame with 100+ such draws: runs 440-441), `'` (GPU 768),
   `<` (1224 MHz), shadows back. Open world still ~3 min, a story level still ~5 min (name asked), free play ~3 min. Read: frames/s
   per state per place, the chains, `[EARLYSKIP]`, `[GLPASS]` `vp`, `[LOADEP]`, `[CLOCK]` (thermal drops at 1785?), the water's look.
-  After it the maintainer publishes the repository with an honest README (asked for after this test).
+  After it the repository is published with an honest README.
 - **Where the frame's draws go (build 248, `tools/glpass_kinds.py`, recipe 49):** open world (~3,460 GL draws): shadow cascades
   36 %, depth pre-pass 17 %, G-buffer 25 %, a 512x512 scene render with mips (probably water reflection) 17 %; the Prologue level:
   shadows 54 %. Every chain scales with draws, so these are the cuts that move all three chains. The cascades are cut on our side
@@ -192,10 +192,10 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   elsewhere), `W>` 14.7. At 1224 MHz three CPU chains tie: the turn 50.7 ms, the render replay 50.5 (CPU 35.6; ~15 ms waiting for
   Mesa's glthread: queue full and finishes), main 34.3 CPU + 19.4 lock wait. One chain cut alone cannot show. Superseded on the
   card by 246p-sync.
-  The maintainer decides whether an opt-in "performance mode" (CPU 1785 in handheld, the player chooses it) is wanted; default stays 1224.
+  Open: whether an opt-in "performance mode" (CPU 1785 in handheld, the player chooses it) is wanted; default stays 1224.
 - **242p combined test analysed (progress log "Console combined test 242p analysed"):** in the open world soft shadows and god rays
   are already off, so `(` `)` `#` had nothing to cut; no letter changed draws or passes; GPU per state is noise (2-5 windows); the
-  frame (55 ms) is held by the render thread (~35 ms CPU a replay) and Mesa's worker (~25), not the GPU (29-50 ms). The maintainer saw no
+  frame (55 ms) is held by the render thread (~35 ms CPU a replay) and Mesa's worker (~25), not the GPU (29-50 ms). No visible
   difference with `[` / `]` (not adopted); the card still has 242p and its env.txt (restore the play env.txt,
   hash 56c04d39..., before free play).
 - **Emulator run 430:** `W` still works on build 245's code (0 crash lines, ~6,600 IBs off the turn per 5 s); no speed verdict in
@@ -212,8 +212,8 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   E3 texture count vs heap; then E1 guarded native replacements.
 - **Superseded (not run): 241p foliage and grass test** (`profiles/lotr-console-foliage.env`, read-me `keep/LEIA-ME-foliage-241p.md`):
   states default, `[` (alpha-tested textures +1 mip), `]` (+2), `{` (grass far clip x0.5), `}` (x0.25) every 20 s; the A/B toggle
-  (L + R + left stick) holds `]` then `[` for the maintainer's look. Read: frames/s and `[GLGPU]` per state in draws-matched windows,
-  `[DETAIL] grass` lines (are there patches in Hobbiton, what far clip), the maintainer's verdict on the look. After it, the play env.txt
+  (L + R + left stick) holds `]` then `[` for a side-by-side look. Read: frames/s and `[GLGPU]` per state in draws-matched windows,
+  `[DETAIL] grass` lines (are there patches in Hobbiton, what far clip), the verdict on the look. After it, the play env.txt
   goes back (`profiles/lotr-console-play.env`; if `[`/`]` is liked, put it in the play default).
 - **Game knobs found, not used yet (progress log "Build 241"):** crowd zone `Quality Scalar (PS3/Wii)` (+88/+84) and
   `Max No. Krawlies` (+92) for battle levels; soft shadows (sample count, enable) and shadow map ranges; god rays quality;
@@ -221,7 +221,7 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 - **Detail letters done, no effect:** farclip caps `.` `?` and crowd LOD `_` cut no draws even in the open world (draws-matched
   equal). The farclip is the projection's far plane, not a CPU cull: the cap clipped the sky (the reported black circle, shot_5758 in
   state `.`). Off everywhere. Fewer objects would need the game's culling or spawn counts (crowd size: spawner +92, not reached).
-- **Visual notes from the maintainer (7 December):** foliage and capes jagged (no AA at 3/4 scale; alpha-to-coverage or post AA would cost
+- **Visual notes (7 December):** foliage and capes jagged (no AA at 3/4 scale; alpha-to-coverage or post AA would cost
   GPU); black cutscenes (sessions 1-2) still not located.
 - **On the card: 239p play build (progress log "Build 239"):** 238's eviction + unused preloaded programs evicted too, preload floor
   back to 512 MB, `[SPLIT]` (1 <-> 2 views) and `[PADS] player 2 pressed Start` lines, frames.log `# views N`. Split screen in
@@ -239,7 +239,7 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   compile waits are the largest (161 s of 23 min). Black cutscenes not located yet (need a time stamp or capture; then A/B `6`, `*`
   off). Co-op works (player 2 read). Docked co-op 19-30 frames/s. Mitigation on the card: `LSWTCS_GLKEEPMB=1200` in the play profile.
 - **On the card now: a build to play (237p + `profiles/lotr-console-play.env`, progress log "A build to play"):** the default
-  state alone, no script, no automatic captures, logs on, local co-op on (untested in LOTR). When the maintainer brings its logs: frames/s
+  state alone, no script, no automatic captures, logs on, local co-op on (untested in LOTR). When its logs come back: frames/s
   by part of the game (open world!), handheld vs docked, co-op/split screen, audio, hitches, crashes.
 - **Gameplay 26 analysed (237p, progress log "Console gameplay 26 analysed"):** the default `1i375@*6<` makes 24.98 frames/s after
   the script (1020 MHz: 21.92; 1224 = +14 %, shown). **The main thread holds the frame:** game span 38.7 ms, its own CPU 32.7, so
@@ -252,15 +252,15 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 - **Next after gameplay 26 (docs/08 section D):** if a letter helps, try other scales (x0.7, x0.3) and follow the unexplored keys
   (`global_farclip` handler 0x8293B410, `Resolution LOD` sub_827EF6F8, `LOD Cross Fade Distance Factor` sub_82721030,
   `GadgetClipDistance` sub_82753718, `Use Override LOD Distances` sub_825BA468); D4: a session in the open world (the hub after the
-  Prologue), where distances should matter more. The maintainer asked (6 December) that the progress be documented for a new session.
+  Prologue), where distances should matter more. Progress documented for a new session (6 December).
 - **Gameplay 25 analysed:** `>@` +11.3 %, `<@` +6.1 % (shown): at 1785 the main thread fell to 27.4 ms of CPU and the GPU (42 ms)
   held the frame. `*` GPU -1.39 ms (shown), `@` render replay -7 ms (shown): both default in 236. Open: `*` moved a worker wait into
   the resolves (progress log). **Detail/draw distance:** the crowd LOD distances and draw distances are plain text in GAME*.DAT;
-  plan in docs/08 section D (the maintainer interested: the game turns open world). Cutscenes and audio under play were never measured:
+  plan in docs/08 section D (of interest: the game turns open world). Cutscenes and audio under play were never measured:
   the script skips cutscenes (a manual session would answer it).
 - **Where the frame goes (gameplay 24):** GPU 42-45 ms, main 40 ms of CPU, render replay 38 + 2.7 ms: three chains at 43-45 ms.
   The main thread's guest code is flat (`tools/hwprof_classes.py`, recipe 41): 30 frames/s at 1020 MHz would need -25 % of it.
-  The maintainer (6 December): clocks may be tested, but the non-clock cuts go on. GPU per pass (`tools/glpass_sum.py`): G-buffer 12.5 ms,
+  6 December: clocks may be tested, but the non-clock cuts go on. GPU per pass (`tools/glpass_sum.py`): G-buffer 12.5 ms,
   its resolves 2.2, PS 4AC0A42C 2.6-3.9 (fill), clear rectangles 3.0 (memory-bound). Untiling already merges the G-buffer.
 - **Gameplay 24 analysed (233p, handheld, 688 s):** `4` -1.7 % frames/s (shown loss: main +1.6 % CPU, lock wait -0.7 ms), `+`
   nothing (-0.2 %): both stay off. Default 21.16 frames/s after the script (20.43 over 248-465 s against gameplay 23's 20.19). **The
@@ -282,7 +282,7 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   fill only over the head and tail (`&` = old), and the constant path (`=` = old: float constants packed by runs, 13 M packs checked
   equal; `put_block` skips compares that never match for VS floats, fetch and derived blocks). `[CSWAIT]` names the lock's holder
   (emulator: sched 7 in sub_824EB080 > 824EAD68, the main thread waiting in sub_824E5FB0). States `1i375`, `1i375&`, `1i375=`,
-  `1i375&=`. **The PGO retrain (~2 h of machine time) is for 6 December by the maintainer's choice.**
+  `1i375&=`. **The PGO retrain (~2 h of machine time) is for 6 December, as chosen.**
 - **Gameplay 22 analysed (230p, handheld, the full 15 min):** default 19.66 frames/s; `~` -0.2 % and `^` +0.6 % (neither shown),
   3/4 +3.8 to +4.0 % (shown). The clear-quad fix cut the render thread's replay 41.7 -> 27.1 ms and changed nothing in frames/s:
   **the main thread holds the frame** (`[CHAIN]`: the render thread idle at 100 % of posts, the game's span = swap-to-swap 49.5 ms;
@@ -334,15 +334,15 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 - **Who limits the handheld frame (gameplay 14):** GPU 46-47 ms a frame (44.1 with 7), main thread span 47 ms in 1, 43.7 in 14,
   41.7 in 147 (CPU ~43 ms in all). With 7 the GPU and the main thread are close: a further handheld gain needs both.
 - **State 7 (memory 1600 MHz in handheld) is in the default since build 220** (shown twice: +5.1 %, +8.2 %); it costs some
-  battery, and the maintainer was told it can be turned off on request (`LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i3`).
+  battery; it can be turned off on request (`LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i3`).
 - **Main thread's lock wait (gameplay 15, state 7):** ~8.7 ms a frame on CS 83010AB4, while its holder (sched 7) sits ~7.4 ms a
   frame in VdSwap's one-frame-in-flight hold: in handheld that wait is the GPU bound, not CPU to cut (recipe 27).
-- **The maintainer launches from a sphaira forwarder with "CPU Cores: 4"** (process mask 0xF). Builds must keep working with mask 0x7
+- **The console launches from a sphaira forwarder with "CPU Cores: 4"** (process mask 0xF). Builds must keep working with mask 0x7
   (hbmenu); `4` falls back to 1 there.
 - **Gameplay 16 analysed:** 5 +2.7 % from 300 s (shown; +0.9 % from the script's end, not load-matched), GPU idle gap 3.2 -> 0.5
   ms; handheld GPU now busy ~44 of ~46.5 ms. 5 is in the default (first built in 223). One clean session with TEXTKEEP. Captures still show the old stretched
-  triangles; the maintainer also saw shadows change size (not looked at).
-- **Gameplay 19 (225p, handheld) analysed:** no crash. The capture combo ended the script at 78.7 s (the maintainer pressed it); still
+  triangles; shadows changing size were also reported (not looked at).
+- **Gameplay 19 (225p, handheld) analysed:** no crash. The capture combo ended the script at 78.7 s (pressed by hand); still
   view 270-640 s. Base 19.00 frames/s; `V` (timers) -2.2 % shown; `0` (fix) -0.9 % shown (sched 1 +0.8 ms; GPU -1.6 ms but the
   frame waits on the CPU); 7/8 +1.0 % not shown. Fix: 0.26 % of draws changed, over-reads only in base windows; band at 7/8 gone.
   Main tree: frame 53.5 ms wall; 82811780 8.4 and 825C2D40 4.5 sat at the tree's last level (inclusive, recipe 33); hwprof below:
@@ -396,7 +396,7 @@ release).
 
 ## Open threads (check these first)
 
-- **Asked 5 December, passed over twice (do not ask again unless the maintainer brings it up):** the lowest acceptable scale from the captures (`private/console/gameplay18-capturas/`:
+- **Asked 5 December, passed over twice (do not ask again unless it comes up):** the lowest acceptable scale from the captures (`private/console/gameplay18-capturas/`:
   full from gameplay 16, 7/8, 3/4, 5/8; the band in two of them is fixed in 224a), and whether gameplay 18 was closed at ~8.3 min
   (log ends at 500.5 s, right after the 31st scale change, no crash.log) or froze.
 - **C1's tree (build 226, thirteen levels):** Emulator run 381 (emulator ms, inflated by ~70,000 timed calls a
@@ -418,14 +418,14 @@ release).
   Mesa's old shader code segment re-acquired from the 3D bufctx TEXT entry after a resize; `LSWTCS_TEXTKEEP=1` removed it in 3 of 3
   forced emulator runs. Emulator run 349 (build 220) hit the same signature in the menus.
 
-- **Also waiting on the maintainer:** a docked session some day (never measured). Idea 2b (higher GPU clock) is dropped: no clock above
+- **Also waiting:** a docked session some day (never measured). Idea 2b (higher GPU clock) is dropped: no clock above
   460.8 MHz in handheld. Check every log for `[BOSTALE] armed: mode 4` and any crash (TEXTKEEP; gameplays 16 and 18 clean).
 - **The driver crash (open problem 3)** came back in gameplay 14 session 1 (131 s, level load): `nouveau_bo_del` with a NULL
   device <- `pushbuf_flush` <- `arena_fence`. 2 of ~15 console sessions. **Located 4 December (runs 342-348, progress log
   "Open problem 3 located"):** Mesa's old shader code segment, freed by a submit inside a draw's validation after a code-segment
   resize and taken back from the 3D bufctx's TEXT entry. Candidate fix `LSWTCS_TEXTKEEP=1` (merged into main for build 221, on in gameplay 16's profile; off by default in code; emulator: 0 of 3 forced
   windows crash); the proper fix is a Mesa edit (TCS side). Diagnostics: `LSWTCS_BOSTALE=1` (`=2` forces the window).
-- **Where the console logs land:** the maintainer copies `sdmc:/lotr/logs/<date>` to `private/logs/<date>`, sometimes `glprogs2` beside it; find the
+- **Where the console logs land:** copied from `sdmc:/lotr/logs/<date>` to `private/logs/<date>`, sometimes `glprogs2` beside it; find the
   newest with `ls -t private/logs`. A `crash.log`, if any, comes beside it. Move them into `private/runs/...` before analysing
   (a shell whose cwd is inside the folder blocks the move).
 - **State 3's question:** on the console, rows 512-720 of the restored depth read 0.997 with the stale part (gameplay 14); in the
@@ -468,11 +468,11 @@ The frame is the main thread's 47 ms, ~43 ms of it its own CPU. 30 frames/s need
 4b. **Shader program files on the card (from TCS):** LOTR keeps one file per GL program binary (`sdmc:/lotr/glprogs2`, 1,941 files,
    95 MB in the emulator); TCS traced its menu stutter (GPU submits stalling 100-600 ms) to the same layout and tests one zlib file
    in log141. Load times and hitches, not steady frames/s: port it if their console A/B shows it.
-5. **The maintainer's answers** (scale floor; closed or froze) were passed over twice: do not ask again unless the maintainer brings them up.
+5. **Open answers** (scale floor; closed or froze) were passed over twice: do not ask again unless they come up.
 
 ## Ranked next ideas
 
-**The maintainer's goal (4 December): 30 frames/s stable in handheld, GPU at most 460.8 MHz (no higher clock: idea 2b is dropped).**
+**The goal (4 December): 30 frames/s stable in handheld, GPU at most 460.8 MHz (no higher clock: idea 2b is dropped).**
 The plan with the budget per chain and the order is `docs/08-plan-30fps-handheld.md`; it supersedes the order below.
 
 Handheld (GPU 44-47 ms a level frame; the main thread's span ~42-47 ms right behind it):
@@ -485,14 +485,14 @@ Handheld (GPU 44-47 ms a level frame; the main thread's span ~42-47 ms right beh
    G-buffer resolves' colour clears (`clr c1` on #821-823 and #1420-1422). The frame's list: `python tools/capture_passes.py
    <stdout.log> --capture N`. State 2 (dead depth clears) is built: ~0.1 ms, not worth a window on its own.
 2. **Two frames in flight (`LSWTCS_GLPIPE=1`): measured in 245p as state `$`, no gain (this line said "never tried" until 9 December):** the render thread would plan frame N+1 while the GPU draws
-   frame N (TCS hardware: median 39.7 -> 35.8 ms, p90 unchanged, one frame of input latency noticed). A latency trade: ask the maintainer
+   frame N (TCS hardware: median 39.7 -> 35.8 ms, p90 unchanged, one frame of input latency noticed). A latency trade: needs approval
    once gameplay 16's `[GLSPAN]` shows how long the GPU idles; check it in the emulator with state 5 off first (both touch the upload).
-2b. **GPU clock in handheld (ask the maintainer first):** the handheld GPU is the ceiling (~44 ms of work, idle ~0.5 ms with 5).
+2b. **GPU clock in handheld (needs approval first):** the handheld GPU is the ceiling (~44 ms of work, idle ~0.5 ms with 5).
    Configuration 0x9222000B (CPU 1020, GPU 768, memory 1600 MHz) instead of 0x92220007 (GPU 460.8) as a new A/B state, the
-   clock read back by `[CLOCK]`: more battery and heat, on the maintainer's device: the maintainer's decision. Whether apm accepts it in handheld is unverified.
+   clock read back by `[CLOCK]`: more battery and heat on the device: needs approval. Whether apm accepts it in handheld is unverified.
 3. **PS 4AC0A42C, 4.2-4.6 ms for one additive draw** (128 triangles over the screen): a lower-resolution pass would be a visual
-   change (ask the maintainer).
-4. Internal resolution in handheld: built as A1 (build 223), measured in gameplay 18; the floor is the maintainer's call on the captures.
+   change (needs approval).
+4. Internal resolution in handheld: built as A1 (build 223), measured in gameplay 18; the floor is decided on the captures.
 
 Docked / CPU (main thread ~43 ms of CPU a frame; docked is likely bound by it):
 5. **State 4 in the default** if a docked session shows a gain (gameplay 14's docked part was not run; handheld neutral twice).
@@ -522,7 +522,7 @@ Docked / CPU (main thread ~43 ms of CPU a frame; docked is likely bound by it):
 ## Rules that bite (full list in CLAUDE.md)
 
 - Commit, then push `main` (since 5 December; check the diff for game data and personal paths; never force, never side
-  branches). Nothing installed or contacted without the maintainer's OK.
+  branches). Nothing installed or contacted without approval.
 - Emulator fps are not console fps; claim a console gain only when the 90 % interval clears 0.
 - Each new default keeps an off switch; measured defaults are not "pending decisions".
 - Backslashes in edits: Write/Edit tools or a script file, never a Bash heredoc.

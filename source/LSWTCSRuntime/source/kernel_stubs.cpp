@@ -7572,7 +7572,7 @@ static void lotr_vsstale_check(const LswGpuDraw& d) {
 // still issues it); the cascade's clear and resolve still run, so its slot of the shadow atlas holds the cleared depth and nothing in its
 // range is shadowed. Letter '"': every cascade (the whole price); letter '\': the frame's first cascade kept (the nearest: the smallest
 // group on the console, 324-341 draws against 510-561 and 440-488), the later ones skipped. Console 248p (open world, still): '"' +12 %
-// frames/s (shown), '\' +8 %; the maintainer prefers no shadows at all, so '"' is in the default state from build 249. [SHADOWSKIP] lines:
+// frames/s (shown), '\' +8 %; no shadows at all is preferred, so '"' is in the default state from build 249. [SHADOWSKIP] lines:
 // cascade groups and draws of a frame. LSWTCS_SHADOWSKIP=1 (all) / 2 (all but the first) / 0 (none) forces it for every state.
 // Returns true (skip) for a skipped cascade draw. Cutting the cascades in the game itself was tried and failed twice: build 242's '|'
 // (NuLightDescNextGen ranges x0.5) and build 249's count +896 = 0 on every desc the serializer, constructor and copies made (emulator
@@ -7681,7 +7681,7 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
     if (src == 1) endian = idx32 ? 2u : 1u;
     bool ps_ok = g_ps_addr >= 0x80000000u && g_ps_addr < 0xA0000000u && g_ps_size && g_ps_size < 0x4000;
 #ifdef LSW_GAME_LOTR
-    // Build 250 (7 December 2026, the maintainer's release test): the record-time skips returned before the memexport copy below
+    // Build 250 (7 December 2026, release test): the record-time skips returned before the memexport copy below
     // (lotr_memexport_cpu), so a GPU-heap copy the game issued inside a skipped pass (a point list with no colour write looks
     // "depth only" while the shadow surface is bound) was dropped: the moved index and vertex buffers kept stale bytes, the
     // over-reads came back ([VFBOUNDS]: buffers "written by memexport copy") and with them the triangles fanning from the screen

@@ -1,7 +1,7 @@
 # What LOTR found that TCS and the recomp playbook could use (kept from 9 December 2026)
 
 Gains and techniques found here that the TCS port and the recomp playbook could reuse. Nothing here is written to `$TCS_ROOT`
-or `$PLAYBOOK_ROOT` until the maintainer asks.
+or `$PLAYBOOK_ROOT` without approval.
 Each entry says what it is, the evidence and its strength, where it lives here, and where it would go. Add an entry whenever a
 change measures better on the console or a technique finds something; update its status when the evidence changes.
 

@@ -1,4 +1,4 @@
-// LOTR (7 December 2026): cutscene and FMV movie logs, [CUTLOG], for the maintainer's black-cutscene hunt (play sessions 1-2 showed
+// LOTR (7 December 2026): cutscene and FMV movie logs, [CUTLOG], for the black-cutscene hunt (play sessions 1-2 showed
 // some cutscenes black, not located). Off unless LSWTCS_CUTLOG=1 (then each hook prints; at most 400 lines per hook).
 // Included by lotr_game_hooks.inc before lotr_fn_counts.inc (tools/gen_fn_counts.py skips functions hooked here).
 // Each wraps the guest function and calls it unchanged. The roles come from the strings each function builds or is

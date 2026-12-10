@@ -72,16 +72,16 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
 | Free main and render threads on core 3 too (state 4) | platform_switch.cpp | **loss** while main-bound: frames/s -1.7 % (shown), main CPU +1.6 %, lock wait -0.7 ms (gameplay 24); off |
 | Free main thread's 1 ms guest sleeps at 100 us (`+`) | kernel_stubs.cpp | nothing: -1.0 % (gameplay 20), -0.2 % (gameplay 24), not shown; off |
 | PGO trained in the emulator | build/switch-pgo3 | not separable on the console (TCS: main ~11 %); the retrain on current code (233p) left the main thread's CPU a replay unchanged across sessions (gameplay 24) |
-| CPU clock 1224 / 1785 MHz (`<` / `>`, clkrst) | hw_monitor.cpp | built (234), not run: an overclock in handheld, the maintainer's call |
+| CPU clock 1224 / 1785 MHz (`<` / `>`, clkrst) | hw_monitor.cpp | built (234), not run: an overclock in handheld, undecided |
 | Free XAudio thread on core 3 (`@`) and the glthread pipeline per state (`$`) | kernel_stubs.cpp, gl_backend.cpp | built (234), gameplay 25 |
 | G-buffer tile copies handed over as one per target (`*`, region_finish) | gl_rt.inc, gl_backend.cpp | GPU -1.39 ms (shown, gameplay 25); default since 236 |
-| CPU 1224 MHz in the default (`<`) | hw_monitor.cpp, gl_backend.cpp | default since 237 (the maintainer's choice); gameplay 26: +14 % frames/s against 1020 at 3/4 (shown) |
+| CPU 1224 MHz in the default (`<`) | hw_monitor.cpp, gl_backend.cpp | default since 237 (chosen); gameplay 26: +14 % frames/s against 1020 at 3/4 (shown) |
 | Crowd LOD, farclip, special draw distance x0.5 (`-` `/` `:`) | lotr_detail.inc | gameplay 26: no effect in the Prologue; open-world test (240p, caps 800/400, crowd x0.25): no effect on draws; the farclip is the far plane (the cap blacks out the sky); off |
 | Alpha-tested textures +1/+2 mips (`[` `]`, smoother foliage) | gl_bridge.cc fill_fetch_derived | built (241), foliage test |
 | Grass patch far clip x0.5/x0.25 (`{` `}`) | lotr_detail.inc (sub_8250A238) | built (241), foliage test |
 | Free XAudio thread on core 3 (`@`) | kernel_stubs.cpp | render replay 40.5 -> 33.0 ms (shown, gameplay 25); default since 236 |
 | CPU at 1785 / 1224 MHz (`>` / `<`) | hw_monitor.cpp | +11.3 % / +6.1 % frames/s at full scale (shown, gameplay 25); GPU-bound after; not default (overclock) |
-| CPU at 1785 MHz in the open world (`>`) | hw_monitor.cpp | +27.5 % frames/s (17.1 -> 21.8 at ~5,930 draws, shown; console 245p-turn): every CPU chain shorter (swap 57.5 -> 45.0 ms); not default (the maintainer: handheld up to 1224) |
+| CPU at 1785 MHz in the open world (`>`) | hw_monitor.cpp | +27.5 % frames/s (17.1 -> 21.8 at ~5,930 draws, shown; console 245p-turn): every CPU chain shorter (swap 57.5 -> 45.0 ms); not default (handheld up to 1224) |
 | plan_untile key memo (build 245, `` ` ``) | gl_backend.cpp | nothing: RP_PLAN 18.4 against 18.3 ms (console 245p); off by default from build 246 |
 | glthread pipeline (`$`) in the open world | gl_backend.cpp | nothing (245p); Mesa's worker +7-8 ms CPU; off |
 | Hand-over views keep their framebuffers (`;`, build 246) | gl_rt.inc | emulator: glGenFramebuffers 1 -> 0 a replay, the queue wait moves to FenceSync; with `$` no glthread finish left a replay (runs 433-434); console 246p-sync: `;` moves the wait to FenceSync (replay unchanged), `;$` -3 to -4 ms of replay and waits 5.3 -> 0.4 ms a replay, frames/s unchanged (the turn holds the frame); both off |
@@ -177,7 +177,7 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
   and test profile) makes it non-zero: the first 264p staged would have changed nothing on the console. Run 481 hid it, because
   the emulator gives the change nothing to do anyway. A change whose default path the emulator never takes gets a test mode
   that forces it (`LSWTCS_BODEFER=2`), and its log line must show it acting there before staging.
-- 265p's request asked the maintainer to add lines to `env.txt`; neither session had them (both logs list the plain 26 settings), so the
+- 265p's request asked for lines added to `env.txt`; neither session had them (both logs list the plain 26 settings), so the
   core-3 test, the new-player sessions and the GPU bench were all lost. Stage whole env files per session
   (`sd/lotr/env-sessaoN.txt`, copied over `env.txt`) and check `[NX] env` lines first when the logs come back.
 - 267p's request again lost its lines: the read-me asked to copy `env-teste.txt`, and the game reads only `env.txt`.
@@ -201,13 +201,13 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
   which is the read of env.txt itself (build 272a's `LSWTCS_SDIO` stayed off): settings for always-called hooks are set
   after `load_env_file` (`lsw_sdio_env_ready`).
 - A ranked idea in the handoff said "never tried in LOTR" for `LSWTCS_GLPIPE` after 245p had measured it (state `$`, no gain);
-  it was proposed to the maintainer again. Before proposing an idea, grep the progress log for its switch and its letter.
+  it was proposed again. Before proposing an idea, grep the progress log for its switch and its letter.
 - Build 272's BOOTAB path for Mesa's cache returned on a file hit before the migration, and the migration was limited to launch 1,
   so Mesa's entries never reached their pack on the console. The emulator could not show it: its pack was already full. When a
   test changes which branch runs, test that branch from an empty starting state (move the pack away first, as run 517 did).
 - Our own debug log is not free on the console: ~1 MB a minute in ~1 KB writes kept the card busy 16-35 s a minute (272p).
 - Captures write hundreds of MB and fall in whichever A/B phase is on; 273p's win shrank to "not shown" once those minutes
-  were left out. Tools comparing card or stall phases must drop capture minutes (`sdio_report.py` does now); tell the maintainer to
+  were left out. Tools comparing card or stall phases must drop capture minutes (`sdio_report.py` does now); the request says to
   space captures in such sessions.
 - A capture taken after a one-frame glitch cannot show it: use the frame history (`LSWTCS_GLHISTORY`).
 

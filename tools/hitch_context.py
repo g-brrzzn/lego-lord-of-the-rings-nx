@@ -3,7 +3,7 @@ or play, and the level then ([LEVEL]); prints the totals per context and the wor
 
     python tools/hitch_context.py <stdout.log> [--min MS] [--top N]
 
-Build 266 (8 December 2026, console 265p sessions): the maintainer reported stutters "mostly in cutscenes"; [LOADEP] gives the swap
+Build 266 (8 December 2026, console 265p sessions): stutters reported, mostly in cutscenes; [LOADEP] gives the swap
 ranges of loads, [MENUPROBE] marks replays the probe saw as a frozen scene, the rest is play (cutscenes included: no marker).
 """
 import argparse

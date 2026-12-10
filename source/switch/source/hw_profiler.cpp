@@ -452,7 +452,7 @@ extern "C" void lsw_hw_profiler_start() {
 
 // Build 268 (DIAG, LSWTCS_TEXTSCAN, called from lotr_game_hooks.inc's per-frame hook): search the mapped guest memory for "box 360" in
 // ASCII and UTF-16 of either byte order and print where it sits with what follows, to find how LOTR's text reaches memory (console
-// 267p: the console-name patch, lsw_text_patch, met one line (the Italian loading line) in a whole session; the maintainer still reads "Xbox 360" in the game). Result: no
+// 267p: the console-name patch, lsw_text_patch, met one line (the Italian loading line) in a whole session; "Xbox 360" still shows in the game). Result: no
 // game text in memory after loading; the source is a UTF-8 CSV in GAME.DAT joining the words with U+00AC (kernel_stubs.cpp).
 extern "C" void lsw_text_scan(uint8_t* base, int k) {
     static std::set<uint32_t> seen;

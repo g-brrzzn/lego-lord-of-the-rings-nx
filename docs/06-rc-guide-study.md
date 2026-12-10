@@ -1,6 +1,6 @@
 # rc-guide links, checked against LOTR (1 December 2026)
 
-The maintainer's list from the #rc-guide channel. TCS studied most of it on 6 November 2026 (`$TCS_ROOT/docs/reviews/CPU_ROADMAP.md`,
+A list from the #rc-guide channel. TCS studied most of it on 6 November 2026 (`$TCS_ROOT/docs/reviews/CPU_ROADMAP.md`,
 "torchlight-nx study", "renut-nx, katamari-nx and mkdd-nx study", "rc-guide material study") and adopted: PGO (-11 % main-thread
 CPU per guest call), 460.8 MHz handheld GPU, guest memory without `volatile`, 2 MB guest pages, the fast address fold, hot-function
 order. LOTR has these from TCS (PGO: build 188 p1, not yet measured on the console). This note covers what is new since, and what
@@ -41,7 +41,7 @@ say how they did each part:
 
 - **sys-autopilot** (Atmosphère sysmodule, HTTP on port 4150, MCP endpoint): screenshots, a virtual Pro Controller, SD card
   list/read/upload/hash. Would let Claude copy builds and logs and drive console tests. Plain HTTP, LAN only, static token.
-  The maintainer's install and decision.
+  Needs an install: approval first.
 - **In-game debug server** (SwitchWakerHD): TCP 6543 inside the game, log streaming, peek/poke, input, PNG capture, deploy with
   CRC. Ours to write if live logs or memory are needed beyond sys-autopilot.
 - **ChanseyIsTheBest/ryujinx:** PRMT, quiet start, homebrew address-space fixes; nothing on the texture cache, so it does not

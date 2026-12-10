@@ -1,6 +1,6 @@
 # Plan: 30 frames/s, stable, in handheld (written 4 December 2026, after gameplay 16)
 
-The maintainer's goal: **at least 30 frames/s, stable, in handheld**, with the GPU at no more than 460.8 MHz (memory 1600 MHz, state 7).
+Goal: **at least 30 frames/s, stable, in handheld**, with the GPU at no more than 460.8 MHz (memory 1600 MHz, state 7).
 Stable means every frame within 33.3 ms in the heavy scenes, paced by a 30 frames/s lock (`LSWTCS_FPS_CAP=30`; the port's
 limiter defaults to 60). So each serial chain below needs a median of ~28 ms, leaving room for spikes.
 
@@ -20,7 +20,7 @@ limiter defaults to 60). So each serial chain below needs a median of ~28 ms, le
 **245p-turn (lighter spot, ~5,930 draws, 57.5 ms frame, 17.1 frames/s):** turn 50.7 ms (sched 7 33.1 + sched 1 17.6), render
 replay 50.5 (35.6 CPU, ~15 ms waiting for Mesa's glthread: queue full and finishes), main 34.3 CPU + 19.4 lock wait. `W` (the walk
 off the turn on core 3) lost 33 %: the game waits for the walk wherever it runs, so only less walk work helps. The CPU at 1785 MHz
-gave +27.5 % (21.8 frames/s; the maintainer keeps handheld at 1224 unless the player chooses). Route: the three chains together, each
+gave +27.5 % (21.8 frames/s; handheld stays at 1224 unless the player chooses). Route: the three chains together, each
 -35 to -40 %: (1) glthread finishes and Mesa's worker (census first; E6 deko3d removes both), (2) walk and record per draw (B1),
 (3) main thread (E1).
 
@@ -31,7 +31,7 @@ takes off the render replay (frames/s should not move while the turn and main ti
 
 **246p-sync (console):** `;$` -3 to -4 ms of render replay, frames/s unchanged. At ~9,800 recorded draws the turn is 75 ms (game
 code ~29, our walk / record / prepare ~46), render 56 CPU + Mesa 36, main 39: 30 frames/s there needs every chain -40 to -56 %.
-The maintainer (7 December): a higher clock is acceptable only if it reaches 30. Test 247p-clocks measures CPU 1785 and GPU 768 (the
+7 December: a higher clock is acceptable only if it reaches 30. Test 247p-clocks measures CPU 1785 and GPU 768 (the
 docked clocks) in a level, where the Prologue was at 24.98 frames/s with the main thread's span 38.7 ms and the GPU 30.1 ms.
 
 **Build 248 (fewer draws, every chain at once):** the frame's GL draws by pass kind (`tools/glpass_kinds.py`): open world shadow
@@ -43,8 +43,8 @@ game's code and our walk for those draws; then the 512x512 render.
 
 **248p and build 249 (no shadows by default):** in the open world `"` gave +12.1 % (16.62 -> 18.63 frames/s, shown): render replay
 -9.7 ms, Mesa -6.8, GPU -6.3, sched 7 -5.2, sched 1 unchanged (the walk still parses the cascades); the turn (46.4 ms) still holds
-the frame. `>` +27.7 %, `>'` the same (GPU 768 gives nothing here), best `>'\` 22.9: no state reaches 30 in the open world. The maintainer
-prefers no shadows, so `"` is the default from build 249. The game-side cut (the light descs' cascade count) did not stop the
+the frame. `>` +27.7 %, `>'` the same (GPU 768 gives nothing here), best `>'\` 22.9: no state reaches 30 in the open world. No shadows
+is preferred, so `"` is the default from build 249. The game-side cut (the light descs' cascade count) did not stop the
 cascades (run 439; that count is only for dynamic cascades, off in every desc). Next: `|` skips the open world's 512x512 render
 (~538 draws, ~24 % of what remains; test 249p-reflect), and a story level is measured with and without shadows (none in 248p).
 Remaining route in the open world: the walk's parse of skipped draws (sched 1, 18 ms) and the game's own code (~29 ms of the turn).
@@ -53,7 +53,7 @@ Remaining route in the open world: the walk's parse of skipped draws (sched 1, 1
 
 | Chain | Now, ms a frame | Target | Route | Source |
 |---|---|---|---|---|
-| GPU (draws..present) | 42-45 (`gpu_load` 76-97 %) | <= 31 | 3/4 scale measured 30.6 (gameplay 18; the maintainer's picture call), A3, resolves | `[GLGPU]`, `[GLSPAN]`, `[CLOCK]` |
+| GPU (draws..present) | 42-45 (`gpu_load` 76-97 %) | <= 31 | 3/4 scale measured 30.6 (gameplay 18; picture chosen), A3, resolves | `[GLGPU]`, `[GLSPAN]`, `[CLOCK]` |
 | Main thread's CPU (span 43) | 39-40 | <= 31 | flat profile (top function 2.4 %): CPU clock `<` 1224 (~33) / `>` 1785 (~23), codegen | `[THREADCPU]`, `tools/hwprof_classes.py` |
 | Render thread: replay wall + present | 38 + 2.7 | <= 31 | `fence` 9.3 = waiting for Mesa's worker (core 2, preempted by XAudio 14.6 at 0x2B): `@`, `$` | `[GLPROF]`, `[CHAIN]` |
 | The turn: sched 7 22.5 + sched 1 10.6 | ~33 | <= 31 | clock; B items | `[THREADCPU]` |
@@ -62,8 +62,7 @@ Remaining route in the open world: the walk's parse of skipped draws (sched 1, 1
 - **Three chains sit at 43-45 ms together** (GPU, main, render), so no single cut shows in frames/s; measure each on its own
   metric. At 1020 MHz the main thread would need -25 % of a flat guest-code profile (67 % guest code: loads 61 %, stores 24 % of
   its leaf instructions; ctx-based loads/stores ~23 %, entry code 17 %): not in reach by codegen alone.
-- **Build 234 (gameplay 25):** `<` / `>` the CPU at 1224 / 1785 MHz (clkrst; off by default, an overclock in handheld: the maintainer's
-  call); `@` the free XAudio thread on core 3 (4-core forwarder) so Mesa's worker has core 2; `$` the glthread pipeline per
+- **Build 234 (gameplay 25):** `<` / `>` the CPU at 1224 / 1785 MHz (clkrst; off by default, an overclock in handheld: undecided); `@` the free XAudio thread on core 3 (4-core forwarder) so Mesa's worker has core 2; `$` the glthread pipeline per
   state (`LSWTCS_GLPIPE`; one frame more of latency).
 
 ## Where each chain stood (gameplay 16, 221p, handheld, level, still view, state 1i375: ~20 frames/s, ~49 ms a frame)
@@ -96,13 +95,13 @@ to every EDRAM render target, viewport, scissor, resolve rectangle and resolve t
 - Risks: shaders that fetch by texel (not normalised) coordinates, half-texel offsets taken from the game's own constants
   (1/1280: a slight blur or shift), the HUD drawn into the scaled target (softer HUD; a later step can draw the last target at
   native size), the restore and stitch arithmetic, resolve textures' declared sizes.
-- The maintainer picks the lowest acceptable picture from console captures at each scale.
+- The lowest acceptable picture is picked from console captures at each scale.
 - **Built (223, progress log "Build 223"):** states `8` (14/16), `6` (12/16), `9` (10/16), `LSWTCS_RESSCALE`; storage at the
   scale, guest units elsewhere, edges mapped at the GL calls. Gameplay 18 measures it (handheld).
 - **Measured (gameplay 18, handheld):** GPU draws..present 43.1 ms full, 36.2 at 7/8, 30.6 at 3/4, 26.0 at 5/8 (the estimates
   held), but frames/s only +4-6 % (19.9 -> 20.8 / 21.0 / ~21-22): the GPU then idles 10-20 ms a frame and the frame waits on the
-  main thread (C). A black band at the bottom at 7/8 and 5/8 (viewport truncation) is fixed in build 224a. The maintainer picks the
-  scale from the captures; the scale pays only once main and the turn are near 28 ms.
+  main thread (C). A black band at the bottom at 7/8 and 5/8 (viewport truncation) is fixed in build 224a. The
+  scale is picked from the captures; the scale pays only once main and the turn are near 28 ms.
 
 **A2. Adaptive resolution (after A1 works).** Feasible: the replay already times the GPU per frame (`LSWTCS_GLGPUSPAN`). A
 controller picks one of a few fixed levels (100/90/80/70 %): down a level when the GPU exceeds ~30 ms two frames running, up a
@@ -133,7 +132,7 @@ gets priced again with the GPU bench at the chosen scale.
   composites) handed over as one per target; expected -1 to -1.5 ms of GPU, not measured. PS 4AC0A42C (program 1127) is cheap a
   pixel (one sample, ~40 ALU) over 384 vertices of overlapping blended triangles: fill, so only resolution cuts it.
 
-**A6. Status after gameplay 25 (build 236):** 3/4 (`6`) is the default by the maintainer's choice, `*` too (GPU -1.39 ms, shown). Gameplay 26
+**A6. Status after gameplay 25 (build 236):** 3/4 (`6`) is the default as chosen, `*` too (GPU -1.39 ms, shown). Gameplay 26
 measures the GPU and frames/s at 3/4 with the CPU at 1020 / 1224 / 1785 MHz.
 
 ## B. The turn: -12 ms (sched 7 + sched 1, one at a time)
@@ -238,7 +237,7 @@ no GPU in the way.
 
 1. **Now:** gameplay 17 (docked, staged): the CPU ceiling. Meanwhile, build A1 (static scale; emulator checks for "nothing broke")
    and C1 (analysis only).
-2. **Gameplay 18 (handheld):** A1 at 85 / 75 % against 100 %, captures at each scale for the maintainer's choice; the first B1 cuts as letters.
+2. **Gameplay 18 (handheld):** A1 at 85 / 75 % against 100 %, captures at each scale to choose from; the first B1 cuts as letters.
 3. B1 batch, B3 PGO, then A2 (adaptive) on the chosen floor; C2 from C1's answer; B2 only if the turn is still over budget.
 
 Gameplay 18 changed the order: with A1 the GPU reaches ~26-31 ms, and the main thread (~42 ms of CPU, 48-52 ms of wall a frame)
@@ -250,7 +249,7 @@ Expected path (estimates): A1 at 75-80 % gives GPU ~31-33 ms, and the CPU then l
 Feasibility: GPU side high (resolution is a sure lever, adaptive is standard). CPU side medium: the turn has named targets, but
 the main thread's flat profile is the main risk to "stable 30". Docked (better GPU) will reach 30 first if the CPU part works.
 
-## D. Detail and draw distance (6 December 2026; the maintainer: distant level of detail looked worth a try, as the game turns open world after the short opening)
+## D. Detail and draw distance (6 December 2026; distant level of detail looked worth a try, as the game turns open world after the short opening)
 
 The one picture cut that can also shorten the main thread: fewer detailed characters and objects mean less animation, CPU skinning
 (`NuCpuSkinLod`) and draw records, as well as fewer vertices for the GPU.
@@ -271,7 +270,7 @@ The one picture cut that can also shorten the main thread: fewer detailed charac
    the generated code, or a watch on the parsed values), so a runtime switch can scale them in guest memory per A/B state (an in-
    session A/B; a file patch would apply only at the next level load).
 3. **D3. A/B on the console:** e.g. crowd LOD distances x0.5 and special draw distance x0.7 as letters; measure the main thread's
-   CPU, the GPU and frames/s; the maintainer judges captures. Then the farclip and the debug-menu scalars if D2 finds them.
+   CPU, the GPU and frames/s; captures judge the picture. Then the farclip and the debug-menu scalars if D2 finds them.
 4. **D4. The open world:** a session in the hub (free play) to price what the open world adds over the Prologue (unmeasured).
 
 **Status (240p open-world test, 7 December):** farclip caps (800, 400) and crowd LOD x0.25 cut no draws in the open world; the
@@ -281,7 +280,7 @@ culling or spawn counts.
 **Status (build 237):** D2 done for three values: crowd LOD distances (sub_827EBD68 stores 5 floats at component + 184), farclip
 (u16 at `[0x83123774] + 8`) and special_draw_distance (u8 at `+ 92`), letters `-`, `/`, `:` (x0.5 each; `lotr_detail.inc`),
 in gameplay 26. Unexplored handlers listed in the progress log ("Build 237"). The CPU at 1224 MHz (`<`) is in the default by
-The maintainer's choice (handheld up to 1224; never 1785 behind the player's back).
+Chosen: handheld up to 1224; never 1785 behind the player's back.
 
 **Gameplay 26 (237p):** no effect in the Prologue: its farclip is 40000 (no clip), special_draw_distance 0, and only 2 crowd LOD
 floats are set; frames/s +0.2 to +1.5 %, none shown. Off; retest in the open world (D4). With 1224 MHz the frame is the main
@@ -290,7 +289,7 @@ thread's (span 38.7 ms, CPU 32.7, GPU 30): the plan's next target is its span (-
 **Other ideas from the research (unpriced):** shadow maps at lower resolution or fewer cascades (the passes ~3.7 ms, partly vertex
 work); the additive effect PS 4AC0A42C (2.6-3.9 ms, fill) at lower resolution or off; post chain (bloom/blur) at lower resolution.
 
-## E. Ideas from other Xbox 360 -> Switch recomps (7 December 2026; the maintainer: record these leads and continue on them the next day)
+## E. Ideas from other Xbox 360 -> Switch recomps (7 December 2026; record these leads and continue on them the next day)
 
 Source: `nx-mod/xbox360-nx` (NFS:MW on the Switch, `docs/performance-history.md`, `docs/native-renderer.md`); details in the progress
 log ("Other Xbox 360 -> Switch recomps researched"). Ranked; each gets an A/B switch and a console measure like everything else.
