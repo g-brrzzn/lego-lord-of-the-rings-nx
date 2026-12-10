@@ -1,10 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (10 December 2026): languages
 
 - **Languages:** the game follows the Switch's system language: English (UK and US), French, French (Canada), German,
   Spanish, Spanish (Latin America), Italian, Dutch, Danish, Polish, Russian or Portuguese (Brazil); American English for
   any other. `LSWTCS_LANGUAGE` in `env.txt` chooses one (README "Language"). Up to 0.1.0 it was always American English.
+  Cutscene voices exist in English, French, German and Latin American Spanish.
+- Checked in the emulator (each language reaches the game's own choice, and play reaches the first level); not yet seen on a
+  console. Everything else is 0.1.0's build.
+- **Updating from 0.1.0:** extract the zip to the SD card's root again (it replaces `lotr.nro`, `env.txt` and
+  `env-testing.txt`); saves and game files are kept.
 
 ## 0.1.0 (December 2026): first public test release
 

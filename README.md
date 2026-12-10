@@ -15,7 +15,7 @@ the Switch provides the Xbox 360's services (memory, threads, files, saves, inpu
 Mesa/Nouveau). The runtime is the one of our *LEGO Star Wars: The Complete Saga* port
 ([lswtcs-nx](https://github.com/lswtcs-nx/lswtcs-nx)).
 
-## Status: first test release (0.1.0)
+## Status: test release 0.1.1
 
 A summary, as measured on a real Switch (December 2026):
 

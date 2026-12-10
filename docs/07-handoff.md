@@ -1,4 +1,4 @@
-# Handoff: where the work stands and where it goes next (10 December 2026, build 280: the game's language from the Switch's; release 0.1.0 published)
+# Handoff: where the work stands and where it goes next (10 December 2026, build 280: the game's language from the Switch's; release 0.1.1 published)
 
 For the next Claude session. Read `CLAUDE.md` and its reading list first; this file is the short "you are here". Update it
 (not a new file) at each hand-over; the complete history stays in `progress-log.md`.
@@ -8,7 +8,7 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 - **Build 280: the game's language** follows the Switch's system language (`LSWTCS_LANGUAGE=auto`, or a code; `en` = the
   old American English). 13 text languages, 4 dubbed cutscene tracks (eng, fre, ger, mex). Emulator: every mapping gives the
   expected game number (runs 556-565). On the console: the text and the voices in French, and a save across languages, not
-  seen yet. Not in a release yet (CHANGELOG "Unreleased").
+  seen yet. Released as 0.1.1 (10 December 2026, run 566).
 - **Build 275, staged 275p (replaces 274p):** `LSWTCS_GLPREBUILD=600` (boot builds only the first 600 saved programs; 273p built
   3,190 and never drew 2,603) plus `LSWTCS_GLHISTORY=30` for the pops. Read heap free and program waits against 273p; if no new
   waits, make it the default.

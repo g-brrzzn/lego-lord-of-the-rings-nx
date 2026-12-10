@@ -5290,3 +5290,16 @@ States), and `XGetLanguage` 1.
   the `.xma` the game streams); which voice track the languages without their own dub get (Italian, Danish, Russian, Polish,
   Dutch, Brazilian, Spain's Spanish); a save made in one language loaded in another. ELF `keep/lotr-build280p.elf` (the final
   NRO); the four earlier forms differed only in the log lines and their ELFs were not kept.
+
+## Release 0.1.1: languages (build 280); run 566 (10 December 2026)
+
+0.1.0 answers English + United States to the game whatever the console, so a language change needs a new NRO.
+- **NRO:** build 280 with PGO (`build/switch-pgo3`, `LSW_RELEASE_VERSION=0.1.1`, cleared again after: NACP 0.0.1-r280p), sha256
+  cb84d2a1...; NRO and ELF `private/console/keep/lotr-release-0.1.1-build280.{nro,elf}`.
+- **Zip:** `private/release/v0.1.1/lotr-v0.1.1.zip` (24,603,312 B, sha256 4ba66235...: `switch/lotr/lotr.nro`, `lotr/env.txt`,
+  `lotr/env-testing.txt`); `env.txt` is 0.1.0's plus `LSWTCS_LANGUAGE=auto` and the codes.
+- **Run 566** (emulator, the release NRO, system language French, `play --secs 45`): `[LANGUAGE]` fr -> the game's number 5
+  (French) on both of its passes (0.1 s and 2.9 s); in the Prologue at 148 s; 9,570 frames over 197 s, 0 crash lines;
+  35,632 audio buffers, `[XAWAIT]` 4 waits over 16 ms.
+- **CHANGELOG** 0.1.1 entry (languages; checked in the emulator, not yet on a console; updating = extract the zip again);
+  README status "test release 0.1.1". Published as GitHub release `v0.1.1` (the repository is public).
