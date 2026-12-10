@@ -5163,3 +5163,16 @@ open world (Trollshaws), then the GPU bench's 6 rounds; 2 captures (9245 default
   longer; all hitches 81 in 662 s (27.2 s, captures and bench included) against 79 in 431 s (47.8 s). The cap stays (default).
 - **Next:** (1) Gabriel's call on 5/8; (2) the resolve copies (~5 ms GPU): which ones the hand-over refuses (`[HANDOVER] no:`
   lines, 7 kinds) and whether they can be handed over or done at scale; (3) at 5/8 the CPU chain holds the frame again.
+
+## Build 278: 5/8 scale and the prebuild cap in the default; run 535 (9 December 2026)
+
+Gabriel: "sim, deixa como padrão tudo que aumentou fps".
+- **The built-in default state is `MPSHBIkwregdqnbmyz1i375@*9>"|`** (5/8 scale, console 277p +7.5 % frames/s, shown);
+  `LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6>"|` = the 3/4 default of builds 236-277. `private/console/sd/lotr/env-normal.txt` updated
+  the same way (it sets ABSTATES itself).
+- **`LSWTCS_GLPREBUILD` defaults to 600** (277p: heap free 436 against 279 MB, 0 programs refused for low memory, fewer compile
+  hitches); `=0` builds them all.
+- Letter `c` stays out (nothing measured). Nothing else of 275-277 measured better; the CPU changes (hot order, flush toggles out,
+  PGO retrain) stay in as they cost nothing.
+- **Run 535** (emulator, 278a, `level`, no env states): `[GLPROG] boot prebuild capped at 600`, state `...@*9>"|`, the level in
+  179 s, frame 8,464, 0 crash lines.

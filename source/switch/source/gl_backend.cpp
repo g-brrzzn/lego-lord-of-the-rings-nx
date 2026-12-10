@@ -1625,7 +1625,9 @@ void program_cache_init() {
         // as before). Console 273p built all 3,190 (54 s of worker time, ~475 MB) and 2,603 of them were never drawn: the eviction
         // deleted them unused. A level's own list still comes in at its start (prog_queue_level_first reads what is not queued from
         // the pack), and a program the game asks for is built on request as before.
-        static const uint32_t cap = [] { const char* e = getenv("LSWTCS_GLPREBUILD"); return e ? uint32_t(atoi(e)) : 0u; }();
+        // Default 600 since build 278 (console 277p against 273p: heap free at the end 436 against 279 MB, 0 programs refused for low
+        // memory against 1,331, compile hitches 6 against 12). LSWTCS_GLPREBUILD=0 builds them all again.
+        static const uint32_t cap = [] { const char* e = getenv("LSWTCS_GLPREBUILD"); return e ? uint32_t(atoi(e)) : 600u; }();
         const auto capped = [&] { return cap && queued >= cap; };
         for (uint64_t k : g_prog_prev_order) {   // a file is named by the key it was asked for with
             if (capped()) break;
@@ -5057,7 +5059,10 @@ void ab_cycle_tick() {
     // LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6<" = the 1224 MHz default of builds 237-248.
     // | in the default from release 0.1.0 (Gabriel: "use a release com o maximo de performance"): console 249p second session +5.7 %
     // (21.2 / 21.3 against 20.1 frames/s, open world still); the water loses its reflection.
-    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1i375@*6>\"|");
+    // 9 (5/8 scale) instead of 6 from build 278 (Gabriel, 9 December 2026: "deixa como padrão tudo que aumentou fps"): console
+    // 277p +7.5 % frames/s (90 %: +1.4 to +13.5), GPU draws..present 26.9 -> 21.0 ms. LSWTCS_ABSTATES=MPSHBIkwregdqnbmyz1i375@*6>"|
+    // = the 3/4 default of builds 236-277.
+    static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MPSHBIkwregdqnbmyz1i375@*9>\"|");
 #else
     static const std::vector<std::string> states1 = parse(getenv("LSWTCS_ABSTATES"), "MA,M,A");
 #endif

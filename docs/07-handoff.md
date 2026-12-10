@@ -13,6 +13,8 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   layer as real waits (E4); (3) the walk/record per draw on the turn (put_block compare/copy, the zero fill, pm4_extract_ib ~20 %;
   idea 6 below); (4) GPU in the open world: the sky late (E5, ~3 ms), PS 4AC0A42C (4.2-4.6 ms for one additive draw), adaptive
   resolution for the p90 (A2). First step for (1)-(2): a fresh hwprof census of the main thread in the open world.
+- **Build 278 (default): 5/8 scale (`9`) and `LSWTCS_GLPREBUILD=600` built in** (Gabriel: every measured frames/s gain in
+  the default). Release 0.1.0's zip still to rebuild with the final NRO.
 - **Build 277p run (console gameplay 277p, 9 December):** 5/8 scale +7.5 % frames/s, shown (a visual trade: Gabriel's call);
   `c` (PS 4AC0A42C off) nothing; open-world GPU bench: pixel-bound (pixels off -13.8 of 25.8 ms), resolve copies -5.2 ms every
   round (next GPU target); hot order + flush + PGO retrain: no CPU change against 273p; the prebuild cap: 436 MB free, 0 refused
