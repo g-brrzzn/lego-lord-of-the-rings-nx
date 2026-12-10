@@ -5240,3 +5240,10 @@ Logs `private/logs/2026-12-09_23-50-26` (not archived separately: kept as is).
 - **Run 548** (emulator, the release NRO, `play --secs 45`): 10,739 frames over 228 s, 0 crash lines.
 - **Release 0.1.0 rebuilt:** NRO f6445b1c (ELF `keep/lotr-release-0.1.0-build279b.elf`), zip f0780f14 (24,601,453 B); staged on
   `private/console/sd`.
+
+## Release 0.1.0 published (10 December 2026)
+
+Gabriel: "por mim poderia publicar" once the dates were right. GitHub release `v0.1.0` on `g-brrzzn/lego-lord-of-the-rings-nx`
+(the repository is private, so the release is too), tag on main, asset `lotr-v0.1.0.zip` (24,601,453 B, sha256 f0780f14...; NRO
+f6445b1c, build 279b with PGO), notes from CHANGELOG.md's 0.1.0 entry. The save dates were checked in the emulator (run 547), not
+yet on the console.
