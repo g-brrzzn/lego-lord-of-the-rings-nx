@@ -7,8 +7,8 @@
 Play the Xbox 360 version of *LEGO The Lord of the Rings* (TT Games, 2012) on your Nintendo Switch, as homebrew. It is
 not an emulator. The game's own code was converted to run directly on the Switch's processor, so it runs as a native app.
 
-On the Xbox 360 the game itself runs at 30 frames/s: it uses the console fully, with no spare performance to spend on the
-port's overhead. (*LEGO Star Wars: The Complete Saga*, whose port this runtime comes from, runs at 60 on the 360.)
+The Xbox 360 runs this game at 30 frames/s with nothing to spare. This port matches that in handheld, about 34 frames/s on
+average, through its own optimisations (see [Performance](#performance)).
 
 Under the hood: the game's PowerPC code is recompiled ahead of time to ARM64 with XenonRecomp, and a runtime written for
 the Switch provides the Xbox 360's services (memory, threads, files, saves, input, audio, and graphics through OpenGL on
@@ -26,6 +26,7 @@ A summary, as measured on a real Switch (December 2026):
   [Performance](#performance)).
 - **Stable in the tests so far:** the nine play sessions on the console after the last crash (8 December 2026), up to 32 minutes
   long, had none; that crash, in the game's own memory bookkeeping, was seen once (see [Known issues](#known-issues)).
+- **Visual glitches and texture pops still show during play** and are not solved yet (see [Known issues](#known-issues)).
 - **Not played end to end.** Most story levels have not been tried yet; docked play was tested much less than handheld.
 
 Every run and measurement is in [docs/progress-log.md](docs/progress-log.md); the performance plan is
