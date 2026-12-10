@@ -20,5 +20,6 @@ Everything was measured on a real Switch (handheld); the sessions are in [docs/p
 - **The right stick's vertical axis is not inverted.**
 - **Saves of their own:** the game keeps its saves apart from the LEGO Star Wars port's (test builds shared its
   save data, so each game listed the other's saves); saves from those builds are moved over at the first launch.
+- **The Load Game screen shows each save's date and time** in the Switch's time zone (it read 1/1/0 0:00).
 - **Known issues:** not 30 frames/s at every moment; a rare crash in the game's memory bookkeeping (seen once); stutters on
   first visits; some visual glitches. See the README.

@@ -5213,3 +5213,30 @@ in TCS, with the Switch's dates right. "corrija antes".
 - **Run 539** (emulator, the release NRO, `play --secs 45`): 9,209 frames over 198 s, 0 crash lines, `[SAVEMOVE]` 0 packages left.
 - **Release 0.1.0 rebuilt:** PGO NRO ae9d0a19 (ELF `keep/lotr-release-0.1.0-build279.elf`), zip `private/release/v0.1.0/lotr-v0.1.0.zip`
   cf7affd2 (24,593,449 B); staged for the maintainer's card with `env-testing.txt` to be used as env.txt.
+
+## Build 279b: the Load Game screen's save dates (it read 1/1/0 0:00); release 0.1.0 rebuilt; runs 540-548 (10 December 2026)
+
+Gabriel tested the 279 release on the console: the save move worked (`[SAVEMOVE]` 2 packages, 9 files, both commits 0x0; TCS's
+phantom slot gone), "por mim poderia publicar, mas a data não tá certa, ta 0/0/0" (capture: both slots "1/1/0 0:00").
+Logs `private/logs/2026-12-09_23-50-26` (not archived separately: kept as is).
+- **Where the date comes from** (static, `tools/str_xref.py "%d/%d/%d %d:%.2d"` -> `sub_82756C18`): each slot's 24-byte record
+  (`sub_82444578`) is filled by `sub_82449D08` (FileTimeToLocalFileTime `sub_82CFD300`, FileTimeToSystemTime `sub_82CFD278`) from
+  the last write time that `sub_8246F4C8` gets with the guest CRT's FindFirstFile (`sub_82CFDC78`) on `save:\GAME<slot>`. That
+  FindFirstFile opens `save:\` with NtOpenFile (options 0x4021, a folder) and lists it with NtQueryDirectoryFile, reached through
+  the import table. Our NtOpenFile could not open a folder and NtQueryDirectoryFile was a stub answering "no more files", so the
+  record kept its initial 1/1/0 0:00. (TCS reads its dates through NtQueryInformationFile, which worked.)
+- **Fix (`kernel_stubs.cpp`):** NtOpenFile opens a folder under a mounted save root (`LSWTCSRuntime` `CreateFileA` with backup
+  semantics; `LSWTCS_SAVEDIRQUERY=0` the old refusal); NtCreateFile's folder branch records it too; NtQueryDirectoryFile lists such
+  a folder through `FindFirstFileA` (dates from the `.lswtime` files), one X_FILE_DIRECTORY_INFORMATION a call, mask and RestartScan
+  honoured, NO_SUCH_FILE when nothing matches; NtClose forgets it. Other handles answer as before. `[DIRQUERY]` (first 16 opens and
+  entries), `[SYSTIME]` (first 8 KeQuerySystemTime), `[FILETIMES]` (first 24 file-time answers), `[TIMEFIELDS]` (first 16
+  conversions), and the first 12 `[SAVE] XamContentCreateEnumerator` / `XamContentCreateEx` lines now on stdout.
+- **Emulator path to the Load Game screen** (runs 540-546 missed it: the title's Start/A path starts the Prologue): the level
+  first (`waitdraws 1500 8000 600 START A Y LOADS=18`), then `press START` (pause), `press A` (Load Game). The emulator's pictures of
+  menus are black or scrambled, so the logs are the check.
+- **Run 547** (emulator, 279b, that path): the save list enumerated, `save:\` opened, `GAME1, 60652 bytes, written 2026-12-08 15:15
+  UTC` listed, the time zone read (`ExGetXConfigSetting` 3/1-7, Switch rule), `[TIMEFIELDS] 2026-12-08 15:15:47` converted for the
+  slot: the date reaches the screen's record. The console shows it in the Switch's zone (the zone path is TCS's, verified there).
+- **Run 548** (emulator, the release NRO, `play --secs 45`): 10,739 frames over 228 s, 0 crash lines.
+- **Release 0.1.0 rebuilt:** NRO f6445b1c (ELF `keep/lotr-release-0.1.0-build279b.elf`), zip f0780f14 (24,601,453 B); staged on
+  `private/console/sd`.

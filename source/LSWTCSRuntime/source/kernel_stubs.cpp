@@ -3496,6 +3496,17 @@ static std::string fileio_read_path(uint32_t obj_attr_addr) {
 // 8 hex>/<package file name>/, with the package's XCONTENT_DATA (guest layout, 0x134 bytes) in
 // <package file name>.xcd beside it for enumeration. (Switch: point the save dir at the save FS.)
 static std::mutex g_content_mtx;
+// LOTR build 279b: folders under a save root opened by NtOpenFile / NtCreateFile, listed by NtQueryDirectoryFile. The game's
+// FindFirstFile("save:\\GAME1") opens "save:\\" and asks for "GAME1": the Load Game screen's date is that entry's last write
+// time. NtQueryDirectoryFile was a stub answering "no more files", so the date was never set and read 1/1/0 0:00 (console 279).
+struct LswDirEnum { std::string dir; std::vector<WIN32_FIND_DATAA> items; size_t next = 0; bool listed = false; };
+static std::unordered_map<uint32_t, LswDirEnum> g_dir_enums;   // guest handle -> its folder (host path ending in '/')
+static void dir_enum_add(uint32_t handle, const std::string& host_dir) {
+    std::string d = host_dir;
+    if (d.empty() || d.back() != '/') d += '/';
+    std::lock_guard<std::mutex> lk(g_content_mtx);
+    LswDirEnum e; e.dir = d; g_dir_enums[handle] = std::move(e);
+}
 static std::unordered_map<std::string, std::string> g_content_mounts;   // lower-case root -> host dir ending in '/'
 static std::unordered_set<uint32_t> g_content_handles;                   // file handles opened under a content root ([SAVE] read/write log)
 static std::unordered_set<uint32_t> g_content_dirty_handles;
@@ -3606,6 +3617,7 @@ static uint32_t s_fileio_logged = 0;  // limit console spam
 PPC_FUNC(__imp__NtClose) {
     PPC_FUNC_PROLOGUE();
     const uint32_t id = ctx.r3.u32;
+    { std::lock_guard<std::mutex> lk(g_content_mtx); g_dir_enums.erase(id); }   // build 279b
     {   // build 207: a read of this handle may be off the turn (state s, load mode o): wait for it, off the turn, so the reader
         // can take the turn back to finish its copy
         std::unique_lock<std::mutex> lk(g_rah_mutex);
@@ -3681,7 +3693,9 @@ PPC_FUNC(__imp__NtCreateFile) {
             HANDLE h = CreateFileA(hc.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                    OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
             if (h == INVALID_HANDLE_VALUE) { finish(0xC0000022u, 0, 0); return; }   // ACCESS_DENIED
-            finish(0, made ? 2u : 1u, kobj_new(h));
+            const uint32_t gh = kobj_new(h);
+            dir_enum_add(gh, hc);
+            finish(0, made ? 2u : 1u, gh);
             return;
         }
         // NT dispositions: 0 SUPERSEDE, 1 OPEN, 2 CREATE, 3 OPEN_IF, 4 OVERWRITE, 5 OVERWRITE_IF.
@@ -3765,6 +3779,28 @@ PPC_FUNC(__imp__NtOpenFile) {
     if (iosb) { PPC_STORE_U32(iosb, 0xC000000Fu); PPC_STORE_U32(iosb + 4, 0); }
     ctx.r3.u32 = 0xC000000Fu;
     if (host.empty()) return;
+
+    // LOTR build 279b: a folder under a save root (the game's FindFirstFile opens "save:\\" this way) gets a handle that
+    // NtQueryDirectoryFile can list. LSWTCS_SAVEDIRQUERY=0: the old refusal.
+    { static const bool on = [] { const char* e = getenv("LSWTCS_SAVEDIRQUERY"); return !(e && e[0] == '0'); }();
+      std::string hc;
+      if (on && content_translate(xbox, hc) && !hc.empty()) {
+          const DWORD attr = GetFileAttributesA(hc.c_str());
+          { static std::atomic<int> n{0}; if (n.fetch_add(1, std::memory_order_relaxed) < 16)
+              printf("[DIRQUERY] NtOpenFile '%s' -> '%s' attributes 0x%X lr=0x%08X\n", xbox.c_str(), hc.c_str(), (unsigned)attr, (uint32_t)ctx.lr); }
+          if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY)) {
+              HANDLE h = CreateFileA(hc.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                     OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+              if (h == INVALID_HANDLE_VALUE) return;
+              const uint32_t dh = kobj_new(h);
+              dir_enum_add(dh, hc);
+              { std::lock_guard<std::mutex> lk(g_content_mtx); g_content_handles.insert(dh); }
+              if (hptr) PPC_STORE_U32(hptr, dh);
+              if (iosb) { PPC_STORE_U32(iosb, 0); PPC_STORE_U32(iosb + 4, 1); }
+              ctx.r3.u32 = 0;
+              return;
+          }
+      } }
 
     uint32_t gh = fileio_open(host.c_str(), false);
     if (!gh) { return; }
@@ -3919,6 +3955,12 @@ PPC_FUNC(__imp__NtQueryInformationFile) {
         GetFileTime(h, &c, &a, &w);
         const FILETIME t4[4] = {c, a, w, w};
         for (int i = 0; i < 4; ++i) PPC_STORE_U64(p + i * 8, (uint64_t(t4[i].dwHighDateTime) << 32) | t4[i].dwLowDateTime);
+        static std::atomic<int> nt{0};   // LOTR build 279b: save dates
+        if (nt.fetch_add(1, std::memory_order_relaxed) < 24) {
+            SYSTEMTIME s{}; FileTimeToSystemTime(&w, &s);
+            printf("[FILETIMES] handle 0x%08X class %u lr=0x%08X: write time %04u-%02u-%02u %02u:%02u UTC\n", handle, info_class,
+                   (uint32_t)ctx.lr, s.wYear, s.wMonth, s.wDay, s.wHour, s.wMinute);
+        }
     };
     if (info_class == 5 && info_ptr && info_len >= 22) {
         // FileStandardInformation: AllocationSize(8)+EndOfFile(8)+Links(4)+Del(1)+Dir(1)
@@ -4992,6 +5034,8 @@ PPC_FUNC(__imp__KeInsertQueueApc)           { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 
 PPC_FUNC(__imp__KeQuerySystemTime) {
     PPC_FUNC_PROLOGUE();
     refresh_kernel_variables();
+    { static std::atomic<int> n{0}; if (n.fetch_add(1, std::memory_order_relaxed) < 8)   // LOTR build 279b: save dates
+        printf("[SYSTIME] KeQuerySystemTime lr=0x%08X out=0x%08X -> 0x%016llX\n", (uint32_t)ctx.lr, ctx.r3.u32, (unsigned long long)lswtcs_system_100ns()); }
     if (ctx.r3.u32) PPC_STORE_U64(ctx.r3.u32, lswtcs_system_100ns());
 }
 
@@ -5152,7 +5196,12 @@ PPC_FUNC(__imp__RtlNtStatusToDosError)      { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 
 PPC_FUNC(__imp__RtlTimeToTimeFields) {
     PPC_FUNC_PROLOGUE();
     uint32_t tp = ctx.r3.u32, out = ctx.r4.u32;
-    if ((!lsw_vext_ptr(tp) && (tp < 0x80000000u || tp >= 0xC0000000u)) || (!lsw_vext_ptr(out) && (out < 0x80000000u || out >= 0xC0000000u))) return;
+    static std::atomic<int> nbad{0};
+    if ((!lsw_vext_ptr(tp) && (tp < 0x80000000u || tp >= 0xC0000000u)) || (!lsw_vext_ptr(out) && (out < 0x80000000u || out >= 0xC0000000u))) {
+        if (nbad.fetch_add(1, std::memory_order_relaxed) < 8)
+            printf("[TIMEFIELDS] lr=0x%08X refused: time 0x%08X fields 0x%08X outside guest memory\n", (uint32_t)ctx.lr, tp, out);
+        return;
+    }
     uint64_t t = PPC_LOAD_U64(tp);
     FILETIME ft; ft.dwLowDateTime = uint32_t(t); ft.dwHighDateTime = uint32_t(t >> 32);
     SYSTEMTIME st{};
@@ -7523,7 +7572,7 @@ static void lotr_vsstale_check(const LswGpuDraw& d) {
 // still issues it); the cascade's clear and resolve still run, so its slot of the shadow atlas holds the cleared depth and nothing in its
 // range is shadowed. Letter '"': every cascade (the whole price); letter '\': the frame's first cascade kept (the nearest: the smallest
 // group on the console, 324-341 draws against 510-561 and 440-488), the later ones skipped. Console 248p (open world, still): '"' +12 %
-// frames/s (shown), '\' +8 %; Gabriel prefers no shadows at all, so '"' is in the default state from build 249. [SHADOWSKIP] lines:
+// frames/s (shown), '\' +8 %; the maintainer prefers no shadows at all, so '"' is in the default state from build 249. [SHADOWSKIP] lines:
 // cascade groups and draws of a frame. LSWTCS_SHADOWSKIP=1 (all) / 2 (all but the first) / 0 (none) forces it for every state.
 // Returns true (skip) for a skipped cascade draw. Cutting the cascades in the game itself was tried and failed twice: build 242's '|'
 // (NuLightDescNextGen ranges x0.5) and build 249's count +896 = 0 on every desc the serializer, constructor and copies made (emulator
@@ -7632,7 +7681,7 @@ static bool gpu_record_draw_impl(uint32_t initiator, uint32_t dma_base, uint32_t
     if (src == 1) endian = idx32 ? 2u : 1u;
     bool ps_ok = g_ps_addr >= 0x80000000u && g_ps_addr < 0xA0000000u && g_ps_size && g_ps_size < 0x4000;
 #ifdef LSW_GAME_LOTR
-    // Build 250 (7 December 2026, Gabriel's release test): the record-time skips returned before the memexport copy below
+    // Build 250 (7 December 2026, the maintainer's release test): the record-time skips returned before the memexport copy below
     // (lotr_memexport_cpu), so a GPU-heap copy the game issued inside a skipped pass (a point list with no colour write looks
     // "depth only" while the shadow surface is bound) was dropped: the moved index and vertex buffers kept stale bytes, the
     // over-reads came back ([VFBOUNDS]: buffers "written by memexport copy") and with them the triangles fanning from the screen
@@ -11589,6 +11638,7 @@ PPC_FUNC(__imp__XamContentCreateEnumerator) {
     }
     uint32_t h = g_content_enum_next++;
     dbg_ram("[SAVE] XamContentCreateEnumerator dev=%u type=0x%X items/call=%u -> %zu packages, handle 0x%08X\n", dev, type, items, e.items.size(), h);
+    { static std::atomic<int> n{0}; if (n.fetch_add(1, std::memory_order_relaxed) < 12) printf("[SAVE] XamContentCreateEnumerator dev=%u type=0x%X items/call=%u -> %zu packages, handle 0x%08X\n", dev, type, items, e.items.size(), h); }   // build 279b
     g_content_enums[h] = std::move(e);
     if (lsw_gptr80(ctx.r8.u32)) PPC_STORE_U32(ctx.r8.u32, items * kXContentDataSize);
     if (lsw_gptr80(ctx.r9.u32)) PPC_STORE_U32(ctx.r9.u32, h);
@@ -11637,6 +11687,8 @@ PPC_FUNC(__imp__XamContentCreateEx) {
     if (!result && lsw_gptr80(lic_p)) PPC_STORE_U32(lic_p, 0);
     dbg_ram("[SAVE] XamContentCreateEx root='%s' type=0x%X name='%s' flags=0x%X ovl=0x%08X -> result=0x%X disposition=%u (%s)\n",
             root.c_str(), type, name.c_str(), flags, ovl, result, disposition, pkg.c_str());
+    { static std::atomic<int> n{0}; if (n.fetch_add(1, std::memory_order_relaxed) < 12) printf("[SAVE] XamContentCreateEx root='%s' type=0x%X name='%s' flags=0x%X ovl=0x%08X -> result=0x%X disposition=%u (%s)\n",
+            root.c_str(), type, name.c_str(), flags, ovl, result, disposition, pkg.c_str()); }   // build 279b
     ctx.r3.u32 = xam_ovl_return(base, ovl, result, disposition);
 }
 // XamContentDelete(r3 user, r4 XCONTENT_DATA*, r5 overlapped)
@@ -12446,7 +12498,70 @@ PPC_FUNC(__imp__NtQueryDirectoryFile) {
     // STATUS_NO_MORE_FILES = 0x80000006: tells caller there are no directory entries.
     // Returning STATUS_SUCCESS (0) causes an infinite loop since the caller re-queries
     // expecting more entries; STATUS_NO_MORE_FILES terminates the enumeration.
-    ctx.r3.u32 = 0x80000006u;
+    // LOTR build 279b: folders opened under a save root are listed, one entry a call as in Xenia, as
+    // X_FILE_DIRECTORY_INFORMATION (big-endian): next 0, index 4, creation 8, access 16, write 24, change 32, end of file 40,
+    // allocation 48, attributes 56, name length 60, name 64. r3 handle, r7 IO status, r8 buffer, r9 length, r10 mask
+    // (ANSI_STRING), 9th argument RestartScan. Other handles keep the old answer.
+    const uint32_t handle = ctx.r3.u32, iosb = ctx.r7.u32, buf = ctx.r8.u32, len = ctx.r9.u32, mask = ctx.r10.u32;
+    const bool restart = PPC_LOAD_U32(ctx.r1.u32 + 0x54) != 0;
+    WIN32_FIND_DATAA fd{};
+    uint32_t status = 0x80000006u;
+    bool have = false, known = false;
+    {
+        std::lock_guard<std::mutex> lk(g_content_mtx);
+        auto it = g_dir_enums.find(handle);
+        if (it != g_dir_enums.end()) {
+            known = true;
+            LswDirEnum& e = it->second;
+            if (!e.listed || restart) {
+                std::string pat = "*";
+                if (mask) {
+                    const uint16_t ml = PPC_LOAD_U16(mask);
+                    const uint32_t mb = PPC_LOAD_U32(mask + 4);
+                    if (ml && mb) { pat.clear(); for (uint16_t i = 0; i < ml; ++i) pat += char(PPC_LOAD_U8(mb + i)); }
+                }
+                e.items.clear(); e.next = 0; e.listed = true;
+                WIN32_FIND_DATAA f{};
+                HANDLE fh = FindFirstFileA((e.dir + pat).c_str(), &f);
+                if (fh != INVALID_HANDLE_VALUE) {
+                    do { if (strcmp(f.cFileName, ".") && strcmp(f.cFileName, "..")) e.items.push_back(f); } while (FindNextFileA(fh, &f));
+                    FindClose(fh);
+                }
+                if (e.items.empty()) status = 0xC000000Fu;   // NO_SUCH_FILE: nothing matched at all
+            }
+            if (e.next < e.items.size()) { fd = e.items[e.next++]; have = true; }
+        }
+    }
+    uint32_t written = 0;
+    if (have) {
+        const uint32_t nlen = uint32_t(strlen(fd.cFileName));
+        if (!buf || len < 64 + nlen) {
+            status = 0xC0000023u;   // BUFFER_TOO_SMALL
+        } else {
+            for (uint32_t i = 0; i < 64; i += 4) PPC_STORE_U32(buf + i, 0);
+            const auto ft64 = [](const FILETIME& f) { return (uint64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime; };
+            PPC_STORE_U64(buf + 8, ft64(fd.ftCreationTime));
+            PPC_STORE_U64(buf + 16, ft64(fd.ftLastAccessTime));
+            PPC_STORE_U64(buf + 24, ft64(fd.ftLastWriteTime));
+            PPC_STORE_U64(buf + 32, ft64(fd.ftLastWriteTime));
+            const uint64_t size = (uint64_t(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow;
+            PPC_STORE_U64(buf + 40, size);
+            PPC_STORE_U64(buf + 48, (size + 4095) & ~4095ull);
+            PPC_STORE_U32(buf + 56, (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? 0x10u : 0x80u);
+            PPC_STORE_U32(buf + 60, nlen);
+            for (uint32_t i = 0; i < nlen; ++i) PPC_STORE_U8(buf + 64 + i, uint8_t(fd.cFileName[i]));
+            written = 64 + nlen;
+            status = 0;
+            static std::atomic<int> nlog{0};
+            if (nlog.fetch_add(1, std::memory_order_relaxed) < 16) {
+                SYSTEMTIME s{}; FileTimeToSystemTime(&fd.ftLastWriteTime, &s);
+                printf("[DIRQUERY] handle 0x%08X: %s, %llu bytes, written %04u-%02u-%02u %02u:%02u UTC\n", handle, fd.cFileName,
+                       (unsigned long long)size, s.wYear, s.wMonth, s.wDay, s.wHour, s.wMinute);
+            }
+        }
+    }
+    if (known && iosb) { PPC_STORE_U32(iosb, status); PPC_STORE_U32(iosb + 4, written); }
+    ctx.r3.u32 = status;
 }
 PPC_FUNC(__imp__NtReadFileScatter) {
     PPC_FUNC_PROLOGUE();

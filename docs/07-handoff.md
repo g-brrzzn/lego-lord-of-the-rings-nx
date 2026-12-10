@@ -13,6 +13,8 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   layer as real waits (E4); (3) the walk/record per draw on the turn (put_block compare/copy, the zero fill, pm4_extract_ib ~20 %;
   idea 6 below); (4) GPU in the open world: the sky late (E5, ~3 ms), PS 4AC0A42C (4.2-4.6 ms for one additive draw), adaptive
   resolution for the p90 (A2). First step for (1)-(2): a fresh hwprof census of the main thread in the open world.
+- **Build 279b: Load Game dates fixed** (NtOpenFile on a save folder + NtQueryDirectoryFile, both were missing); release 0.1.0
+  rebuilt (NRO f6445b1c).
 - **Build 279: LOTR's own save container** (it shared TCS's ID); LOTR's saves moved out of TCS's container at boot
   (`[SAVEMOVE]`); whether LOTR shows save dates is open (`[TIMEFIELDS]` on the console). Release 0.1.0 rebuilt on 279.
 - **Build 278 (default): 5/8 scale (`9`) and `LSWTCS_GLPREBUILD=600` built in** (the maintainer: every measured frames/s gain in
