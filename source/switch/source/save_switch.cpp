@@ -10,6 +10,7 @@
 #include <dirent.h>
 #include <string>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <vector>
 
 namespace {
@@ -85,6 +86,22 @@ void copy_tree(const std::string& from, const std::string& to, CopyStats& st, in
     }
 }
 
+void remove_tree(const std::string& path, int depth = 0) {   // build 279: a folder and everything under it
+    if (depth > 16) return;
+    if (DIR* d = opendir(path.c_str())) {
+        std::vector<std::string> names;
+        while (dirent* e = readdir(d)) if (strcmp(e->d_name, ".") && strcmp(e->d_name, "..")) names.push_back(e->d_name);
+        closedir(d);
+        for (const std::string& n : names) {
+            const std::string p = path + "/" + n;
+            struct stat s{};
+            if (stat(p.c_str(), &s) == 0 && S_ISDIR(s.st_mode)) remove_tree(p, depth + 1);
+            else remove(p.c_str());
+        }
+    }
+    rmdir(path.c_str());
+}
+
 bool folder_empty(const std::string& path) {
     DIR* d = opendir(path.c_str());
     if (!d) return false;
@@ -137,6 +154,86 @@ void save_import() {
 }
 }  // namespace
 
+// Build 279: up to build 278 LOTR saved into TCS's container (TCS's ID), so each game listed the other's saves. At boot, with
+// LOTR's own container mounted:
+//   1. if LOTR's container has no files, LOTR's packages in TCS's container ("savegame_<n>" in each content-type folder, with
+//      their .xcd record and .lswtime dates) are copied into it, with the type folder's date, and committed;
+//   2. then every LOTR package in TCS's container that LOTR's container now holds is deleted there and TCS's container committed.
+//      TCS's own packages ("savegame_<n>_<hex>") are never touched. A copy with any failure deletes nothing.
+// Step 2 also runs on later boots, so a boot cut between the two commits finishes the move next time. TCS's container is
+// opened only if it exists (never created). LSWTCS_SAVEMIGRATE=0 skips both. [SAVEMOVE] lines report each package.
+void save_migrate_from_tcs() {
+    const char* e = getenv("LSWTCS_SAVEMIGRATE");
+    if (e && e[0] == '0') { printf("[SAVEMOVE] off (LSWTCS_SAVEMIGRATE=0)\n"); return; }
+    if (R_FAILED(fsdevMountSaveData(lsw_save::tcs_mount_name, lsw_save::tcs_application_id, user))) {
+        printf("[SAVEMOVE] no TCS save container for this user: nothing to move\n");
+        return;
+    }
+    const std::string from = lsw_save::tcs_root, to = lsw_save::root;
+    struct Pkg { std::string type, name; };
+    std::vector<Pkg> pkgs;
+    if (DIR* d = opendir(from.c_str())) {
+        std::vector<std::string> types;
+        while (dirent* t = readdir(d)) {
+            struct stat s{};
+            const std::string p = from + t->d_name;
+            if (strcmp(t->d_name, ".") && strcmp(t->d_name, "..") && stat(p.c_str(), &s) == 0 && S_ISDIR(s.st_mode)) types.push_back(t->d_name);
+        }
+        closedir(d);
+        for (const std::string& type : types) {
+            DIR* td = opendir((from + type).c_str());
+            if (!td) continue;
+            while (dirent* x = readdir(td)) {
+                struct stat s{};
+                const std::string p = from + type + "/" + x->d_name;
+                if (lsw_save::lotr_package(x->d_name) && stat(p.c_str(), &s) == 0 && S_ISDIR(s.st_mode)) pkgs.push_back({type, x->d_name});
+            }
+            closedir(td);
+        }
+    }
+    printf("[SAVEMOVE] TCS's container holds %zu LOTR package(s)\n", pkgs.size());
+    if (pkgs.empty()) { fsdevUnmountDevice(lsw_save::tcs_mount_name); return; }
+    const auto exists = [](const std::string& p) { struct stat s{}; return stat(p.c_str(), &s) == 0; };
+    if (folder_empty(to)) {
+        CopyStats st;
+        for (const Pkg& k : pkgs) {
+            const std::string ft = from + k.type, tt = to + k.type;
+            mkdir(tt.c_str(), 0777);
+            if (exists(ft + ".lswtime") && !exists(tt + ".lswtime")) copy_file(ft + ".lswtime", tt + ".lswtime", st);
+            mkdir((tt + "/" + k.name).c_str(), 0777);
+            copy_tree(ft + "/" + k.name, tt + "/" + k.name, st);
+            for (const char* ext : {".xcd", ".lswtime"})
+                if (exists(ft + "/" + k.name + ext)) copy_file(ft + "/" + k.name + ext, tt + "/" + k.name + ext, st);
+            printf("[SAVEMOVE] copied %s/%s\n", k.type.c_str(), k.name.c_str());
+        }
+        const Result rc = st.failed ? MAKERESULT(Module_Libnx, LibnxError_IoError) : fsdevCommitDevice(lsw_save::mount_name);
+        printf("[SAVEMOVE] copy %s: %u files, %llu bytes, %u failed; commit 0x%X\n", st.failed || R_FAILED(rc) ? "FAILED" : "done",
+               st.files, st.bytes, st.failed, rc);
+        if (st.failed || R_FAILED(rc)) {
+            // Nothing half-copied stays: the uncommitted journal is dropped at unmount, and TCS's container is left as it was.
+            fsdevUnmountDevice(lsw_save::tcs_mount_name);
+            fflush(stdout);
+            return;
+        }
+    } else {
+        printf("[SAVEMOVE] LOTR's container already has files: no copy, only the cleanup of copies it holds\n");
+    }
+    unsigned removed = 0;
+    for (const Pkg& k : pkgs) {
+        const std::string mine = to + k.type + "/" + k.name;
+        if (!exists(mine) || !exists(mine + ".xcd")) { printf("[SAVEMOVE] kept %s/%s in TCS's container (no copy here)\n", k.type.c_str(), k.name.c_str()); continue; }
+        const std::string p = from + k.type + "/" + k.name;
+        remove_tree(p);
+        remove((p + ".xcd").c_str());
+        remove((p + ".lswtime").c_str());
+        ++removed;
+        printf("[SAVEMOVE] removed %s/%s from TCS's container\n", k.type.c_str(), k.name.c_str());
+    }
+    if (removed) printf("[SAVEMOVE] TCS's container commit: 0x%X (%u package(s) removed)\n", fsdevCommitDevice(lsw_save::tcs_mount_name), removed);
+    fsdevUnmountDevice(lsw_save::tcs_mount_name);
+    fflush(stdout);
+}
+
 extern "C" bool lsw_save_init() {
     if (mounted) return true;
     user = {};
@@ -174,7 +271,7 @@ extern "C" bool lsw_save_init() {
     accountExit();
     if (R_FAILED(rc)) return fail("selected user profile", rc);
 
-    // Always use TCS's explicit ID, including when hbmenu runs under another title.
+    // Always use the explicit ID (LOTR's own since build 279), including when hbmenu runs under another title.
     rc = fsdevMountSaveData(lsw_save::mount_name, lsw_save::application_id, user);
     if (R_FAILED(rc) && R_MODULE(rc) == 2 && (R_DESCRIPTION(rc) == 1002 || R_DESCRIPTION(rc) == 1)) {
         FsSaveDataAttribute attr{};
@@ -200,6 +297,7 @@ extern "C" bool lsw_save_init() {
     last_error = 0;
     printf("[SAVEFS] native account storage ready; application=%016llX; selected user '%s'\n",
            static_cast<unsigned long long>(lsw_save::application_id), nickname);
+    save_migrate_from_tcs();   // build 279: LOTR's saves out of TCS's container
     save_export();   // log112: before the game opens anything, so the copy is the save as it was at launch
     save_import();
     return true;

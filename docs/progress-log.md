@@ -5190,3 +5190,27 @@ test showed fans and black cutscenes, since fixed), so the version stays 0.1.0.
   `...@*9>"|`.
 - **README and CHANGELOG** rewritten for this 0.1.0: about 34 frames/s handheld open world (277p, 5/8), the nine console sessions
   after 265p's guest-heap crash without one, menus confirming with A, packs, native inflate, batched writes.
+
+## Build 279: LOTR's own save container (it shared TCS's); the save move; release 0.1.0 rebuilt; runs 537-539 (9 December 2026)
+
+Gabriel: a save made in LOTR showed up as a new save in TCS ("como se tivesse salvando no mesmo lugar"); the saves must be laid out as
+in TCS, with the Switch's dates right. "corrija antes".
+- **Cause:** `lsw_save_platform.h` was copied from TCS with its save ID (`0x054C535443530000`, "LSTCS") and the comment "always use
+  TCS's explicit ID": both games mounted one account save container. The packages do not collide (LOTR `00000001/savegame_<n>`,
+  "Game: 1"; TCS `savegame_<n>_<hex>`, "Progress: ..."), but each game's enumerator listed the other's, and they shared 16 MB.
+- **Fix:** LOTR's own ID `0x054C4F5452000000` (0x05 "LOTR"), mount `lotrsave`. `save_migrate_from_tcs()` (`save_switch.cpp`) at boot:
+  if LOTR's container is empty, the LOTR packages in TCS's container (only names `savegame_<digits>`, with `.xcd` and `.lswtime`
+  dates and the type folder's date) are copied and committed; then every LOTR package that LOTR's container holds is removed from
+  TCS's container and that committed. A failed copy removes nothing; the cleanup repeats on later boots; TCS's container is never
+  created; `LSWTCS_SAVEMIGRATE=0` off; `[SAVEMOVE]` lines.
+- **Dates:** the `.lswtime` mechanism (TCS log65: the console's UTC time beside each saved file, read back as its file time) was
+  already in LOTR and moves with the packages. LOTR never asked for the time zone (`ExGetXConfigSetting` 3/1-7) in any console
+  session, and in runs 537-539 never called `RtlTimeToTimeFields` on the way to the level: no evidence yet that LOTR shows a save
+  date at all. `[TIMEFIELDS]` (new, first 16 calls with lr) will show it on the console. The emulator's menu captures are cropped
+  (run 538), so the save screen was not seen.
+- **Run 537** (emulator, 279a, `level`, a TCS package planted beside LOTR's `savegame_1` in the old container): LOTR's container
+  created, 5 files copied (60,984 B), commit 0x0, `savegame_1` removed from TCS's container, commit 0x0; TCS's `savegame_100_247e8`
+  left in place; the level at 180 s, 0 crash lines. Backup of the emulator's saves before: `private/emu/ryubing-1.3.3/save-backup-before-279`.
+- **Run 539** (emulator, the release NRO, `play --secs 45`): 9,209 frames over 198 s, 0 crash lines, `[SAVEMOVE]` 0 packages left.
+- **Release 0.1.0 rebuilt:** PGO NRO ae9d0a19 (ELF `keep/lotr-release-0.1.0-build279.elf`), zip `private/release/v0.1.0/lotr-v0.1.0.zip`
+  cf7affd2 (24,593,449 B); staged for Gabriel's card with `env-testing.txt` to be used as env.txt.

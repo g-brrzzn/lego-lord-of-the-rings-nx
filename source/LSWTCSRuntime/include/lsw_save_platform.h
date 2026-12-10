@@ -6,11 +6,24 @@
 
 namespace lsw_save {
 // Keep this identity identical in the HOME launcher and native account saves.
-constexpr uint64_t application_id = 0x054C535443530000ull;
+// LOTR build 279: LOTR's own save container (0x05 "LOTR"). Up to build 278 LOTR used TCS's ID below, so both games shared one
+// container and each listed the other's saves (Gabriel, 9 December 2026). save_switch.cpp moves LOTR's packages out of it.
+constexpr uint64_t application_id = 0x054C4F5452000000ull;
 constexpr int64_t data_bytes = 16ll << 20;
 constexpr int64_t journal_bytes = 16ll << 20;
-constexpr const char* mount_name = "tcssave";
-constexpr const char* root = "tcssave:/";
+constexpr const char* mount_name = "lotrsave";
+constexpr const char* root = "lotrsave:/";
+// TCS's container, which held LOTR's saves up to build 278 (opened only to move them).
+constexpr uint64_t tcs_application_id = 0x054C535443530000ull;
+constexpr const char* tcs_mount_name = "tcsold";
+constexpr const char* tcs_root = "tcsold:/";
+// LOTR names its save packages "savegame_<slot>" (TCS: "savegame_<slot>_<hex>").
+inline bool lotr_package(const std::string& s) {
+    const std::string p = "savegame_";
+    if (s.size() <= p.size() || s.compare(0, p.size(), p) != 0) return false;
+    for (size_t i = p.size(); i < s.size(); ++i) if (s[i] < '0' || s[i] > '9') return false;
+    return true;
+}
 
 inline bool package_name(const std::string& s) {
     if (s.empty() || s.size() > 42 || s == "." || s == "..") return false;

@@ -5159,6 +5159,11 @@ PPC_FUNC(__imp__RtlTimeToTimeFields) {
     if (!FileTimeToSystemTime(&ft, &st)) st = SYSTEMTIME{1601, 1, 1, 1, 0, 0, 0, 0};   // wYear, wMonth, wDayOfWeek, wDay, ...
     const uint16_t f[8] = {st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, st.wDayOfWeek};
     for (int i = 0; i < 8; ++i) PPC_STORE_U16(out + i * 2, f[i]);
+    // LOTR build 279: the first 16 conversions with their caller, to see which dates the game shows (save dates).
+    static std::atomic<int> nlog{0};
+    if (nlog.fetch_add(1, std::memory_order_relaxed) < 16)
+        printf("[TIMEFIELDS] lr=0x%08X %04u-%02u-%02u %02u:%02u:%02u (the time as given, no zone applied here)\n", (uint32_t)ctx.lr,
+               st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
 }
 PPC_FUNC(__imp__RtlUnicodeToMultiByteN)     { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
 PPC_FUNC(__imp__RtlUnwind)                  { PPC_FUNC_PROLOGUE(); }

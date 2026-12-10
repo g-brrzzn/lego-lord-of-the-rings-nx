@@ -18,5 +18,7 @@ Everything was measured on a real Switch (handheld); the sessions are in [docs/p
 - **Menus confirm with A, as on the Switch;** in play the buttons keep the 360's positions. "Xbox 360" in the game's text
   reads "Switch".
 - **The right stick's vertical axis is not inverted.**
+- **Saves of their own:** the game keeps its saves apart from the LEGO Star Wars port's (test builds shared its
+  save data, so each game listed the other's saves); saves from those builds are moved over at the first launch.
 - **Known issues:** not 30 frames/s at every moment; a rare crash in the game's memory bookkeeping (seen once); stutters on
   first visits; some visual glitches. See the README.
