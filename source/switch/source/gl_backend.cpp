@@ -2064,6 +2064,20 @@ const LswGlShader* mainpass_ps(const LswGlShader* epi_always) {
 // draws still took 2.75 ms for 213, three times a plain draw's cost.
 bool g_quad_tris = false;
 uint64_t g_quad_draws = 0, g_quad_as_tris = 0, g_quad_kept_shm = 0, g_quad_kept_compiling = 0;
+// Build 277, A/B letter c (was ZCULL, now LSWTCS_ZCULL=1): the draws of the pixel shaders in LSWTCS_GLSKIPPS (the key's top 32 bits,
+// hex, comma-separated; default 4AC0A42C, the additive effect of 128-384 blended triangles over the screen, 4.2-4.6 ms of GPU at full
+// scale in gameplay 15) are not issued, capture frames included: the effect's price in the frame. A visual change, for a price.
+bool g_skipps_ab = false;
+uint64_t g_skipps_skipped = 0;
+static bool skipps_match(uint64_t key) {
+    static const std::vector<uint32_t> list = [] {
+        std::vector<uint32_t> v; const char* e = getenv("LSWTCS_GLSKIPPS");
+        if (!e) e = "4AC0A42C";
+        for (const char* c = e; *c;) { v.push_back(uint32_t(strtoul(c, nullptr, 16))); while (*c && *c != ',') ++c; if (*c == ',') ++c; }
+        return v; }();
+    for (uint32_t h : list) if (uint32_t(key >> 32) == h) return true;
+    return false;
+}
 uint64_t g_noout_skipped = 0;   // build 213: draws with no colour, depth or stencil write, not issued ([NOOUT], LSWTCS_GLSKIPNOOUT)
 GLuint g_quad_pattern = 0, g_quad_exp = 0;
 uint32_t g_quad_pattern_quads = 0;
@@ -5091,6 +5105,7 @@ void ab_cycle_tick() {
         lsw_cswait_report(g_ab_state.c_str(), (unsigned long long)g_replays);
         static unsigned long long l_sets = 0, l_same = 0, l_bar = 0, l_ser = 0, l_rep = 0;
         static uint64_t l_ee = 0, l_eu = 0;
+        { static uint64_t l_sk = 0; if (g_skipps_skipped != l_sk) printf("[SKIPPS] state %s: %llu draws of LSWTCS_GLSKIPPS's pixel shaders not issued%c", g_ab_state.c_str(), (unsigned long long)(g_skipps_skipped - l_sk), 10); l_sk = g_skipps_skipped; }
         printf("[EARLYZ] state %s: draws eligible %llu, drawn with the early-test variant %llu\n", g_ab_state.c_str(), (unsigned long long)(g_early_eligible - l_ee), (unsigned long long)(g_early_used - l_eu));
         {
             static uint64_t l_ed = 0, l_eu2 = 0;
@@ -5251,7 +5266,8 @@ void ab_cycle_tick() {
     lsw_walk_lean_set(has('n'));    // n (log126): no tile-skip capture or register hash in the walk (kernel_stubs.cpp)
     lsw_walk_float_set(has('f'));   // f: the off-turn walk on core 1 or 2, whichever has time
     lsw_nvc0_cb_dedupe = has('B');   // B: nouveau skips constant buffer binds that change nothing (mesa_cbdedupe_edits.py)
-    lsw_nvc0_zcull = has('c');   // c (log62): ZCULL set up in nouveau (mesa_zcull_edits.py); out after run 62, exact but no gain
+    lsw_nvc0_zcull = [] { const char* e = getenv("LSWTCS_ZCULL"); return e && e[0] == '1'; }() ? 1 : 0;   // was letter c (log62, no gain)
+    g_skipps_ab = has('c');   // c (build 277): LSWTCS_GLSKIPPS's pixel shaders not drawn (default 4AC0A42C)   // c (log62): ZCULL set up in nouveau (mesa_zcull_edits.py); out after run 62, exact but no gain
     g_quad_tris = has('q');   // q (log63): quad lists as indexed triangles, without the quad geometry shader (quad_expand_frame)
     lsw_gpu_mem_set(has('7'));     // 7 (build 217): with the default v, the handheld configuration 0x92220007 (memory 1600 MHz; hw_monitor.cpp)
     lsw_cpu_clock_set(has('>') ? 1785u : has('<') ? 1224u : 0u);   // < > (build 234): CPU 1224 / 1785 MHz (hw_monitor.cpp), off by default
@@ -6198,6 +6214,7 @@ PresentSrc replay() {
         const auto* ps = static_cast<const LswGlShader*>(r.ps_dxbc);
         const auto* gs = static_cast<const LswGlShader*>(r.gs_dxbc);
         if (r.gs_type && !gs) { ++no_gs; continue; }
+        if (g_skipps_ab && ps && skipps_match(ps->key)) { ++g_skipps_skipped; continue; }   // letter c (build 277)
         // State q: the quad geometry shader gives way to indexed triangles once the program without it is built (quad_expand_frame).
         const LswGlShader* gs_eff = gs;
         bool quad_tris = false;
@@ -6981,6 +6998,25 @@ PresentSrc gpu_bench(const PresentSrc& shown) {
                    (unsigned long long)every_s);
             fflush(stdout);
         }
+    }
+    // Build 277: LSWTCS_GPUBENCH_ONMARK=N, N rounds from the tester's first mark (ZL + ZR + left stick click, standing still where
+    // the frame is heavy: the open world), then none. The rest of the session keeps its A/B windows free of the rounds' holds.
+    static const int onmark = [] { const char* e = getenv("LSWTCS_GPUBENCH_ONMARK"); return e ? atoi(e) : 0; }();
+    static int onmark_done = 0;
+    if (onmark > 0) {
+        // DIAG (emulator tests, where a script cannot press the mark combo): LSWTCS_GPUBENCH_FAKEMARK=S counts as a mark S s after the
+        // first heavy frame.
+        static const int64_t fake_s = [] { const char* e = getenv("LSWTCS_GPUBENCH_FAKEMARK"); return int64_t(e ? atoi(e) : -1); }();
+        static uint64_t heavy0_ns = 0;
+        if (!heavy0_ns) heavy0_ns = gp_now();
+        const bool fake = fake_s >= 0 && gp_now() - heavy0_ns >= uint64_t(fake_s) * 1000000000ull;
+        if ((g_frame_marks.load(std::memory_order_relaxed) == 0 && !fake) || onmark_done >= onmark) return shown;
+        if (!g_bench_started.exchange(true)) {
+            printf("[GPUBENCH] starting at the first mark (LSWTCS_GPUBENCH_ONMARK): %d rounds, every %llu s, state %s%c", onmark,
+                   (unsigned long long)every_s, g_ab_state.c_str(), 10);
+            fflush(stdout);
+        }
+        ++onmark_done;
     }
     next_ns = gp_now() + every_s * 1000000000ull;
     const bool early0 = g_early_z;

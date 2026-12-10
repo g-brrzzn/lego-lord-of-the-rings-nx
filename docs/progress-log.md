@@ -5112,3 +5112,29 @@ Gabriel: "tenta fazer a proxima atividade que acha que vale a pena e vamos ganha
 - **Staged: 276p** (NRO 5495a090, `env.txt` unchanged 7b1859e9). Replaces 275p (never run; 276p contains it). Read: heap free and
   program waits against 273p (the cap), ns per guest call and main/sched 7/sched 1 CPU a frame against 273p (order, toggles,
   profile; across sessions, so indicative), `hist_<replay>/` for the pops. Kept: `keep/env-275p.txt`, `keep/LEIA-ME-275p.md`.
+
+## Build 277: one console test for every performance candidate (letter c, 5/8 in session, the GPU bench at a mark); runs 531-534; staged 277p (9 December 2026)
+
+Gabriel: "melhor fazer uma build então com todos os candidatos de performance pra matar logo a questão?", then "pode fazer então.
+faça o que achar melhor nessa build" (visual-change candidates accepted).
+- **What is left to measure and what is not:** 3/4 scale (`6`) is already the default (gameplay 25); the picture letters (grass,
+  foliage, detail, farclip) changed nothing measurable in 242p and stay out; GPU 768 MHz is excluded by Gabriel's goal; adaptive
+  resolution (A2) needs a Mesa width edit, not built; the sky pass (E5) is not identified, so it waits for the bench's prices.
+- **Letter `c` (build 277; was ZCULL, now `LSWTCS_ZCULL=1`, out since run 62):** draws whose pixel shader key's top 32 bits are in
+  `LSWTCS_GLSKIPPS` (default `4AC0A42C`, the additive effect: 4.2-4.6 ms of GPU at full scale in gameplay 15) are not issued, capture
+  frames included; `[SKIPPS] state ...: N draws` per window. Its frame price, for deciding whether a low-resolution version pays.
+  Every printable ASCII symbol was taken (and `,` separates states), hence the reuse.
+- **`LSWTCS_GPUBENCH_ONMARK=N`:** the GPU bench's rounds start at the tester's first mark (ZL + ZR + left stick click) and stop
+  after N, so the A/B windows before it carry no 1 s holds and the bench runs where the tester stands still (the open world).
+  `LSWTCS_GPUBENCH_FAKEMARK=S` (emulator: a script cannot press the combo) counts a mark S s after the first heavy frame.
+- **Run 531** (emulator, 277a, `level`, states default / +c / 5/8 every 15 s, bench 3 rounds at a fake mark at 60 s): the bench
+  started at the mark, ran 3 rounds (198-544 trivial-PS draws) and stopped; `[SKIPPS]` 638 draws in a `c` window; 0 crash lines.
+  **Runs 532-533** (`picture`, default and `c`): the emulator's composite output is garbled in both (its known limit), so the
+  effect's look waits for the console captures.
+- **Run 534** (emulator, 277p, `play --secs 60` with the console's states): 9,809 frames over 214 s, 0 crash lines, 5 windows of each
+  state, `[SKIPPS]` 468-811 draws a `c` window, no bench without a mark.
+- **Staged 277p** (NRO d8cbbf3f, 56,870,738 B, 0.0.1-r277p; `env.txt` 42480b9d: 275p's plus the three states and the bench at the
+  mark, 6 rounds 20 s apart). Replaces 276p (never run). Read: per state, load-matched frames/s and swap-to-swap p50/p90, GPU
+  draws..present, CPU per chain (`[THREADCPU]`); `tools/bench_report.py` for the open world's prices; captures per state for
+  Gabriel; across sessions against 273p: ns per guest call and main/sched 7/sched 1 CPU (order, toggles, profile), heap and
+  program waits (the cap). Kept: `keep/LEIA-ME-276p.md`.
