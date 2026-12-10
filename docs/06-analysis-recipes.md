@@ -698,6 +698,15 @@ through another pointer; then the context accesses by field offset (get the offs
 happens to come first (there, the quantum counter's load, which looked like a 5 % hot spot). A share like that points at code
 layout (`tools/hot_order.py`), not at the instruction.
 
+## 64. After any change to the generated code: does the PGO profile still match?
+
+The game code compiles with `-w`, so GCC's "number of counters in profile data for function ... does not match" never shows and
+the build looks clean. Take one unit's compile line from `build/switch-pgo3/CMakeFiles/GameCode.dir/flags.make` (defines,
+includes, flags minus `-w`, plus `-include .../cmake_pch.hxx`), compile it to its own object path (the `.gcda` is found by that
+path), count the messages, then put the object back. Build 276b: 381 of 1,280 functions in game_7, exactly those with flush
+toggles; after the retrain, 0. A change that adds no branch (dirty_pages.py's marks) keeps the profile; one that removes or adds
+branches (an `if` in an inlined helper) does not.
+
 ## Tools added for these
 
 | Tool | What it does |

@@ -5086,3 +5086,29 @@ Gabriel: "Sim, siga" (the three small context cuts).
 - **Runs 525-526** (emulator, 276b = 276a + this): `level` reached in 168 s, 0 crash lines; `play --secs 90` 8,609 frames over
   291 s, 0 crash lines. The gain needs the console (the main thread's csr loads were 0.9 % of its guest code in 273p, plus the
   code fetch the smaller code saves).
+
+## The turn checked again (nothing large left); PGO retrained for build 276 (the flush change broke 30 % of the profile); 276p staged; runs 527-530 (9 December 2026)
+
+Gabriel: "tenta fazer a proxima atividade que acha que vale a pena e vamos ganhar performance que não precise de mim".
+- **The turn (273p, band 2):** sched 1's busy time: `pm4_extract_ib` ~22 % (the NEON register copy, memory-bound), memmove /
+  memcmp ~14 % (the record's constant blocks, `pack_floats`, `get_shader`'s ucode compare), `gpu_shm_track` 7 %. All tuned over
+  builds 189-262; each remaining item ~0.2-0.5 ms a frame. Sched 7: ~13 % of its turn samples in the game's D3D layer
+  (0x82D0xxxx-0x82D2xxxx), **not busy-waits** (E4): vector loads and stores into its command buffers. E4 has nothing to cut there.
+- **The PGO profile no longer matched build 276b:** the game code compiles with `-w`, so profile warnings never show. One unit
+  (game_7) recompiled without `-w`: **381 of 1,280 functions "number of counters ... does not match", exactly the 381 with flush
+  toggles**; the others matched. A use build with the old profile (NRO 58.22 MB, kept as `keep/build276p-oldprofile`) would
+  have lost the profile on most FP code.
+- **Retrained:** `build/switch-pgo3` `LSW_PGO=generate`, NACP 0.0.1-pgo5 (the reconfigure must run in devkitPro's msys bash; the
+  plain `cmake` in the Git Bash shell left the cache unchanged, so an earlier "r276p" NACP set there had not taken).
+  - **`tests/scripts/lotr_train_emu.txt` fixed:** it waited for 3,000+ draws to call the level; without shadows (default since
+    249) the Prologue draws ~2,300-2,500, so **run 527** stopped at that line after 615 s (boot and menus only). 1,800 (**run 528**)
+    met an intro screen at 78 s. Now `quick_test level`'s condition: 1,500+ draws for 8 s from 18 loads on.
+  - **Run 529:** the console's single state `MPSHBIkwregdqnbmyz1i375@*6>"|`, 2 players, WALKOFF 256 / core 1, TEXTKEEP; level at
+    158 s, script done at 505 s, 5 snapshots. `private/pq` (old kept as `private/pq-232`) <- `tools/pgo_merge.py private/pgo-emu/t3`:
+    71 `.gcda` (69 before).
+  - **276p** (`LSW_PGO=use`, NACP 0.0.1-r276p): NRO 56,866,642 B (275p 58,693,458). game_7 again without `-w`: **0 mismatches**.
+- **Run 530** (emulator, 276p, `play --secs 90`, the console's env with the cap 600): 11,369 frames over 248 s, 0 crash lines,
+  `[FPCRFIXED]` and the prebuild cap lines present.
+- **Staged: 276p** (NRO 5495a090, `env.txt` unchanged 7b1859e9). Replaces 275p (never run; 276p contains it). Read: heap free and
+  program waits against 273p (the cap), ns per guest call and main/sched 7/sched 1 CPU a frame against 273p (order, toggles,
+  profile; across sessions, so indicative), `hist_<replay>/` for the pops. Kept: `keep/env-275p.txt`, `keep/LEIA-ME-275p.md`.

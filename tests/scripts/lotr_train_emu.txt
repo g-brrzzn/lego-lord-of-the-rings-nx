@@ -3,10 +3,12 @@
 # camera, jumps, attacks, walking while attacking, repeated so the level streams new parts in.
 log start
 waitframe 400 300
-log to the level: Start, A, Y in turn until the frames draw 3000+ for 8 s (level play; menus ~800, cutscenes vary)
-waitdraws 3000 8000 600 START A Y
-log in the level (draws 3000+ for 8 s)
-waitdraws 3000 3000 30
+log to the level: Start, A, Y in turn until the frames draw 1500+ for 8 s from 18 loads on (as tools/quick_test.py level)
+# 9 December 2026 (build 276): 3000 -> 1500 from 18 loads on (quick_test level's condition; 1800 alone met an intro screen at 78 s). Without shadows (the default since build 249) the Prologue level draws ~2,300-2,500,
+# so 3000 never came and run 527's training stopped at this line.
+waitdraws 1500 8000 600 START A Y LOADS=18
+log in the level
+wait 3000
 repeat 4
 log train: stick forward 8 s
 stick L 0 1

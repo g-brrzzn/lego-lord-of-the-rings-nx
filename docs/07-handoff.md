@@ -13,7 +13,8 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
   layer as real waits (E4); (3) the walk/record per draw on the turn (put_block compare/copy, the zero fill, pm4_extract_ib ~20 %;
   idea 6 below); (4) GPU in the open world: the sky late (E5, ~3 ms), PS 4AC0A42C (4.2-4.6 ms for one additive draw), adaptive
   resolution for the p90 (A2). First step for (1)-(2): a fresh hwprof census of the main thread in the open world.
-- **Build 276 (not staged; Gabriel tests with the next changes):** the flush toggles compiled out (`LSW_FPCR_CONST`, NRO
+- **Build 276p staged (replaces 275p): PGO retrained (the flush change had broken 381 of 1,280 functions' profile in a unit;
+  check one unit without `-w` after any generated-code change).** Was: build 276 (not staged): the flush toggles compiled out (`LSW_FPCR_CONST`, NRO
   -2.3 MB; runs 525-526 clean) and the hot guest functions together (`LSW_HOT_ORDER`,
   `tools/hot_order.py`: 1,942 functions, 95 % of 8 sessions' guest samples, 4.31 MB). Emulator run 524 clean. Read on the
   console: ns per guest call and main-thread CPU against 273p. The main thread's guest code: guest memory ~46 %, context 27 %
