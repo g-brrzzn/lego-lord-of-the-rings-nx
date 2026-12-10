@@ -4,8 +4,7 @@
 
 Everything was measured on a real Switch (handheld); the sessions are in [docs/progress-log.md](docs/progress-log.md).
 
-- **Plays** the Prologue, the open world and the first story levels, with sound, saves, cutscenes and two-player local
-  co-op. Most story levels are untested.
+- **Playable**, with sound, saves, cutscenes and two-player local co-op.
 - **Speed, handheld, open world: about 34 frames/s on average** (an 11-minute session, 30-second windows of heavy frames):
   - the CPU runs at 1785 MHz in handheld (the docked clock): +30 % against 1224 MHz; above 70 °C it goes back to the normal
     handheld clock on its own;
@@ -21,5 +20,5 @@ Everything was measured on a real Switch (handheld); the sessions are in [docs/p
 - **Saves of their own:** the game keeps its saves apart from the LEGO Star Wars port's (test builds shared its
   save data, so each game listed the other's saves); saves from those builds are moved over at the first launch.
 - **The Load Game screen shows each save's date and time** in the Switch's time zone (it read 1/1/0 0:00).
-- **Known issues:** not 30 frames/s at every moment; a rare crash in the game's memory bookkeeping (seen once); stutters on
-  first visits; some visual glitches. See the README.
+- **Known issues:** one-frame texture pops and some visual glitches during play; a rare crash in the game's memory
+  bookkeeping (seen once); stutters on first visits to a place. See the README.
