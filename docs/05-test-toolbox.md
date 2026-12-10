@@ -20,7 +20,9 @@ second run started beside another hung at boot (`[SAVEFS] native save mount ... 
 `emu_run.py` can collect the other run's log folder. Check `tasklist | grep -i ryujinx` first; after a run, check that its
 stdout carries a line only your build or env prints.
 
-Common options: `--env KEY=VALUE` (repeatable), `--nro`, `--timeout`. `picture --dumpps H,H` dumps other pixel shaders'
+Common options: `--env KEY=VALUE` (repeatable), `--nro`, `--timeout`, `--system-language NAME` (build 280: the emulated
+Switch's language, Ryubing's names such as `French`, `CanadianFrench`, `BrazilianPortuguese`; headless Ryubing ignores
+`Config.json`'s `system_language`). `picture --dumpps H,H` dumps other pixel shaders'
 outputs (16-hex keys from `[GLDRAWCAP]`); `perf --secs N --cycle S` sets the still view's length and the state windows.
 `--leveldraws N` (build 248, default 3000): the draws a frame that mean "in the level". Use 2000 when a state skips draws (the
 shadow letters `"` and `\`: the level draws ~2,500 there); with 3000 the script kept pressing Start into the pause menu (run 437).

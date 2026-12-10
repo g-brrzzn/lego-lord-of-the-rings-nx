@@ -5246,3 +5246,47 @@ Published once the dates were right. GitHub release `v0.1.0` on `g-brrzzn/lego-l
 (the repository is private, so the release is too), tag on main, asset `lotr-v0.1.0.zip` (24,601,453 B, sha256 f0780f14...; NRO
 f6445b1c, build 279b with PGO), notes from CHANGELOG.md's 0.1.0 entry. The save dates were checked in the emulator (run 547), not
 yet on the console.
+
+## Build 280: the game's language from the Switch's system language (`LSWTCS_LANGUAGE`); runs 549-565 (10 December 2026)
+
+Every build so far ran in American English: `ExGetXConfigSetting` answered language 1 (English) and country 103 (United
+States), and `XGetLanguage` 1.
+- **What the disc has** (`GAME*.DAT` on the emulated card, names and the text table read directly):
+  - the text table (UTF-8 CSV in GAME.DAT, header row near +0x99600) has 13 languages: `ENGLISH` (UK), `AMERICAN`, `FRENCH`,
+    `GERMAN`, `SPANISH`, `ITALIAN`, `DANISH`, `RUSSIAN`, `POLISH`, `FRENCH_CANADIAN`, `LA_SPANISH`, `BRAZILIAN`, `DUTCH`
+    (`LANGUAGE_NAME` row: "English (UK)", "English (US)", "Français", ..., "Português (BR)", "Nederlands (NL)");
+  - cutscene dialogue: 608 `.xma` names in GAME.DAT, of which `*_dx_eng` 98, `*_dx_fre` 92, `*_dx_ger` 92, `*_dx_mex` 92;
+  - title screens per language in GAME4.DAT (`titles_french_nxg.gsc`, `titles_german_...`, `titles_spanish_...`,
+    `titles_italian_...`).
+- **How the game picks it** (static, `tools/ppcdis.py`): `sub_82449790` (8 callers) asks the country through its own XGetLocale
+  copy `sub_82CFC7E0` (XConfig 3/0x0E, a byte; the country-to-locale table at 0x82219BA0 decoded with the image: US 103 -> 36,
+  GB 35 -> 35, France 34 -> 12, Canada 16 -> 5, Mexico 71 -> 22, Brazil 13 -> 4, Netherlands 74 -> 23, Denmark 25 -> 10, Poland
+  82 -> 26, Russia 88 -> 37), then the language through its XGetLanguage copy `sub_82CFC9E0` (XConfig 3/9; 1..12, else from the
+  AV region, else English), and stores its own number at 0x82F5156C: English 2 (UK) or 3 (American, for a locale in the Americas:
+  Brazil, Canada, Chile, Colombia, Mexico, US); German 4; French 5, 21 with Canada; Spanish 6, 22 in the Americas; Italian 7;
+  Portuguese 9, 18 with Brazil; Polish 16; Russian 17; and by country alone Netherlands 8, Denmark 10 (also Norway 11, Sweden 12,
+  Finland 13, Greece 14, Czech Republic 15, China 19, with no text).
+- **Change (`kernel_stubs.cpp`, `platform_switch.cpp`):** `LSWTCS_LANGUAGE` (default `auto`) picks language and country:
+  `auto` reads the Switch's system language (`setGetSystemLanguage`, `lsw_switch_system_language`) and maps its tag; codes
+  `en`/`en-us`, `en-gb`, `fr`, `fr-ca`, `de`, `es`, `es-419`/`es-mx`, `it`, `nl` (English + Netherlands), `da` (English +
+  Denmark), `pl`, `ru`, `pt-br`/`pt` (the game has no European Portuguese text); a region the table lacks falls back to its
+  language (`fr-be` -> `fr`), anything else to `en-us` (the old setting). `XGetLanguage` answers the same language.
+  `[LANGUAGE]` logs the pick and the game's number as it changes (a host thread polls 0x82F5156C every 100 ms for 2 minutes).
+  `env.txt` and `env-testing.txt` of the release carry `LSWTCS_LANGUAGE=auto` with the codes; README "Language".
+- **Emulator tool:** headless Ryubing ignores `Config.json`'s `system_language` (runs 550-555 all read `en-us`); it takes
+  `--system-language NAME` on its command line. `emu_run.py` / `quick_test.py --system-language NAME` pass it.
+- **Runs (emulator):**
+  - 549 (first form, `LSWTCS_LANGUAGE=fr`, `level`): language 4 / country 34 answered; in the Prologue at 180 s (frame 8447),
+    0 crash lines (the cutscenes before it would use `_dx_fre`). Its number log read a wrong address (0x8275156C; `lis -32011` is
+    0x82F5).
+  - 550-555 (`boot`, Config.json languages, then `nl` and `fr`): the system language read `en-us` every time (above); `fr` gave
+    the game's number 5 in the third query.
+  - 556-564 (`boot`, change-tracking log; `--system-language`): French -> 5, CanadianFrench -> 21, BrazilianPortuguese -> 18,
+    LatinAmericanSpanish -> 22, Japanese -> 3 (fallback), AmericanEnglish -> 3 (as before), `nl` -> 8, `da` -> 10, French
+    system with `LSWTCS_LANGUAGE=en` -> 3. Each 2 (the default) at 0.0 s, the pick at 0.1 s; 0 crash lines.
+  - 565 (final NRO 15425554, system French, `level`): 5 (French), in the Prologue at 148 s (frame 7119), 0 crash lines; the 39
+    `[TEXTPATCH]` lines as before (e.g. Danish "din Switch-konsol").
+- **Not verified:** the text and the dub on screen and in the speakers (the emulator's menu pictures are black, and no log names
+  the `.xma` the game streams); which voice track the languages without their own dub get (Italian, Danish, Russian, Polish,
+  Dutch, Brazilian, Spain's Spanish); a save made in one language loaded in another. ELF `keep/lotr-build280p.elf` (the final
+  NRO); the four earlier forms differed only in the log lines and their ELFs were not kept.

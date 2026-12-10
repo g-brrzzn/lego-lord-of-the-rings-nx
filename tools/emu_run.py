@@ -128,6 +128,9 @@ def main():
                                        "--list-input-ids x.nro); without it the emulator's default device is used")
     ap.add_argument("--profile", default=str(ROOT / "profiles/emulator.env"))
     ap.add_argument("--env", action="append", default=[], help="extra KEY=VALUE lines for env.txt")
+    ap.add_argument("--system-language", metavar="NAME",
+                    help="the emulated Switch's system language (Ryubing's names: French, CanadianFrench, BrazilianPortuguese, ...); "
+                         "headless Ryubing takes it from the command line, not from Config.json (build 280)")
     ap.add_argument("--timeout", type=int, default=300, help="seconds")
     ap.add_argument("--out", default=str(ROOT / "private/emu-runs"))
     ap.add_argument("--gdb-on-stall", type=int, default=0, metavar="S",
@@ -264,6 +267,8 @@ def main():
         args.input_id = "0"
     if args.input_id:
         emu_args = emu_args.replace("{nro}", f"--input-id-1 {args.input_id} {{nro}}")
+    if args.system_language:
+        emu_args = emu_args.replace("{nro}", f"--system-language {args.system_language} {{nro}}")
     if args.vsync:
         emu_args = emu_args.replace("--vsync-mode Unbounded", "--vsync-mode Switch")
     cmd = [str(emu), *[a.replace("{nro}", str(nro)) for a in shlex.split(emu_args, posix=False)]]

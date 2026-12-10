@@ -1123,6 +1123,21 @@ extern "C" const uint8_t* lsw_switch_xex_header(size_t* size) {
     return g_xex_header.empty() ? nullptr : g_xex_header.data();
 }
 
+// The Switch's system language as its language code ("fr", "fr-CA", "en-US", "es-419", "pt-BR", "zh-Hans", ...), for
+// LSWTCS_LANGUAGE=auto (kernel_stubs.cpp, build 280). False when the settings service does not answer.
+extern "C" bool lsw_switch_system_language(char* out, size_t n) {
+    if (!out || n < 9) return false;
+    out[0] = 0;
+    if (R_FAILED(setInitialize())) return false;
+    u64 code = 0;
+    const Result rc = setGetSystemLanguage(&code);
+    setExit();
+    if (R_FAILED(rc)) return false;
+    memcpy(out, &code, 8);   // the code is the language tag's characters, zero-padded
+    out[8] = 0;
+    return out[0] != 0;
+}
+
 // ---- entry ----------------------------------------------------------------------------------
 static void* runtime_thread(void*) { int rc = lsw_runtime_main(); printf("[NX] runtime main returned %d\n", rc); return reinterpret_cast<void*>(intptr_t(rc)); }
 

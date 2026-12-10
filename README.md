@@ -109,6 +109,17 @@ The game shows Xbox 360 button icons. The buttons keep the Xbox 360 positions: t
 - **The right stick's vertical axis is not inverted** (the 360 game's default was).
 - **Player 2:** press **Plus** on a second controller.
 
+## Language
+
+The game follows the Switch's system language (System Settings > System > Language) when it has text in that language,
+and is in American English otherwise. The game has text in English (UK and US), French, French (Canada), German, Spanish,
+Spanish (Latin America), Italian, Dutch, Danish, Polish, Russian and Portuguese (Brazil); the cutscene voices exist in
+English, French, German and Latin American Spanish.
+
+To choose another language, set `LSWTCS_LANGUAGE` in `sdmc:/lotr/env.txt`, for example `LSWTCS_LANGUAGE=fr`. The codes:
+`en` (US), `en-gb`, `fr`, `fr-ca`, `de`, `es`, `es-419`, `it`, `nl`, `da`, `pl`, `ru`, `pt-br`; `auto` follows the
+system. A new release's `env.txt` sets it back to `auto`.
+
 ## Known issues
 
 - **One-frame texture pops** can show now and then.

@@ -149,6 +149,7 @@ def main():
                          "draws ~2,300-2,450, so 3000 never came and a level run pressed Start/Y in play for 600 s; the pause menu draws ~410)")
     ap.add_argument("--nro", default=str(ROOT / "build/switch/lotr.nro"))
     ap.add_argument("--timeout", type=int, default=None)
+    ap.add_argument("--system-language", metavar="NAME", help="the emulated Switch's system language (emu_run.py)")
     a = ap.parse_args()
 
     secs = a.secs if a.secs is not None else (45 if a.kind == "play" else 120)
@@ -173,6 +174,8 @@ def main():
            "--nro", a.nro, "--timeout", str(timeout), "--out", str(ROOT / "private/emu-runs")]
     for e in env:
         cmd += ["--env", e]
+    if a.system_language:
+        cmd += ["--system-language", a.system_language]
     out = run(cmd)
 
     m = re.search(r"^logs: (.+)$", out, re.M)

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Languages:** the game follows the Switch's system language: English (UK and US), French, French (Canada), German,
+  Spanish, Spanish (Latin America), Italian, Dutch, Danish, Polish, Russian or Portuguese (Brazil); American English for
+  any other. `LSWTCS_LANGUAGE` in `env.txt` chooses one (README "Language"). Up to 0.1.0 it was always American English.
+
 ## 0.1.0 (December 2026): first public test release
 
 Everything was measured on a real Switch (handheld); the sessions are in [docs/progress-log.md](docs/progress-log.md).

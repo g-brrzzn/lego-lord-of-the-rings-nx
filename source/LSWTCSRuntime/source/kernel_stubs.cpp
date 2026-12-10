@@ -10966,10 +10966,109 @@ PPC_FUNC(__imp__ExInitializeReadWriteLock)       { PPC_FUNC_PROLOGUE(); }
 PPC_FUNC(__imp___vsnprintf)                 { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
 PPC_FUNC(__imp____C_specific_handler)       { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
 
+// ── Game language (build 280, LSWTCS_LANGUAGE) ───────────────────────────────────────────────────────────────────
+// The game picks its language from two console settings: XCONFIG_USER_LANGUAGE (3/9; its XGetLanguage copy sub_82CFC9E0
+// takes 1..12, else English) and XCONFIG_USER_COUNTRY (3/0x0E; its XGetLocale copy sub_82CFC7E0 maps the country to a
+// locale). sub_82449790 combines them into its own language number at 0x82F5156C:
+//   English -> UK English (2), American English (3) for a country in the Americas; German 4; French 5, French Canadian (21)
+//   with Canada; Spanish 6, Latin American Spanish (22) with Mexico, Brazil, Canada, Chile, Colombia or the US; Italian 7;
+//   Portuguese 9, Brazilian (18) with Brazil; Polish 16; Russian 17; and from the country alone: Netherlands -> Dutch (8),
+//   Denmark -> Danish (10) (also Norway 11, Sweden 12, Finland 13, Greece 14, Czech Republic 15, which have no text).
+// GAME.DAT's text table has 13 languages: English (UK), American, French, German, Spanish, Italian, Danish, Russian, Polish,
+// French Canadian, Latin American Spanish, Brazilian, Dutch. The cutscene dialogue (*_dx_*.xma) has 4 tracks: eng, fre, ger, mex.
+// The settings were English + United States (American English) up to build 279b.
+// LSWTCS_LANGUAGE: auto (default) = the Switch's system language, American English when the game has no text for it;
+// or one code of kLanguages ("fr", "fr-ca", "pt-br", ...; '_' and case ignored; an unknown region falls back to the
+// language: "fr-be" -> "fr"); en = the old setting. [LANGUAGE] logs the pick and the game's number.
+namespace {
+struct LangChoice { const char* code; uint32_t language; uint8_t country; const char* name; };
+const LangChoice kLanguages[] = {
+    {"en-us",  1, 103, "English (US)"},   // first: the fallback
+    {"en",     1, 103, "English (US)"},
+    {"en-gb",  1,  35, "English (UK)"},
+    {"fr",     4,  34, "French"},
+    {"fr-ca",  4,  16, "French (Canada)"},
+    {"de",     3,  24, "German"},
+    {"es",     5,  31, "Spanish"},
+    {"es-419", 5,  71, "Spanish (Latin America)"},
+    {"es-mx",  5,  71, "Spanish (Latin America)"},
+    {"it",     6,  50, "Italian"},
+    {"nl",     1,  74, "Dutch"},
+    {"da",     1,  25, "Danish"},
+    {"pl",    11,  82, "Polish"},
+    {"ru",    12,  88, "Russian"},
+    {"pt-br",  9,  13, "Portuguese (Brazil)"},
+    {"pt",     9,  13, "Portuguese (Brazil)"},   // the game has no European Portuguese text
+};
+const LangChoice* lang_find(const char* code) {
+    for (const LangChoice& l : kLanguages) if (strcmp(l.code, code) == 0) return &l;
+    return nullptr;
+}
+void lang_norm(const char* in, char* out, size_t n) {
+    size_t i = 0;
+    for (; in && in[i] && i + 1 < n; ++i) { const char c = in[i] == '_' ? '-' : in[i]; out[i] = char(c >= 'A' && c <= 'Z' ? c + 32 : c); }
+    out[i] = 0;
+}
+}   // namespace
+#ifdef __SWITCH__
+extern "C" bool lsw_switch_system_language(char* out, size_t n);   // platform_switch.cpp
+#endif
+static const LangChoice& lsw_language() {
+    static const LangChoice* pick = [] {
+        const char* e = getenv("LSWTCS_LANGUAGE");
+        char want[16], sys[16] = "";
+        lang_norm(e && *e ? e : "auto", want, sizeof want);
+        const bool is_auto = strcmp(want, "auto") == 0;
+        if (is_auto) {
+#ifdef __SWITCH__
+            char code[16];
+            if (lsw_switch_system_language(code, sizeof code)) lang_norm(code, sys, sizeof sys);
+#endif
+            snprintf(want, sizeof want, "%s", sys[0] ? sys : "en-us");
+        }
+        const LangChoice* l = lang_find(want);
+        if (!l) {   // "fr-be" -> "fr", "zh-hans" -> none
+            char base[16]; snprintf(base, sizeof base, "%s", want);
+            if (char* dash = strchr(base, '-')) { *dash = 0; l = lang_find(base); }
+        }
+        const bool known = l != nullptr;
+        if (!l) l = &kLanguages[0];
+        char from[48];
+        if (is_auto) snprintf(from, sizeof from, "auto, Switch system language %s", sys[0] ? sys : "unknown");
+        else snprintf(from, sizeof from, "LSWTCS_LANGUAGE=%s", e);
+        printf("[LANGUAGE] %s -> %s: %s (language %u, country %u)%s\n", from, l->code, l->name, l->language, l->country,
+               known ? "" : " (the game has no text in that language)");
+        fflush(stdout);
+        // The game's own number as it changes over the first 2 minutes (sub_82449790 runs twice in the first seconds, and the
+        // number holds its default 2 before each pass): polled every 100 ms, at most 8 lines.
+        std::thread([] {
+            static const char* const kNames[23] = {"0", "1", "English (UK)", "English (US)", "German", "French", "Spanish",
+                "Italian", "Dutch", "Portuguese", "Danish", "Norwegian", "Swedish", "Finnish", "Greek", "Czech", "Polish",
+                "Russian", "Portuguese (Brazil)", "Chinese", "20", "French (Canada)", "Spanish (Latin America)"};
+            uint32_t last = 0xFFFFFFFFu; int lines = 0;
+            for (int i = 0; i < 1200 && lines < 8; ++i) {
+                if (g_base) {
+                    const uint32_t n = __builtin_bswap32(*(volatile uint32_t*)(g_base + ppc_fold(0x82F5156Cu)));
+                    if (n != last) {
+                        last = n; ++lines;
+                        printf("[LANGUAGE] the game's language number (0x82F5156C): %u (%s) at %.1f s\n", n,
+                               n < 23 ? kNames[n] : "?", i * 0.1);
+                        fflush(stdout);
+                    }
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+        }).detach();
+        return l;
+    }();
+    return *pick;
+}
+
 // ExGetXConfigSetting(category r3, setting r4, buffer r5, buffer_size r6, required_size* r7).
 // Was: return success without touching the buffer -> the game read the user language etc. from
 // uninitialised memory. Values follow Xenia's XConfig::SetDefaults (big-endian in guest memory):
 // language English(1), country US(103), AV region NTSC-M(0x00400100); anything else is zero-filled.
+// Build 280: language and country from LSWTCS_LANGUAGE (lsw_language above).
 // LSWTCS_XCONFIG=0 restores the old stub. Logs the first 64 calls as [XCONFIG].
 PPC_FUNC(__imp__ExGetXConfigSetting) {
     PPC_FUNC_PROLOGUE();
@@ -11003,8 +11102,8 @@ PPC_FUNC(__imp__ExGetXConfigSetting) {
         ctx.r3.u32 = (buf && size < need) ? 0xC0000023u : 0u;
         return;
     }
-    if (cat == 0x03 && set == 0x09) { need = 4; v = 1; }                 // XCONFIG_USER_LANGUAGE: English
-    else if (cat == 0x03 && set == 0x0E) { need = 1; v = 103; }          // XCONFIG_USER_COUNTRY: United States
+    if (cat == 0x03 && set == 0x09) { need = 4; v = lsw_language().language; }        // XCONFIG_USER_LANGUAGE (was English)
+    else if (cat == 0x03 && set == 0x0E) { need = 1; v = lsw_language().country; }    // XCONFIG_USER_COUNTRY (was United States)
     else if (cat == 0x02 && set == 0x02) { need = 4; v = 0x00400100u; }  // XCONFIG_SECURED_AV_REGION: NTSC-M
     else need = size;                                                     // unknown: zero-filled
     if (buf && size) {
@@ -11445,11 +11544,12 @@ PPC_FUNC(__imp__NtSetInformationFile) {
 }
 PPC_FUNC(__imp__RtlCaptureContext) { PPC_FUNC_PROLOGUE(); ctx.r3.u32 = 0; }
 // XGetLanguage: 0 is NOT a valid XC_LANGUAGE value (1=English..). Resource/path
-// selection keyed off language can go wrong on 0. Return English + log.
+// selection keyed off language can go wrong on 0. Was English always; build 280: LSWTCS_LANGUAGE's language.
 PPC_FUNC(__imp__XGetLanguage) {
     PPC_FUNC_PROLOGUE();
-    static int n = 0; if (n < 4) { n++; dbg_ram("[XAM] XGetLanguage -> 1 (English)\n"); }
-    ctx.r3.u32 = 1;
+    const uint32_t lang = lsw_language().language;
+    static int n = 0; if (n < 4) { n++; dbg_ram("[XAM] XGetLanguage -> %u\n", lang); }
+    ctx.r3.u32 = lang;
 }
 PPC_FUNC(__imp__XMsgStartIORequestEx) {
     PPC_FUNC_PROLOGUE();
