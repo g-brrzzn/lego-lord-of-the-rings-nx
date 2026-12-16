@@ -32,7 +32,9 @@ REXCVAR_DEFINE_INT32(renut_record_heap_mb, 64, "Renut",
 // renderer's own physical blocks (the device block, the ring sink and data, the vertices scratch: about 9 MiB, never
 // freed) nothing to find. With this key the record heap and that many MiB are reserved before the game starts, and
 // AllocPhysicalBlock serves from the second when the physical heap has no room.
-REXCVAR_DEFINE_INT32(renut_early_physical_mb, 0, "Renut",
+// lotr: 10 by default. LEGO The Lord of the Rings' memory setup leaves 8 MiB of guest physical memory before CreateDevice
+// (the PC run: "Record heap: reserving even 16777216 bytes failed"); with 10 the device is created.
+REXCVAR_DEFINE_INT32(renut_early_physical_mb, 10, "Renut",
                      "Port 679 (prototype-nx; off): MiB of guest physical memory reserved for the renderer's own "
                      "blocks (and the record heap taken then too) before the game starts, for a game whose memory "
                      "setup takes all the free physical memory (a port's value was 10). 0: nothing is reserved early, "

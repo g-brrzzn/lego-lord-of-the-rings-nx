@@ -21,6 +21,8 @@
 #include <switch.h>
 #endif
 
+#include <cstring>
+
 namespace rex::runtime {
 
 thread_local ThreadState* thread_state_ = nullptr;
@@ -36,6 +38,13 @@ ThreadState::ThreadState(uint32_t thread_id, uint32_t stack_base, uint32_t pcr_a
   }
 
   // Set initial registers
+  // lotr: the first frame sits 16 bytes under the stack base, with a zero back chain, as the console's kernel
+  // leaves it. LEGO The Lord of the Rings walks its own back chain at static initialisation (sub_8242C268,
+  // until a 0 or -1 link): from r1 = stack_base the walk read the guard page above the stack and stopped the game.
+  if (stack_base >= 16 && memory_) {
+    stack_base -= 16;
+    std::memset(memory_->TranslateVirtual<uint8_t*>(stack_base), 0, 16);
+  }
   context_->r1.u64 = stack_base;    // Stack pointer
   context_->r13.u64 = pcr_address;  // PCR address
 
