@@ -107,6 +107,10 @@ Installs made with approval: Python `xxhash` (pip, C:\Python314); SPIRV-Cross so
 renderbag/dxc-bin (`lotr-ultimate/dxc-bin`, 294 MB clone; its Windows files copied under
 `app/thirdparty/reblue-XenosRecomp/thirdparty/dxc-bin`, ignored by git).
 
-Open decisions: an emulator that runs the base's NROs (the base's patched Ryubing, or a patch to Ryubing's
+Decision at the stop: the experiment ends here. Its goal is the recompilation on the base, and that is done: code
+generation, a PC build that plays the Prologue level, and a Switch NRO with its shader package. The emulator run waits
+for an emulator that accepts the base's memory mapping; no new download or emulator build is made for it in this branch.
+
+Still open: an emulator that runs the base's NROs (the base's patched Ryubing, or a patch to Ryubing's
 `MapProcessCodeMemory` for the current-process handle), or a console run; the licence (GPL-3.0 for any build linking
 the base); whether to go on with the band and the 41 unplaced D3D functions.
