@@ -66,32 +66,47 @@ this branch.
 | 17:58 | Resumed. The original project's notes (docs/04, problem 6): LOTR's cutscene clock follows its sound, and Xenia's XMA scan for a packet with a frame start went to the next sequential packet, which in multi-stream XMA2 is another stream's; the sound and the cutscene stopped. The base's SDK has the same scan: `sdk/src/audio/xma_context.cpp` follows the skip count + 1, as the original's fix | 0:05 | | |
 | 18:00 | Run: the prologue goes on past the kings, then the game stops with its own out-of-memory dump (`MEMDUMP_OUT_OF_MEMORY.TXT`) at about 200 s | 0:01 | 0:04 | |
 | 18:04 | LOTR sizes its heap from the free memory at start; Renut had taken 74 MB before it (the 64 MB record heap and the 10 MB early blocks). `renut_record_heap_mb` 16: **the Prologue level loads and plays** (the HUD with two characters, studs, the battlefield). The picture fills only a band in the middle of the screen | 0:02 | 0:07 | gameplay |
+| 18:05-18:12 | BeginTiling 0x82D14FC8 and EndTiling 0x82D15338 placed by their bodies (the tiling offsets in `d3d_native.h` already match); build and run: the level's band does not change | 0:04 | 0:03 | |
+| 18:12-18:17 | Reference picture: the current LOTR build's emulator frame of the same level (its run 532) is noise, so the band is not a loss against it. The Switch toolchain is inside devkitPro's MSYS2 (`C:/devkitPro/msys2/opt/devkitpro`: devkitA64, libnx with deko3d) | 0:05 | | |
+| 18:19-18:24 | The deko3d host tools with LLVM 20 (MSVC target) instead of MSYS2 clang64: SPIRV-Cross builds as it is; uam needs seven small changes (Windows mutexes, `NOMINMAX`, `near`/`far`, `signbit`, an enum in a signature, `strtok_r`, a `getopt_long`) | 0:05 | 0:02 | uam is written for MinGW |
+| 18:24-18:26 | `tools/switch_shaders.ps1`: 1,496 shaders to deko3d, 0 failed; a 2.6 MB package and the Switch shader cache | | 0:02 | |
+| 18:26-18:58 | Switch build, 2 jobs (deko3d only, no NVK, the base's default). Its first configure stopped on libopus: LOTR has no Opus media, so `REX_SWITCH_OPUS=OFF`, the option the error names. 1,237 steps, a 78 MB NRO | 0:03 | 0:31 | |
+| 18:59-19:22 | Ryubing 1.3.3 (a copy of the original project's, the game files hard-linked onto its SD): the first run stops at 14 s on the system font (no firmware: `menu_shared_fonts = false`); the NRO still looked for Katamari's folder (`REX_SWITCH_FALLBACK_EXE`, rebuilt in 1 min); then it calls `Exit` at 6 s, before its log opens. The guest memory's `svcMapProcessCodeMemory` on the process handle returns `InvalidHandle` there: the base is tested on a patched Ryubing with firmware and keys (`docs/katamari-notes.md`), and this PC has neither | 0:20 | 0:10 | **emulator stop** |
 
 ## Where it stands
 
-Wall clock 4:38 over two sittings (11:14-12:45 and 14:50-17:56, a 2:05 pause for the session limit not counted). Of it,
-about 2:10 active work and about 2:30 waiting on the machine with nothing else to do (code generation and
-`post_codegen.py`: 18-20 minutes a time, five times; PC builds: 20-25 minutes after each code generation; runs). Most of
-the waiting comes from one loop: a missing function found at run time costs a code generation, a post-codegen and a
-build (about 40 minutes) before the next run; `tools/pointer_audit.py` iterated to a fixpoint before the first run would
-have saved two of those loops.
+Wall clock 6:03 over two sittings (11:14-12:45 and 14:50-19:22; the 2:05 pause for the session limit not counted). Of
+it, about 2:55 active work and about 3:30 waiting on the machine; the two overlap a little (docs written during the
+Switch build). Code generation and `post_codegen.py` take 18-20 minutes a time (five times), a PC build 20-25 minutes
+after each, the Switch build 31 minutes. Most of the waiting comes from one loop: a missing function found at run time
+costs a code generation, a post-codegen and a build (about 40 minutes) before the next run;
+`tools/pointer_audit.py` iterated to a fixpoint before the first run would have saved two of those loops.
 
-Reached on the PC (Renut on D3D12, not the Switch): boot, device, the menus, a new game, the save screen and the
-prologue's in-engine cutscene, every draw drawn. **Not reached: gameplay.** The prologue's picture stops at its
-second minute while the game keeps drawing; the cause is not found (candidates: one of the 41 D3D functions still
-without a LOTR address, among them `BlockOnFence`, `IsFencePending`, the `Lock*`/`Unlock*` family and
-`SynchronizeToPresentationInterval`; or a game-side wait the base's kernel answers differently from the original
-runtime).
+**Reached on the PC** (Renut on D3D12, not the Switch): boot, the menus, a new game, the save screen, the prologue's
+in-engine cutscene and **the Prologue level, playable with its HUD** (studs, two characters, the battlefield). Three
+fixes made the difference after the first picture: the vertex inputs POSITION5-7, the XMA scan following each packet's
+skip count (LOTR's cutscene clock follows its sound) and a 16 MB record heap (LOTR sizes its heap from the memory free
+at start). The level's picture fills only a band in the middle of the screen (the original project's notes point at
+LOTR's depth restore); the current LOTR build's emulator frame of the same level is noise, so the rebased picture is
+already the clearer one, but it is not the console picture.
 
-Not started: the Switch build (the deko3d host tools are not built yet: SPIRV-Cross is cloned, the base's script expects
-MSYS2 clang64 and the build would use this PC's LLVM 20 instead) and so no emulator run. The one-day claim does not
-hold for this port: the base's method assumes a game whose Direct3D is one of its known XDK builds and whose hooks can
-be placed by signature. LOTR's XDK (2.0.21119) is not in the base's tables, and placing the hooks by hand is where the
-time goes (one signature placement, CreatePixelShader, was an allocator).
+**Built for the Switch:** the deko3d host tools, the shader package (1,496 shaders, none failed) and the NRO.
+
+**Stopped in the emulator:** Ryubing 1.3.3 as shipped does not run the base's NRO. Its guest memory maps pages with
+`svcMapProcessCodeMemory` on the process handle, which that emulator refuses for a homebrew started without a loader,
+and the app exits at 6 s before its log opens. The base's own runs use a patched Ryubing with firmware and keys. A
+console run would not hit this (hbloader passes the handle), but this branch has none by its rules.
+
+**The one-day claim** does not hold for this port as measured: about six working hours reach gameplay on the PC, and
+the Switch picture is not reached at all on this PC. The base's method assumes a game whose Direct3D is one of its
+known XDK builds and whose hooks can be placed by signature; LOTR's XDK (2.0.21119) is in none of its tables, so the
+hooks were placed by hand (one signature placement, CreatePixelShader, was an allocator), and the base assumes its own
+emulator build.
 
 Installs made with approval: Python `xxhash` (pip, C:\Python314); SPIRV-Cross source (`lotr-ultimate/spirv-cross`, 28 MB);
 renderbag/dxc-bin (`lotr-ultimate/dxc-bin`, 294 MB clone; its Windows files copied under
 `app/thirdparty/reblue-XenosRecomp/thirdparty/dxc-bin`, ignored by git).
 
-Next steps in order: find the prologue's stop (which thread waits, and on what); place the remaining D3D functions by
-their bodies, the fence and lock families first; the deko3d host tools and the Switch build; a Ryujinx run.
+Open decisions: an emulator that runs the base's NROs (the base's patched Ryubing, or a patch to Ryubing's
+`MapProcessCodeMemory` for the current-process handle), or a console run; the licence (GPL-3.0 for any build linking
+the base); whether to go on with the band and the 41 unplaced D3D functions.

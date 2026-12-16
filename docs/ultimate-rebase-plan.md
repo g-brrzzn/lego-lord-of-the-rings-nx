@@ -137,6 +137,11 @@ touch range 0x2F80 + 0x140 and render/draw.h's field zones 0x2FA0 / 0x3088 (unve
 | `hooks/shader.cpp` | CreateVertexShader 0x82D0E198, CreatePixelShader 0x82D0DF70, XGRegisterVertexShader 0x82D0E0A0, XGRegisterPixelShader 0x82D0D650, placed by body | the signature tables have no 2.0.21119; 0x82CFEC50 (the signature's CreatePixelShader) is an allocator |
 | `app/overrides.toml` | 6 code pointers built in code, 108 vtable and data pointers into untranslated gaps | `tools/built_ptr_scan.py`, `tools/pointer_audit.py` (its module table set to LOTR's image and code range) |
 | `katamari_wmv_ffmpeg.cpp`, `cvar_menu.cpp`, `env_map_pool.cpp` | Katamari's game hooks behind `KATAMARI_GAME_HOOKS` (off) | their addresses are Katamari's |
+| `sdk/src/audio/xma_context.cpp` | the next-packet scan follows each packet's skip count + 1 (the original project's docs/04, problem 6) | multi-stream XMA2: the next sequential packet is another stream's; LOTR's cutscene clock follows its sound, and the prologue stopped |
+| `guest_records.cpp` | `renut_record_heap_mb` 16 by default (was 64) | LOTR sizes its own heap from the memory free at start; with 74 MB taken by Renut first, the Prologue level ended in the game's `MEMDUMP_OUT_OF_MEMORY` |
+| `hooks/draw.cpp` | BeginTiling 0x82D14FC8, EndTiling 0x82D15338, by body (the `d3d_native.h` tiling offsets already match) | no visible change in the level's band |
+| `app/thirdparty/uam`, `tools/win_shim/getopt.h` | uam builds as an MSVC-target host tool (SRWLOCK mutexes, NOMINMAX, `near`/`far`, `signbit`, the declared enum type, `strtok_r`, a small `getopt_long`) | this PC has LLVM 20 with the Windows SDK, not the MSYS2 clang64 `tools/deko3d_build_tools.sh` expects |
+| `app/CMakeLists.txt` | the NRO's title, author and version (LOTR's NACP, 0.1.0); `REX_SWITCH_FALLBACK_EXE` = `/switch/lotr-ultimate/lotr-ultimate.nro` | Katamari's; an emulator starts the NRO without argv and the app looks for its folder there |
 
 ## Not carried over (yet)
 
@@ -145,6 +150,14 @@ touch range 0x2F80 + 0x140 and render/draw.h's field zones 0x2FA0 / 0x3088 (unve
   `SynchronizeToPresentationInterval`, the surface and texture getters. `Present` stays off: LOTR swaps without it.
 - Six device literals and two guest data addresses unverified (`d.SetQ(0x2E28, ...)`, `kDeviceCapsVa`, two census
   bounds marked in the layout section).
+- The level's picture fills only a band (rows about 170-515 of 720); the original project's notes put a like band on
+  LOTR's depth restore (depth drawn as colour at the depth's EDRAM base). Not fixed.
 - The original's game-side fixes and enhancements (section a): none grafted yet.
 - A `RENUT=OFF` PC build does not link: shared files call renderer-only code; the PC build is made with Renut on.
-- The Switch build and its shader package: not made.
+- The player's settings file is still `katamari.toml` (the name is fixed in `renut_app.h` and `switch_code_blocks.cpp`),
+  and its built-in defaults are Katamari's (`app/katamari_switch_defaults.toml`).
+- The Switch NRO builds (deko3d only, no NVK, no Opus: `REX_SWITCH_OPUS=OFF`, LOTR has no Opus media) but does not run
+  in Ryubing 1.3.3 as shipped: the base's guest memory maps its pages with `svcMapProcessCodeMemory` on the process
+  handle, which that emulator refuses (`InvalidHandle`) for a homebrew started without a loader, and the app exits at
+  6 s before its log opens. The base is tested on a patched Ryubing with firmware and keys (`docs/katamari-notes.md`);
+  the copy here has neither. Its shared-font request (`menu_shared_fonts`) also needs firmware.
