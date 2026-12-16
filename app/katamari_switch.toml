@@ -1,19 +1,18 @@
-# Beautiful Katamari for the Switch: your options. Every other setting is built into the NRO
-# (app/katamari_switch_defaults.toml). Delete this file and the game writes it again at the next start.
+# LEGO The Lord of the Rings for the Switch: your options. Every other setting is built into the NRO.
+# Delete this file and the game writes it again at the next start.
+
+# The game's files (default.xex, GAME.DAT, GAME0-4.DAT): the folder the earlier LOTR builds used.
+game_data_root = "sdmc:/lotr"
 
 # Samples per pixel of the game's edge smoothing (MSAA): 1 (off), 2 or 4 (the game's own, the default).
 # Fewer gives rougher edges and less GPU work.
 msaa_level = 4
 
-# Frame rate cap: "Off" (the game's own, uncapped as on the Xbox 360) or "30".
-frame_cap = "Off"
+# Frame rate cap: "30" (the Xbox 360's rate) or "Off" (no cap).
+frame_cap = "30"
 
-# Language: 1 = English, 2 = Japanese.
+# Language (the Xbox 360's numbers): 1 English, 3 German, 4 French, 5 Spanish, 6 Italian.
 user_language = 1
-
-# The DLC packs that only unlock what the game itself unlocks (Accessory Sets A-D, Character Sets A-D, Special Accessory).
-# false keeps them from the game; true loads them too. The stage packs always load.
-katamari_dlc_unlock_packs = false
 
 # Face buttons by position, as on an Xbox pad (bottom = A). false = by letter.
 input_xbox_layout = true

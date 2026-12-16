@@ -41,7 +41,7 @@
 
 // ssasr-nx (2026-11-25): the player's toml next to the NRO (app/CMakeLists.txt sets it per port).
 #ifndef REX_SWITCH_TOML_NAME
-#define REX_SWITCH_TOML_NAME "katamari.toml"
+#define REX_SWITCH_TOML_NAME "lotr.toml"  // lotr
 #endif
 
 extern "C" {

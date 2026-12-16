@@ -154,8 +154,9 @@ touch range 0x2F80 + 0x140 and render/draw.h's field zones 0x2FA0 / 0x3088 (unve
   LOTR's depth restore (depth drawn as colour at the depth's EDRAM base). Not fixed.
 - The original's game-side fixes and enhancements (section a): none grafted yet.
 - A `RENUT=OFF` PC build does not link: shared files call renderer-only code; the PC build is made with Renut on.
-- The player's settings file is still `katamari.toml` (the name is fixed in `renut_app.h` and `switch_code_blocks.cpp`),
-  and its built-in defaults are Katamari's (`app/katamari_switch_defaults.toml`).
+- The player's file is `lotr.toml` next to the NRO, and the NRO goes where the original's did (`sdmc:/switch/lotr/lotr.nro`,
+  the game files read from `sdmc:/lotr`, the original's icon). The built-in defaults are still Katamari's
+  (`app/katamari_switch_defaults.toml`), and so are the file names `katamari_switch*.toml`.
 - The Switch NRO builds (deko3d only, no NVK, no Opus: `REX_SWITCH_OPUS=OFF`, LOTR has no Opus media) but does not run
   in Ryubing 1.3.3 as shipped: the base's guest memory maps its pages with `svcMapProcessCodeMemory` on the process
   handle, which that emulator refuses (`InvalidHandle`) for a homebrew started without a loader, and the app exits at
