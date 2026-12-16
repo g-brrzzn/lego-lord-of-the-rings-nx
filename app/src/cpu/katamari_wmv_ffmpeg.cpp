@@ -471,6 +471,7 @@ thread_local Movie *t_capture = nullptr;  // mode 2: the movie whose decode call
 }  // namespace
 
 // Decode: one frame.
+#if KATAMARI_GAME_HOOKS  // Beautiful Katamari's address: off in this game
 REX_HOOK_RAW(sub_82594988) {
   const int mode = REXCVAR_GET(katamari_wmv_ffmpeg);
   if (mode == 0) {
@@ -512,8 +513,10 @@ REX_HOOK_RAW(sub_82594988) {
   if (m.have)
     TimeLine(m, c, std::chrono::duration<double, std::milli>(t1 - t0).count(), 0.0);
 }
+#endif
 
 // Get output: the decoded frame into the player's buffer (I420).
+#if KATAMARI_GAME_HOOKS  // Beautiful Katamari's address: off in this game
 REX_HOOK_RAW(sub_825949E8) {
   const int mode = REXCVAR_GET(katamari_wmv_ffmpeg);
   if (mode == 0) {
@@ -599,8 +602,10 @@ REX_HOOK_RAW(sub_825949E8) {
   ctx.r3.u64 = status;
   __imp__sub_825944E8(ctx, base);
 }
+#endif
 
 // Flush (a seek, a stop): FFmpeg's references go too.
+#if KATAMARI_GAME_HOOKS  // Beautiful Katamari's address: off in this game
 REX_HOOK_RAW(sub_82594880) {
   const uint32_t c = ctx.r3.u32;
   {
@@ -616,8 +621,10 @@ REX_HOOK_RAW(sub_82594880) {
   }
   __imp__sub_82594880(ctx, base);
 }
+#endif
 
 // Destroy: the movie's FFmpeg decoder freed (the next movie's codec may take the same address).
+#if KATAMARI_GAME_HOOKS  // Beautiful Katamari's address: off in this game
 REX_HOOK_RAW(sub_825948D8) {
   const uint32_t c = ctx.r3.u32;
   {
@@ -642,9 +649,11 @@ REX_HOOK_RAW(sub_825948D8) {
   }
   __imp__sub_825948D8(ctx, base);
 }
+#endif
 
 // Mode 2: the payload fragments the stream node hands the game's decoder, taken as they go (the video decode thread's
 // decode call only: t_capture).
+#if KATAMARI_GAME_HOOKS  // Beautiful Katamari's address: off in this game
 REX_HOOK_RAW(sub_82565A90) {
   Movie *m = t_capture;
   const uint32_t pp = ctx.r4.u32, pn = ctx.r5.u32;
@@ -655,3 +664,4 @@ REX_HOOK_RAW(sub_82565A90) {
       m->captured.insert(m->captured.end(), base + p, base + p + n);
   }
 }
+#endif
