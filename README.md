@@ -1,216 +1,159 @@
-<p align="center">
-  <img src="assets/game-logo.png" width="460" alt="LEGO The Lord of the Rings">
-</p>
+<h1 align=center>renut_nx_ultimate_base</h1>
 
-<h1 align="center">LEGO The Lord of the Rings for Nintendo Switch</h1>
+<p align=center>The Renut renderer for Nintendo Switch ports of Xbox 360 games, with every universal fix and optimisation of the ports so far in one place.</p>
 
-Play the Xbox 360 version of *LEGO The Lord of the Rings* (TT Games, 2012) on your Nintendo Switch, as homebrew. It is
-not an emulator. The game's own code was converted to run directly on the Switch's processor, so it runs as a native app.
+Each Switch port of an Xbox 360 game here (Banjo-Kazooie: Nuts & Bolts, Kameo, Halo 3, Viva Piñata, Ridge Racer 6, Sonic &
+All-Stars Racing Transformed, Blur, Pac-Man CE DX, Bangai-O HD and the others) carries its own copy of
+[reNut](https://github.com/masterspike52/reNut)'s Direct3D-level renderer on deko3d, and each copy fixed things the others
+never met. This repository puts them together: [katamari-nx](https://github.com/ChanseyIsTheBest/katamari-nx) 1.0.1 with
+the universal fixes and optimisations of the other ports applied to it, port by port, each with its source, its tests and
+its switch. A new port starts from here instead of from one game's copy.
 
-The Xbox 360 runs this game at 30 frames/s with nothing to spare. This port matches that in handheld, about 34 frames/s on
-average, through its own optimisations (see [Performance](#performance)).
+> [!NOTE]
+> As checked in, this builds **Beautiful Katamari**: the game layer (code generation manifest, hooks, keys, hand-written
+> functions) is katamari-nx's. The renderer, the shader translator, plume, the SDK and the tools are the shared part. You
+> need your own copy of a game to build anything; this repository holds no game files and no code generated from a game.
 
-Under the hood: the game's PowerPC code is recompiled ahead of time to ARM64 with XenonRecomp, and a runtime written for
-the Switch provides the Xbox 360's services (memory, threads, files, saves, input, audio, and graphics through OpenGL on
-Mesa/Nouveau). The runtime is the one of our *LEGO Star Wars: The Complete Saga* port
-([lswtcs-nx](https://github.com/lswtcs-nx/lswtcs-nx)).
+## What's in it
 
-## Status: test release 0.1.1
+Every fix, with its source port and commit, the evidence for it, how it was tested here and its switch, is in
+[docs/ultimate-fixes.md](docs/ultimate-fixes.md); [docs/changelog.md](docs/changelog.md) has one line per port. In short:
 
-A summary, as measured on a real Switch (December 2026):
+<div align="center">
 
-- **It plays:** the game boots, loads and is playable, with sound, saves, cutscenes and two-player local co-op.
-- **Speed, handheld, open world: about 34 frames/s on average** (an 11-minute session on 9 December 2026, 30-second
-  windows of heavy frames, the slowest at 30.5). Loads and first visits to a place are slower (see
-  [Known issues](#known-issues)). The game still looks like itself: a few costly effects are trimmed for speed (see
-  [Performance](#performance)).
-- **Stable in the tests so far:** the nine play sessions on the console after the last crash (8 December 2026), up to 32 minutes
-  long, had none; that crash, in the game's own memory bookkeeping, was seen once (see [Known issues](#known-issues)).
-- **Visual glitches and texture pops still show during play** and are not solved yet (see [Known issues](#known-issues)).
-- **Not played end to end.** Most story levels have not been tried yet; docked play was tested much less than handheld.
+| Area | What the base has | From |
+| --- | --- | --- |
+| Clipping, geometry, depth | the user clip enable at every command list, the game's clip plane for every vertex shader, both cull bits, vertex kill only when every vertex is killed; strip restarts, export-only shaders, finite vertex floats, missing inputs; the game's depth bias, compressed depth decompressed before a read, the EDRAM depth restore; `invariant gl_Position` so depth-equal passes cover the same pixels | rr6-nx, kameo-nx, vivapinata-nx, keflings-nx, halo3-nx, sasrt-nx, dishonored-nx |
+| Textures, targets, resolves | the fetch constant over SetTexture's pointer, fetch signs, exponents and integer formats, volumes, DXT3A; Kameo's hand-overs, gamma targets, 16-bit fixed targets, one EDRAM view through another, resolves that keep their target, occlusion queries; the 7e3 clamp; zero-level textures watched until their data comes | rr6-nx, kameo-nx, halo3-nx, sasrt-nx, vivapinata-nx, blur-nx, dishonored-nx |
+| Command buffers, memexport | replays inheriting the running device, recorded shader binds, memexport in place, tiles run once for every predicated tile | halo3-nx, sasrt-nx, vivapinata-nx |
+| Shader translator and passes | each fetch's own filters and LOD bias, the cube op, tessellation, indexed literals, raw vertex fetch; the fetch spec, plain fetches, the shader rounds (GPU items with in-run A/B targets), early alpha kill, the vertex fetch types | vivapinata-nx, kameo-nx, sasrt-nx, banjo-nx, feedingfrenzy-nx, dishonored-nx |
+| Renderer speed | small captures, the stream cache, NEON delta masks, the texture memo, specialised pipelines, resolves skipped or copied, the render queue as a lock-free ring, dynamic resolution, SMAA | bangaio-nx, kameo-nx, sasrt-nx, vivapinata-nx, sa2-nx, dishonored-nx |
+| Generated code and machine copies | the post-codegen passes (flush-mode flow, single floats, vector forms, dcbz as DC ZVA, stack forwarding); machine copies of hot functions in place, with whole-program register liveness and a guard that compares them with the original; the [memory predictor](docs/memory-predictor.md), which fetches a game's data before it asks | banjo-nx, sa2-nx, sasrt-nx, blur-nx, katamari-nx |
+| Hand-written natives | [natives/](natives/README.md): every port's, 281 from 29 games, with a finder that lists the ones a new game's code has (reference code, not built) | every port, F3NX, nier-nx, blacklight_reswitch |
+| Memory, threads, audio, SDK | a memory governor, guest thread stacks pooled (8 MB each), the SDK in the Switch's LTO and PGO, event waits on an address, lock-free XMA kicks (off), the XMA frame cache, rumble, guest sign-in for players 2-4, the time asleep not reaching the game, multi-disc games, LZ4-packed game files | sasrt-nx, blur-nx, feedingfrenzy2-nx, mk9-nx, ds3-nx, LostOdysseyRecomp |
 
-Every run and measurement is in [docs/progress-log.md](docs/progress-log.md); the performance plan is
-[docs/08-plan-30fps-handheld.md](docs/08-plan-30fps-handheld.md).
+</div>
 
-## Requirements
+Each fix keeps its source port's switch name. Nearly all are on by default; [docs/off-by-default.md](docs/off-by-default.md)
+lists the ones that are not and why (a fix one game needs that breaks another's picture, a faster form that is not exact,
+a speed-up the console measured as slower, a trial). Any of them can be set from a game's toml.
 
-- **A Switch that runs homebrew** (custom firmware such as Atmosphère), with
-  [sphaira](https://github.com/ITotalJustice/sphaira) to make a HOME-menu forwarder.
-- **About 6.2 GB free on the SD card:** the game's data (about 6 GB) plus the app.
-- **Your own copy of the Xbox 360 game**, this exact release:
-  - *LEGO The Lord of the Rings*, Xbox 360, **World** release, one disc;
-  - title ID **5752081D**, media ID **5AC0DB15** (Xbox 360 ISO tools and game databases show both).
+## Defaults a new port settles
 
-  The game checks your `default.xex` and data files when it starts and tells you on screen if one is missing or from
-  another version.
+- **SMAA is on** (`banjo_renut_smaa`) but runs only right after the draw whose pixel shader is listed in
+  `banjo_renut_smaa_after_ps`: until a game lists its own final composite (the last full-screen draw before the HUD), the
+  10 s log line says "SMAA ... 0 frames". `banjo_renut_diag_draw_log_s` logs a frame's draws to find it.
+- **MSAA is off** (`msaa_level` 1). A game's own sample count changes its picture: the port's decision.
+- **The keys of off-by-default.md section 1** fix one game's picture and break another's: a game turns one on only after
+  its own comparison shows the same fault.
+- **The machine copies' register liveness** relies on the 360 calling convention: check it on the game with
+  `tools/cc_entry_census.py` and `tools/cc_exit_census.py` ([docs/building.md](docs/building.md)).
+- **Guest thread stacks are 8 MB** (`switch_guest_stack_mb`); a game with deep recursion sets 16.
+- **Translator and pass changes** take effect when the game's shader package is made again; before a console
+  measurement, build its DKSH cache (`tools/deko3d_variant_cache.py`) so a first run does not compile while it draws.
 
-## How to install
+## State
 
-`sdmc:/` below is the root of your SD card.
+> [!WARNING]
+> The base (Beautiful Katamari) runs on a real console, last on 2026-12-12 with ports 739-752, but most ports here were
+> not measured there one by one: their rows in [docs/ultimate-fixes.md](docs/ultimate-fixes.md) say what was run, and many
+> carry their source port's console measurements.
 
-1. **Download the app:** `lotr-vX.Y.Z.zip` from the [latest release](../../releases/latest), and extract it to the root of
-   your SD card. It puts the app at `sdmc:/switch/lotr/lotr.nro` and makes the `sdmc:/lotr/` folder with the game's
-   settings (`env.txt`) and `env-testing.txt`.
-2. **Copy the game's files** to `sdmc:/lotr/`: `default.xex`, `GAME.DAT`, `GAME0.DAT`, `GAME1.DAT`, `GAME2.DAT`,
-   `GAME3.DAT` and `GAME4.DAT`. They are at the root of your disc. If you have a backup of your disc as an ISO file, see
-   [Taking the files from an ISO](#taking-the-files-from-an-iso).
-3. **Make a forwarder** in sphaira, so the game gets all four CPU cores: in sphaira's list of homebrew apps, highlight
-   the game, press **X**, choose **Install Forwarder**, set **CPU Cores** to **4** and **Address Space** to **39-bit**,
-   then choose **Create Forwarder**.
-4. **Start the game** from its new icon on the HOME menu.
+- Every port builds for the Switch (the everyday NRO, a guard NRO and an LTO + PGO NRO) and for the PC.
+- Each was tested here with Beautiful Katamari: the PC verify (the CPU verify and the guard on every machine copy:
+  0 differences), Ryujinx runs, the shader difftests for the shader passes, as its row in ultimate-fixes.md says. Menus,
+  the hub and a new game through to the practice room run with no errors logged, and the Switch build's picture matches
+  the PC's.
+- Katamari does not record command buffers, use memexport, draw 7e3 targets or bind textures by fetch constant alone, so
+  the fixes for those are only build-tested here; their source ports tested them.
+- The PGO profile in `pgo/` is katamari-nx 1.0.0's (the hooked form, no SDK counts); `pgo-inplace/` (the in-place copies'
+  profile) is empty: a port trains its own.
 
-The game also starts from the Homebrew Menu without a forwarder, but there it gets only three CPU cores and runs
-slower. Keep `sdmc:/lotr/env.txt`: it holds the settings every test on the console ran with.
+## Starting a port from it
 
-The finished SD card:
+[docs/porting-a-360-game-prompt.md](docs/porting-a-360-game-prompt.md) is the whole order of work, as a prompt for a
+coding-agent session. In short:
 
-```text
-sdmc:/
-  switch/lotr/lotr.nro
-  lotr/
-    default.xex  GAME.DAT  GAME0.DAT  GAME1.DAT  GAME2.DAT  GAME3.DAT  GAME4.DAT
-    env.txt  env-testing.txt
-```
+1. Swap the game layer: `app/renut_manifest.toml` (the code generation config), the game's keys and fixes
+   (`app/src/katamari_*`, `app/src/cpu/hot`), its tomls (`app/katamari_switch*.toml`, `tools/make_katamari_tomls.py`,
+   `dist/switch/katamari-nx`) and its icon.
+2. Bind the D3D hooks to your game's own functions. They are bound to Katamari's addresses (XDK 2.0.5632); a game on
+   another XDK needs its own device layout ([docs/xdk-notes.md](docs/xdk-notes.md) has what ports at XDK 2.0.11164 met).
+   Some hook bodies wait for a game's own function ([docs/ultimate-fixes.md](docs/ultimate-fixes.md), "Needs the game's
+   own function address").
+3. Build as [docs/building.md](docs/building.md) describes: the PC build first (it runs the code generator and the
+   post-codegen steps, and builds the shader translator), then the shaders, then the NRO; then the tests.
+4. Settle the defaults above, then make its web installer from
+   [renut_nx_ultimate_installer](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_installer).
 
-**Updating:** extract the new release's zip again (or replace `sdmc:/switch/lotr/lotr.nro` and `sdmc:/lotr/env.txt`). The
-forwarder starts the new version without being made again, and the saves and game files are kept.
-[CHANGELOG.md](CHANGELOG.md) lists what each version changes.
+## Build
 
-**Uninstalling:** deleting the forwarder removes only the shortcut. To remove the game, delete `sdmc:/switch/lotr/` and
-`sdmc:/lotr/`. Saves stay in the console's save storage.
+Windows, LLVM clang and the VS Build Tools for the PC build; devkitA64, libnx and deko3d from
+[devkitPro](https://devkitpro.org) for the Switch; Python; and your own copy of the game. The whole process is in
+[docs/building.md](docs/building.md).
 
-### Taking the files from an ISO
+<div align="center">
 
-[extract-xiso](https://github.com/XboxDev/extract-xiso) unpacks Xbox 360 ISOs. On Windows:
+| Folder | Contents |
+| --- | --- |
+| `app/` | The game layer and the renderer (`app/src/renut_engine/gpu`), the shader translator (`app/thirdparty/reblue-XenosRecomp`), plume, the CMake project ([app/README.md](app/README.md)) |
+| `sdk/` | ReXGlue SDK with the Horizon layer and the code generator changes |
+| `tools/` | Code generation steps, build and test scripts, shader tools, the difftests (`tools/difftest`) |
+| `pgo/` | katamari-nx's PGO profile (counts of which code ran, no game code or data) |
+| `dist/` | The settings of the test builds |
+| `docs/` | The documentation (below; [docs/README.md](docs/README.md) is its index) |
+| `shaders/` | masseffect-nx's old shader tools, not used by Renut's build ([shaders/README.md](shaders/README.md)) |
 
-1. Download `extract-xiso-Win64_Release.zip` from
-   [extract-xiso's latest release](https://github.com/XboxDev/extract-xiso/releases/latest) and unzip it.
-2. Put your ISO in the same folder as `extract-xiso.exe` and rename it to `game.iso`.
-3. Click the folder's address bar in File Explorer, type `cmd` and press Enter. In the window that opens, type this and
-   press Enter:
-   ```
-   extract-xiso -s -d game game.iso
-   ```
-   (`-s` skips the disc's system update folder, which the game does not need.)
-4. A `game` folder appears next to the ISO. Copy `default.xex` and the six `GAME*.DAT` files from it to `sdmc:/lotr/`.
+</div>
 
-On macOS or Linux, use `extract-xiso_macOS.zip` or `extract-xiso_Linux.zip` from the same page, and run
-`./extract-xiso -s -d game game.iso` in a terminal opened in that folder.
+## Documentation
 
-## Controls
+| Page | What it is |
+| --- | --- |
+| [docs/README.md](docs/README.md) | The index: where to start for each task, and what each page is |
+| [docs/building.md](docs/building.md) | Building, code generation, the shaders, the Switch builds, PGO, the installer, tests |
+| [docs/porting-a-360-game-prompt.md](docs/porting-a-360-game-prompt.md) | Starting a new port from the base: the order of work and the rules |
+| [docs/ultimate-fixes.md](docs/ultimate-fixes.md) | Every fix the base took, with its source, evidence, tests and switch |
+| [docs/changelog.md](docs/changelog.md) | One line per port |
+| [docs/off-by-default.md](docs/off-by-default.md) | The switches that are off by default, and why |
+| [docs/optimising-functions.md](docs/optimising-functions.md) | The hot-function method: machine copies and hand-written natives (Katamari's numbers) |
+| [docs/hand-and-machine-optimising-guide.md](docs/hand-and-machine-optimising-guide.md) | sasrt-nx's guide to the same, with its later tools |
+| [docs/memory-predictor.md](docs/memory-predictor.md) | The memory predictor: a game's data fetched before it asks, and how to make a game's own rules |
+| [docs/sasrt-batch-cc2.md](docs/sasrt-batch-cc2.md) | The machine copies' register liveness and stack forwarding, and the calling-convention traps |
+| [docs/xdk-notes.md](docs/xdk-notes.md) | What ports at later XDKs met |
+| [docs/katamari-notes.md](docs/katamari-notes.md), [docs/codegen-crash-fixes.md](docs/codegen-crash-fixes.md) | katamari-nx's notes and crash fixes: the worked example |
+| [renut-nx's docs](https://github.com/ChanseyIsTheBest/renut-nx/tree/master/docs) | The method docs the base was built on: the renderer guide, the enhancements reference, deko3d, PGO and LTO |
 
-The game shows Xbox 360 button icons. The buttons keep the Xbox 360 positions: the bottom button (B on the Switch) is the
-360's A.
-- **Plus** pauses (the 360's Start), **Minus** is the 360's Back.
-- **L / R** and **ZL / ZR** are the 360's bumpers and triggers.
-- **In menus, A confirms and B goes back** (as on the Switch); in play the buttons keep the 360's positions.
-  **L + R + Minus** switches how the face buttons are read: this automatic mode, by position (as on the 360) everywhere,
-  or by letter (as on the Switch) everywhere.
-- **The right stick's vertical axis is not inverted** (the 360 game's default was).
-- **Player 2:** press **Plus** on a second controller.
+## Credits
 
-## Language
+- **ChanseyIsTheBest** — the ports and this base.
+- **[Tom Clay](https://github.com/rexglue/rexglue-sdk)** — the ReXGlue SDK, built on the work of the
+  **[Xenia](https://xenia.jp)** team.
+- **reNut and [masterspike52](https://github.com/masterspike52/reNut)** — reNut's Direct3D-level renderer (reused with its
+  author's permission); reNut's own contributors are credited in [app/README.md](app/README.md).
+- **[StevensND](https://github.com/StevensND/nfsmw-nx)** — nfsmw-nx: the Switch layer of the SDK and much of the method.
+- **[nebadasSwifty](https://github.com/nebadasSwifty/masseffect-nx)** — masseffect-nx.
+- **[hedge-dev](https://github.com/hedge-dev/XenosRecomp)** — XenosRecomp, the Xenos shader translator.
+- **[plume](https://github.com/renderbag/plume)** (from UnleashedRecomp), **[deko3d](https://github.com/devkitPro/deko3d)**
+  and **[uam](https://github.com/devkitPro/uam)** by fincs, with SwitchWakerHD's uam patches.
+- **[devkitPro](https://devkitpro.org) and [switchbrew](https://github.com/switchbrew/libnx)** — devkitA64 and libnx.
+- **[KhronosGroup](https://github.com/KhronosGroup/SPIRV-Cross)** — SPIRV-Cross.
+- The ports whose fixes are here: [renut-nx](https://github.com/ChanseyIsTheBest/renut-nx),
+  [katamari-nx](https://github.com/ChanseyIsTheBest/katamari-nx), [kameo-nx](https://github.com/ChanseyIsTheBest/kameo-nx),
+  [bangaio-nx](https://github.com/ChanseyIsTheBest/bangaio-nx), [pacman-nx](https://github.com/ChanseyIsTheBest/pacman-nx),
+  [keflings-nx](https://github.com/ChanseyIsTheBest/keflings-nx), [sa2-nx](https://github.com/ChanseyIsTheBest/sa2-nx),
+  [futari-nx](https://github.com/ChanseyIsTheBest/futari-nx),
+  [feedingfrenzy-nx](https://github.com/ChanseyIsTheBest/feedingfrenzy-nx), the Halo 3, Viva Piñata, Ridge Racer 6, Sonic &
+  All-Stars Racing Transformed, Blur and Feeding Frenzy 2 ports, [dishonored-nx](https://github.com/cznn999/dishonored-nx)
+  (cznn999), mk9-nx (Thorhax), ds3-nx (VasilkovND) and LostOdysseyRecomp.
+- The other libraries listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-The game follows the Switch's system language (System Settings > System > Language) when it has text in that language,
-and is in American English otherwise. The game has text in English (UK and US), French, French (Canada), German, Spanish,
-Spanish (Latin America), Italian, Dutch, Danish, Polish, Russian and Portuguese (Brazil); the cutscene voices exist in
-English, French, German and Latin American Spanish.
+## Legal
 
-To choose another language, set `LSWTCS_LANGUAGE` in `sdmc:/lotr/env.txt`, for example `LSWTCS_LANGUAGE=fr`. The codes:
-`en` (US), `en-gb`, `fr`, `fr-ca`, `de`, `es`, `es-419`, `it`, `nl`, `da`, `pl`, `ru`, `pt-br`; `auto` follows the
-system. A new release's `env.txt` sets it back to `auto`.
+No affiliation with Microsoft, Nintendo or any game's publisher. This repository contains no game files and no code
+generated from a game. Users must provide their own legally obtained copy, and everything made from it (`app/generated/`,
+the shaders) is made on their own computer. Running homebrew requires custom firmware, which violates Nintendo's ToS and can
+get a console banned — your call.
 
-## Known issues
-
-- **One-frame texture pops** can show now and then.
-- **Large translucent triangles fanning from the centre of the screen** appeared in two early test sessions; a fix for their
-  likely cause is in, and none were seen since.
-- **Some visual glitches remain** in places (reports with captures help).
-- **A rare crash:** one test session (8 December 2026) closed in the game's own memory bookkeeping (a damaged block in its
-  heap); not seen again in the sessions since. The cause is not known yet.
-- **Short stutters on the first visit to a place**, while its shaders are prepared. They are saved on the SD card, so
-  later visits are smoother. The very first launch on a card is the slowest.
-
-## Reporting a problem
-
-The game can write detailed logs that show us what happened:
-
-1. **Turn the logs on:** rename `sdmc:/lotr/env.txt` to `env-play.txt`, then `env-testing.txt` to `env.txt`. You can do it on
-   the Switch, in sphaira's file browser, or on a PC. (On Windows, check the name does not end up as `env.txt.txt`.)
-2. **Play** until the problem happens.
-3. **Close the game** from the HOME menu.
-4. **Zip the newest folder** in `sdmc:/lotr/logs/`.
-5. **Open a [bug report](../../issues/new?template=bug_report.yml)**, fill in the form (handheld or docked, where in the
-   game, what you saw or heard) and attach the zip.
-6. **Turn the logs off:** rename `env.txt` back to `env-testing.txt` and `env-play.txt` back to `env.txt`. The logs take
-   space on the card.
-
-Never send the game's files, saves or keys.
-
-## Performance
-
-What the port does to run on the Switch. Every change was measured on a real Switch; its session and evidence are in
-[docs/progress-log.md](docs/progress-log.md). Much of it comes from the LEGO Star Wars port's runtime.
-
-**Game code (CPU)**
-- Guest memory accessed without `volatile`, with compiler barriers only at guest sync instructions and loop headers.
-- Profile-guided optimisation (GCC), with counts from a play session on an instrumented build; the hottest game functions
-  placed together in the executable.
-- The game's memory copy and some hot functions run as native code.
-
-**Threads**
-- The game's main thread and its audio thread run beside its other threads on separate cores instead of one at a
-  time; with four cores, core 3 takes audio and background work.
-- In handheld the CPU runs at 1785 MHz (the docked clock; it drops back above 70 °C) and memory at 1600 MHz: +30 % frames/s
-  in the open world against 1224 MHz.
-
-**Rendering (OpenGL on Mesa/Nouveau)**
-- The world is drawn once per frame, not once per EDRAM tile; resolves go straight into the stitched target.
-- A draw's preparation is reused while no register changed; unchanged guest pages are not hashed again.
-- The picture is drawn at 5/8 resolution in each direction and scaled up at the end (+7.5 % frames/s against 3/4).
-- The sun's shadow cascades are not drawn (about a third of the open world's draws; +12-16 % frames/s), nor the open
-  world's water reflection render (a smaller second view of the scene each frame; +6 %).
-- Every shader program the game used is saved on the SD card, packed in one file per cache, and the most used ones are
-  prepared again in the background on later boots (the rest when their level loads).
-- The game's file decompression runs as native code (3.2 times faster on the console).
-- The port's own small SD card writes (logs, lists) are batched, so they no longer hold up the GPU.
-
-**Next:** fewer draws, the draw recording moved off the game's threads, and possibly a move from OpenGL to deko3d, the
-Switch's native graphics library.
-
-## Building from source
-
-Only needed to change the code. The build makes Switch code out of your copy of the game. Tested on Windows with
-devkitPro (devkitA64, libnx), CMake and Python 3. In outline:
-
-1. **Generate the game code** from your `default.xex` with XenonRecomp, using [`recomp/`](recomp/)'s configuration, and run
-   the port's passes on it.
-2. **Build Mesa for the Switch** with the LEGO Star Wars port's changes.
-3. **Build the NRO**: `sh tools/build_switch.sh lotr_nro` (CMake project in `source/switch`).
-
-The steps in full: [docs/BUILDING.md](docs/BUILDING.md).
-
-## How to collaborate
-
-- **Test and bring logs:** see [Reporting a problem](#reporting-a-problem).
-- **Change the code:** the end of [docs/progress-log.md](docs/progress-log.md) has the newest state,
-  [docs/07-handoff.md](docs/07-handoff.md) where the work stands, and [docs/04-learnings-and-problems.md](docs/04-learnings-and-problems.md)
-  what worked and what did not.
-- **Coding assistants** start with [CLAUDE.md](CLAUDE.md).
-
-## Credits and licence
-
-Developed by Gabriel B ([g-brrzzn](https://github.com/g-brrzzn)), on the runtime of the LEGO Star Wars: The Complete Saga
-port ([lswtcs-nx](https://github.com/lswtcs-nx/lswtcs-nx), by Tnes and Gabriel B, continuing KingDariusStim's
-[LSWTCS-360-to-Switch-Port](https://github.com/KingDariusStim/LSWTCS-360-to-Switch-Port)). Licence: CC BY-NC-SA 4.0
-([`LICENSE`](LICENSE)); the components it is built on and their licences are in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-**Disclaimer.** This is a fan project, not affiliated with or endorsed by the LEGO Group, Warner Bros., New Line Cinema,
-Middle-earth Enterprises, TT Games, Microsoft or Nintendo. *LEGO The Lord of the Rings*, its logo and its
-content belong to their owners. The repository contains none of the game's data. Use your own legally obtained copy. Made
-by fans, for fans. Thanks for playing.
-
-<br>
-
-<p align="center"><em>One does not simply walk into Mordor.</em></p>
+Source code is provided under the GPL-3.0 License (see [LICENSE](LICENSE)), like the ports it builds on. The SDK keeps its
+BSD-3-Clause license (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).

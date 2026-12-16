@@ -1,157 +1,103 @@
-# Copied from the TCS port (lswtcs-nx), tools/pgo_merge.py, on 30 November 2026; changed: only the stream path in this docstring (LOTR writes sdmc:/lotr/pgo/lotr_<run>.stream).
-"""Turn the console's PGO count streams into .gcda files for the -DLSW_PGO=use build (log93; retargeting since run 96).
+#!/usr/bin/env python3
+"""Profile-guided optimisation, step 2 of 3 (banjo-nx, 2026-10-21; sa2-nx's tools/win/pgo_merge.ps1 in Python, since
+PowerShell scripts do not run on this PC).
 
-The instrumented NRO writes sdmc:/lotr/pgo/lotr_<run>.stream (TCS: sdmc:/lswtcs/pgo) (source/switch/source/lsw_pgo.cpp), one per launch. Copy those
-files to a folder on the PC and run:
+Step 1 is the instrumented NRO (a build folder configured with -DBANJO_PGO=generate), played on the console or in
+Ryujinx: it writes pgo/banjo_pgo_<N>.stream next to the NRO (one per session, app/src/banjo_pgo.cpp). Copy that pgo
+folder to the PC and run this: every session's counts are added into the .gcda files of the profile folder
+(gcov-tool merge-stream), then their summary is filled in (tools/pgo_summary.py: the stream API writes it as zero).
+Step 3: a build folder configured with -DBANJO_PGO=use (and -DBANJO_SWITCH_LTO=ON); docs/pgo-lto.md.
 
-    python tools/pgo_merge.py <folder with the .stream files> [--profile-dir DIR] [--gcov-tool <aarch64-none-elf-gcov-tool>]
+  python tools/pgo_merge.py <folder with the .stream files> [<profile folder>] [--gen-build <ELF/NRO>] [--all]
 
-Each stream holds, per object, a "gcfn" record with the .gcda name the instrumented build computed (its LSW_PGO_DIR, then
-build-pgo's own path, then the object's mangled path) followed by that object's .gcda data. The names are rewritten to start
-with --profile-dir (default private/pp, which must equal the use build's LSW_PGO_DIR), into a copy of the stream in
-<profile-dir>/../pp-streams, which then goes through `gcov-tool merge-stream`. Retargeting matters on Windows: paths past 259
-characters are not written (run 96: 9 of 657 objects under private/pgo/profile), and the compiler would not read them either.
+The profile folder is pgo/ at the root of the repository (the build's BANJO_PGO_DIR): one .gcda per object, named by
+the object's path in the build folder with # for each separator (GCC's names with -fprofile-prefix-path). The streams
+name the files they fill with the profile folder of the PC that built the instrumented NRO: merge on that PC.
+sasrt-nx (2026-11-11, port 81; machine copies in place): an instrumented build with the
+copies in place (CMake SASRT_HOT_IN_PLACE, the Switch's default) names pgo-inplace/ (BANJO_PGO_DIR_IN_PLACE): pass
+that folder as the second argument.
 
-Streams are added together, so run it once per new set of launches, on an empty or deliberately reused profile folder.
-Afterwards each .gcda's object summary is fixed: the stream path leaves runs = 0 and sum_max = 0 (sa2-nx's notes name runs),
-and GCC derives its hot threshold from sum_max. They become runs = <number of streams> and sum_max = the largest arc count of
-all objects. The counts are derived from the game: keep them under private/.
+merge-stream ADDS to .gcda files already there: a second run with the same streams would count them twice, so this
+stops when the profile folder already has .gcda files (move them aside first).
+
+sasrt-nx (2026-11-13; port 122): the folder must hold ONE stream (the training rule: one race) unless --all is given
+(several sessions of the SAME instrumented build), each stream's date is printed, and with --gen-build <instrumented
+ELF or NRO> no stream may be older than that build. sasrt-nx's cycle B of 2026-11-12 reused a run folder that still
+held a stream from another build: both were merged, gcov-tool skipped 383 functions on a cfg_checksum mismatch, about
+90 machine copies lost their hot status and the build measured 1.4 % slower. After a merge, the PGO-use build's log
+should have no "mismatch" line.
 """
-from pathlib import Path
-import argparse, struct, subprocess, sys
+import hashlib
+import os
+import subprocess
+import sys
+import time
 
-GCDA_MAGIC = 0x67636461            # "gcda"
-GCFN_MAGIC = 0x6763666E            # "gcfn": a file name record in a stream
-TAG_OBJECT_SUMMARY = 0xA1000000
-TAG_ARC_COUNTERS = 0x01A10000
-MAX_PATH = 259                     # longest path Windows' C runtime opens without long-path support
-ROOT = Path(__file__).resolve().parents[1]
+TOOL = 'C:/devkitPro/devkitA64/bin/aarch64-none-elf-gcov-tool.exe'
 
 
-def read_u32(data, pos):
-    return struct.unpack_from("<I", data, pos)[0]
-
-
-def gcfn_at(data, p, version):
-    """The name of a gcfn record at p, or None: magic, the stream's version, a length, a NUL-ended .gcda name, then gcda data."""
-    if read_u32(data, p) != GCFN_MAGIC or data[p + 4:p + 8] != version:
-        return None
-    n = read_u32(data, p + 8)
-    raw = data[p + 12:p + 12 + n]
-    if n < 6 or len(raw) != n or not raw.endswith(b".gcda\0") or read_u32(data, p + 12 + n) != GCDA_MAGIC:
-        return None
-    return raw[:-1].decode()
-
-
-def split_stream(data):
-    """Yield (name, gcda bytes) per object: each object's data runs to the next gcfn record (checked as one, not just its magic)."""
-    version = data[4:8]
-    magic = struct.pack("<I", GCFN_MAGIC)
-    marks, p = [], data.find(magic)
-    while p >= 0:
-        name = gcfn_at(data, p, version)
-        if name is not None:
-            marks.append((p, name))
-        p = data.find(magic, p + 1)
-    if not marks or marks[0][0] != 0:
-        raise ValueError("the stream does not start with a gcfn record")
-    for i, (p, name) in enumerate(marks):
-        end = marks[i + 1][0] if i + 1 < len(marks) else len(data)
-        yield name, data[p + 12 + len(name) + 1:end]
-
-
-def retarget(stream, out, profile_dir):
-    """Copy a stream with every .gcda name moved under profile_dir; returns (objects, longest new name)."""
-    data = stream.read_bytes()
-    version = data[4:8]
-    parts, longest = [], 0
-    prefix = str(profile_dir).replace("\\", "/")
-    for name, gcda in split_stream(data):
-        rest = name[name.index("\\"):] if "\\" in name else "/" + name.rsplit("/", 1)[1]
-        new = (prefix + rest).encode() + b"\0"
-        longest = max(longest, len(new) - 1)
-        parts += [struct.pack("<I", GCFN_MAGIC), version, struct.pack("<I", len(new)), new, gcda]
-    out.write_bytes(b"".join(parts))
-    return len(parts) // 5, longest
-
-
-def records(data):
-    """(tag, offset of the payload, payload length) of a .gcda. GCC 12+: lengths in bytes; an all-zero counter block has a
-    negative length and no payload."""
-    pos = 16                        # magic, version, stamp, checksum
-    while pos + 8 <= len(data):
-        tag, length = struct.unpack_from("<Ii", data, pos)
-        if tag == 0:
-            return
-        size = max(length, 0)
-        yield tag, pos + 8, size
-        pos += 8 + size
-
-
-def max_arc_count(path):
-    data = path.read_bytes()
-    best = 0
-    for tag, at, size in records(data):
-        if tag == TAG_ARC_COUNTERS and size:
-            best = max(best, max(struct.unpack_from(f"<{size // 8}q", data, at)))
-    return best
-
-
-def fix_summary(path, runs, sum_max):
-    """The stream path writes the object summary as zeros (no program summary): runs = 0 and sum_max = 0. GCC sets its hot
-    threshold from sum_max (sum_max / hot-bb-count-fraction), so with 0 every block counts as hot. Set runs to the number of
-    streams and sum_max to the largest arc count over all objects, as libgcov's exit path does (it is 32 bits in the file)."""
-    data = bytearray(path.read_bytes())
-    if len(data) < 16 or read_u32(data, 0) != GCDA_MAGIC:
-        return "not a gcda"
-    for tag, at, size in records(data):
-        if tag == TAG_OBJECT_SUMMARY:
-            old_runs, old_max = struct.unpack_from("<II", data, at)
-            if old_runs == 0 and old_max == 0:
-                struct.pack_into("<II", data, at, runs, min(sum_max, 0xFFFFFFFF))
-                path.write_bytes(bytes(data))
-                return "summary set"
-            return f"summary kept (runs {old_runs}, sum_max {old_max})"
-    return "no object summary"
+def source_root_hash(root):
+    """Port 753: the sources' folder as CMake writes it (forward slashes, the drive's letter in upper case), hashed: a
+    profile fits only a build at that path, and the path itself is nobody's business in a public repository."""
+    root = os.path.abspath(root).replace('\\', '/').rstrip('/')
+    return hashlib.sha256((root[:1].upper() + root[1:]).encode('utf-8')).hexdigest()
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("streams", type=Path)
-    ap.add_argument("--gcov-tool", default=r"C:\devkitPro\msys2\opt\devkitpro\devkitA64\bin\aarch64-none-elf-gcov-tool.exe")
-    ap.add_argument("--profile-dir", type=Path, default=ROOT / "private" / "pp")
-    a = ap.parse_args()
-    streams = sorted(a.streams.glob("*.stream"))
-    if not streams:
-        sys.exit(f"no .stream files in {a.streams}")
-    profile_dir = a.profile_dir.resolve()
-    profile_dir.mkdir(parents=True, exist_ok=True)
-    work = profile_dir.parent / (profile_dir.name + "-streams")
-    work.mkdir(exist_ok=True)
-    objects = None
-    for s in streams:
-        moved = work / s.name
-        objects, longest = retarget(s, moved, profile_dir)
-        print(f"{s.name}: {s.stat().st_size / 1048576:.1f} MB, {objects} objects, longest name {longest} characters")
-        if longest > MAX_PATH:
-            sys.exit(f"names past {MAX_PATH} characters: use a shorter --profile-dir (and the same LSW_PGO_DIR)")
-        r = subprocess.run([a.gcov_tool, "merge-stream", str(moved)], capture_output=True, text=True)
-        print(f"  merge-stream exit {r.returncode}")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    args = sys.argv[1:]
+    many = '--all' in args  # port 122
+    args = [a for a in args if a != '--all']
+    gen_build = None
+    if '--gen-build' in args:
+        i = args.index('--gen-build')
+        gen_build = args[i + 1]
+        del args[i:i + 2]
+    streams = args[0]
+    out = os.path.abspath(args[1]) if len(args) > 1 else os.path.join(root, 'pgo')
+    if not os.path.exists(TOOL):
+        sys.exit('gcov-tool not found: ' + TOOL)
+    files = sorted(f for f in os.listdir(streams) if f.startswith('banjo_pgo_') and f.endswith('.stream'))
+    if not files:
+        sys.exit('no banjo_pgo_*.stream in ' + streams)
+    # sasrt-nx (2026-11-13; port 122): one training race, one stream; none older than the instrumented build.
+    for f in files:
+        print('  %s written %s' % (f, time.strftime('%Y-%m-%d %H:%M',
+                                                    time.localtime(os.path.getmtime(os.path.join(streams, f))))))
+    if len(files) > 1 and not many:
+        sys.exit('%d streams in %s: one training race makes one stream, so another is probably left over from an older '
+                 'build (its functions would not match). Keep only this session\'s stream, or pass --all to merge '
+                 'several sessions of the SAME instrumented build' % (len(files), streams))
+    if gen_build:
+        if not os.path.exists(gen_build):
+            sys.exit('--gen-build: no such file ' + gen_build)
+        built = os.path.getmtime(gen_build)
+        old = [f for f in files if os.path.getmtime(os.path.join(streams, f)) < built]
+        if old:
+            sys.exit('stream(s) older than the instrumented build %s (%s): %s' % (
+                gen_build, time.strftime('%Y-%m-%d %H:%M', time.localtime(built)), ', '.join(old)))
+    os.makedirs(out, exist_ok=True)
+    if any(f.endswith('.gcda') for f in os.listdir(out)):
+        sys.exit(out + ' already has .gcda files: move them aside first (merge-stream would add to them)')
+    for f in files:
+        path = os.path.join(streams, f)
+        print('merging %s (%.1f MB)' % (f, os.path.getsize(path) / 1048576.0), flush=True)
+        r = subprocess.run([TOOL, 'merge-stream', path])
         if r.returncode:
-            print(r.stdout[-2000:], r.stderr[-2000:])
-            sys.exit(1)
-    gcdas = sorted(profile_dir.rglob("*.gcda"))
-    sum_max = max((max_arc_count(g) for g in gcdas), default=0)
-    print(f"largest arc count {sum_max}" + (" (clamped to 32 bits)" if sum_max > 0xFFFFFFFF else ""))
-    results = {}
-    for g in gcdas:
-        results.setdefault(fix_summary(g, len(streams), sum_max).split(" (")[0], []).append(g.name)
-    print(f"{len(gcdas)} .gcda files in {profile_dir}")
-    for k, v in results.items():
-        print(f"  {k}: {len(v)} files (e.g. {v[0]})")
-    if objects is not None and len(gcdas) < objects:
-        sys.exit(f"only {len(gcdas)} of {objects} objects written: check the names (gcov-dump -l)")
+            sys.exit('gcov-tool merge-stream failed on ' + path)
+    count = sum(1 for f in os.listdir(out) if f.endswith('.gcda'))
+    if not count:
+        sys.exit('no .gcda file in %s after merging: the streams name another folder (an in-place build\'s name '
+                 'pgo-inplace; merge on the PC that built the '
+                 'instrumented NRO)' % out)
+    r = subprocess.run([sys.executable, os.path.join(root, 'tools', 'pgo_summary.py'), out, str(len(files))])
+    if r.returncode:
+        sys.exit('pgo_summary.py failed')
+    # Port 753: for app/CMakeLists.txt, which stops a BANJO_PGO=use build of sources at another path.
+    with open(os.path.join(out, 'source_root.sha256'), 'w', newline='\n') as f:
+        f.write(source_root_hash(root) + '\n')
+    print('%d session(s) merged into %d file(s) in %s' % (len(files), count, out))
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()
