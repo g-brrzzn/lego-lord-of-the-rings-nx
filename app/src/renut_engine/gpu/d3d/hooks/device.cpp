@@ -164,8 +164,8 @@ constexpr u32 kSideBufferSize = 0x12C0;
 constexpr u32 kDeviceOffsetsMinusOne[] = {21964, 21968, 15340};  // katamari-nx: 21560->21532, 21564->21536, 14936->14912; lotr: Katamari 21532, 21536, 14912
 constexpr u32 kDeviceTypeNoHardware = 2;
 // Copied from the global qword at 0x82DA3478 into every device.
-constexpr u32 kDeviceOffsetGlobalQword = 10880;
-constexpr u32 kGlobalQwordVa = 0x82AD93F8;  // katamari-nx: 0x82DA3478->0x82AD93F8
+constexpr u32 kDeviceOffsetGlobalQword = 11008;  // lotr: Katamari 10880 (the private part's start, unverified)
+constexpr u32 kGlobalQwordVa = 0x82F135D0;  // katamari-nx: 0x82DA3478->0x82AD93F8; lotr: Katamari 0x82AD93F8 (0x00020000527F4000 there)
 // Hardware-path fields: two critical sections, QueryPerformanceFrequency and
 // its reciprocal as floats, and 41 words set to -1.
 constexpr u32 kDeviceOffsetCriticalSection0 = 15348;  // katamari-nx: 14944->14920; lotr: Katamari 14920
@@ -173,7 +173,7 @@ constexpr u32 kDeviceOffsetCriticalSection1 = 15376;  // katamari-nx: 14972->149
 constexpr u32 kDeviceOffsetPerfFrequency = 21992;  // katamari-nx: 21588->21560; lotr: Katamari 21560
 constexpr u32 kDeviceOffsetTitleMinusOne = 22104;  // katamari-nx: 23380->21672; lotr: Katamari 21672
 // Import slot holding the address of the kernel's VdGlobalDevice variable.
-constexpr u32 kVdGlobalDeviceImportSlot = 0x82000750;  // katamari-nx: 0x820007F8->0x82000750
+constexpr u32 kVdGlobalDeviceImportSlot = 0x820005F8;  // katamari-nx: 0x820007F8->0x82000750; lotr: Katamari 0x82000750
 // The device's gamma (+0x3A84 here: red, green, blue, 256 words each) for the display to pick up (StoreGamma; the
 // Swap hook hands it to Video::NoteGameGamma). dmc_devil-nx (527367bb): named once for both (its remap changed the
 // two by hand; this was defined after the Swap hook, which used the literal).

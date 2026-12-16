@@ -80,7 +80,7 @@ constexpr uint64_t TouchBits(u32 offset, u32 size) {
 // (word 3, bit 31 - n) is its chunks, its texture word and the stream words; any other tag the render state's chunks: the
 // bool and integer constants and the register packets (0x2780-0x2A7F) and the private render state (0x2E00-0x2EFF; on
 // title update 3 0x2E04-0x2F07, its CDevice 4 bytes longer from 0x2AC0 and 8 from 0x2E30).
-constexpr uint64_t kStateTagChunks = TouchBits(0x2780, 0x300) | TouchBits(0x2DF4, 0x108);  // katamari-nx: 0x2E00->0x2DF4
+constexpr uint64_t kStateTagChunks = TouchBits(0x2780, 0x300) | TouchBits(0x2F80, 0x140);  // katamari-nx: 0x2E00->0x2DF4; lotr: Katamari 0x2DF4 + 0x108, LOTR's cached states 0x2FCC-0x308F with a margin
 struct FetchTagTable {
   uint64_t chunks[32];
 };

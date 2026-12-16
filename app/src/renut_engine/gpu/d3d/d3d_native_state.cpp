@@ -57,7 +57,7 @@ constexpr u32 kZFilter = 0x2A8A;  // bit 0 mag, 1 min, 2 separate Z filtering (k
 constexpr u32 kViewport = d3d::kDeviceOffsetViewport;  // x, y, width, height, min z, max z, 0 (katamari-nx: 0x3170->0x3160)
 constexpr u32 kVportXScale = 0x2908;
 constexpr u32 kVportZScale = 0x2918;
-constexpr u32 kStreamDeclStrides = 0x2E30;  // u8[16] (katamari-nx: 0x2E40->0x2E30)
+constexpr u32 kStreamDeclStrides = 0x2FE8;  // u8[16] (katamari-nx: 0x2E40->0x2E30); lotr: Katamari 0x2E30, SetStreamSource reads +0x2FE8
 constexpr u32 kVertexDeclaration = d3d::kDeviceOffsetVertexDeclaration;  // katamari-nx: 0x2E30->0x2E24
 constexpr u32 kVertexShader = d3d::kDeviceOffsetVertexShader;  // katamari-nx: 0x31A0->0x3190
 constexpr u32 kPixelShader = d3d::kDeviceOffsetPixelShader;  // katamari-nx: 0x319C->0x318C
@@ -1805,7 +1805,7 @@ namespace {
 
 // Per D3DFORMAT (low 6 bits) its format description; 0xF00 marks a float
 // depth format (word_82005200).
-constexpr u32 kFormatTable = 0x820FA9D0;  // katamari-nx: 0x82005200->0x820FA9D0
+constexpr u32 kFormatTable = 0x82219098;  // katamari-nx: 0x82005200->0x820FA9D0; lotr: Katamari 0x820FA9D0
 // The register packets between RB_COPY_CONTROL and RB_COPY_DEST_INFO.
 constexpr u32 kCopyControl = 0x2A18;
 constexpr u32 kCopyDestInfo = 0x2A24;

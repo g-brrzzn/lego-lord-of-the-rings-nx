@@ -107,3 +107,21 @@ Renut carries these offsets as named constants (`d3d.h`, `d3d_native.h` namespac
 `tools/renut_offset_sites.py` lists them). Katamari moved them from N&B with `tools/renut_device_offsets_katamari.py`
 (a zone table); LOTR needs the same tool with a zone table from Katamari to 2.0.21119.
 
+### Guest data addresses Renut reads
+
+| What | Katamari | LOTR | Evidence |
+| --- | --- | --- | --- |
+| Render / sampler state tables | 0x82AD8E48 / 0x82AD9308 | 0x82F12EF0 / 0x82F133B0 | InitializeApiState walks both |
+| XDK build qword | 0x82AD93F8 | 0x82F135D0 | `00020000527F4000` (2.0.21119), right after the sampler table as in Katamari |
+| VdGlobalDevice import slot | 0x82000750 | 0x820005F8 | the original project's kernel variable table |
+| Format table | 0x820FA9D0 | 0x82219098 | bits per pixel 1, 1, 8, 16, 16, 16, 32, 32 ...; the Resolve body forms it |
+| Full viewport {0, 0, 0xFFFF, 0xFFFF, 0, 1} | 0x820FAEB4 | 0x82219C8C | the only copy in the image; SetSurfaceInfo and BeginTiling form it |
+| XPhysicalAlloc's no-large-pages flag | 0x8315DFE0 | 0x8314E070 | both XPhysicalAlloc forms clear MEM_LARGE_PAGES while it is set |
+| HiZ owner | 0x8315E830 | 0x8314E07C | CreateSurface and D3DResource_Destroy |
+| D3DCAPS9 | 0x820FC1F8 | not found | GetDeviceCaps not found (no 304-byte copy in the D3D range); its hook is unhooked |
+
+Device literals placed by hand: the census / delta private bounds 11008 / 12224 (XDK 2.0.20871's), the stream
+declaration strides +0x2FE8 (SetStreamSource), the global qword's device word +0x2B00 (unverified), the state chunk
+touch range 0x2F80 + 0x140 and render/draw.h's field zones 0x2FA0 / 0x3088 (unverified). Left Katamari's:
+`d.SetQ(0x2E28, ...)` in hooks/device.cpp (between the declaration, +0x1AC, and the cached states, +0x1B8).
+
