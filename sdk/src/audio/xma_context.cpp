@@ -1810,7 +1810,12 @@ uint32_t XmaContext::GetNextPacketReadOffset(uint8_t* buffer, uint32_t next_pack
     if (packet_frame_offset < kBitsPerPacket) {
       return (next_packet_index * kBitsPerPacket) + packet_frame_offset;
     }
-    next_packet_index++;
+    // lotr: a packet with no frame start still belongs to this stream; its next packet is the skip count + 1 further on.
+    // Multi-stream XMA2 shares one buffer between contexts: the next sequential packet is another stream's, the context
+    // gave up the buffer, and LEGO The Lord of the Rings (which refills when every stream is done) stopped its sound and
+    // with it the cutscene clock. 0xFF: no skip count.
+    const uint8_t skip = xma::GetPacketSkipCount(next_packet);
+    next_packet_index += skip == 0xFF ? 1 : uint32_t(skip) + 1;
   }
 
   // 32 is a valid offset: the first frame of the first packet.
