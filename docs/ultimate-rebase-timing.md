@@ -1,0 +1,38 @@
+# Rebase on renut_nx_ultimate_base: timing
+
+A test of the claim that a full rebase of an existing port onto
+[renut_nx_ultimate_base](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_base) with its own method
+(`docs/rebasing-a-port-prompt.md`) takes one day or less. The port here is LEGO The Lord of the Rings (Xbox 360),
+built on XenonRecomp and a runtime taken from the LEGO Star Wars TCS port (Mesa/GL renderer), not on ReXGlue / renut-nx.
+
+Clock: the PC's local time (UTC-03:00). "Active" is working time (reading, writing, deciding, editing); "machine" is
+waiting on the PC (clone, builds, code generation, searches, emulator runs). Each line: time, step, what it took, what
+blocked.
+
+Licence: the base is GPL-3.0 (its SDK part BSD-3-Clause). Any build that links the base's code is GPL-3.0 as a whole,
+so this branch is an experiment: it is not merged anywhere, and whether the port can take GPL-3.0 is a decision outside
+this branch.
+
+## Log
+
+| Time | Step | Active | Machine | Notes |
+|---|---|---|---|---|
+| 2026-12-16 11:14:41 | Start | | | |
+| 11:15 | Clone the base (depth 1, f4ee8fe, ports up to 794-795) | 0:01 | 0:00:18 | 642 MB working tree, 90 MB pack, 24,874 files |
+| 11:20 | Read the method (rebasing prompt, README, docs/README, building.md, xdk-notes) | 0:05 | | The prompt is 666 lines; it names ten more documents (~6,000 lines). Read in part, by need, from here on |
+| 11:20 | First commit: the base's whole tree (ba68164c) | 0:01 | 0:00:30 | `git archive` + `git add -A` lost the 9 FFmpeg configure-made files behind an ignore rule (the prompt warns: port 190); added with `-f`, 24,874 = 24,874 |
+| 11:21 | Host toolchain check | 0:04 | | The base's scripts name its author's PC (`D:/Banjo kazooie port`, VS 18 Build Tools, MSYS2 clang 22). Here: VS 2022 Build Tools (MSVC 14.44), LLVM clang 20.1.8, CMake 4.4, Ninja, devkitA64 GCC 16.1 + libnx + deko3d (inside devkitPro's MSYS2). Python `xxhash` missing (an install: needs approval). A local `out/pc_env_local.bat` stands in for `tools/pc_env.bat` (not tracked) |
+| 11:25 | Host code generator build (`rexglue`, 793 steps, 2 jobs) started | | running | Configures with clang 20 / VS 2022 |
+| 11:21-11:26 | Inventory of the original project while the host builds; game folder of hard links, `app/assets` junction; first LOTR codegen config | 0:05 | | |
+| 11:26 | Host code generator built (`sdk/out/win-amd64/rexglue.exe`) | | 0:05 | Another session was compiling at the same time (2 `cc1plus`), 4 GB RAM free |
+| 11:27 | First code generation of LOTR with the base's generator | 0:01 | 0:00:03 | 2 errors, one cause: 0x82793808, a function reached only by tail jumps (`config/renut_funcs.toml`) |
+| 11:28 | Code generation again | | 0:00:17 | 357 files, 186 MB, no other error. XenonRecomp needed 55 bound fixes, 155 switch tables and an invalid-word list for the same executable; the base's generator needed one line |
+| 11:28 | Katamari's per-game lists emptied (`hand.txt`, `localized*.txt`, `prefetch_ahead.txt`, `silent_stores.txt`, `indirect_*.txt`, `hot_edges.txt`, `hot_functions.txt`: 5,358 entries at Katamari's addresses) | 0:02 | | |
+| 11:28 | `tools/post_codegen.py` in full started | | running | ~119 steps |
+| 11:28-11:37 | D3D hooks at LOTR's addresses (XDK 2.0.21119, no table in the base) | 0:09 | | The base's signature tables (2.0.5632, 6274, 6534) place 125 of 323 hooks exactly (getters mostly). LOTR's render and sampler state tables (0x82F12EF0, 0x82F133B0, found from the matched getters' pointers) place all 222 state accessors by index: 121 agree with the signatures, 0 disagree. Of the other 97: kernel-import callers (VdSwap, VdInitializeRingBuffer, VdShutdownEngines, VdInitializeEngines) and the device init's call graph place 16 more; a link-order + size aligner proposes the rest (one of its proposals, XenonGpu_Initialize, was wrong: checked by the import) |
+| 11:37-11:48 | D3D hooks continued (call graph: Direct3D_CreateDevice allocates 24,704 bytes, InitializeApiState walks the render-state table, CreateTexture/Surface, SetTexture, SetDepthStencilSurface, SetShaderGPRAllocation); hooks of the base's game layer checked against LOTR's 52,395 functions: 20 of 369 hooked addresses are real functions here (17 in the D3D hook tree, off while `KATAMARI_RENUT_HOOKS` is off; 2 Katamari game hooks in `cvar_menu.cpp` and `env_map_pool.cpp`, put behind `KATAMARI_GAME_HOOKS`, off; 1 in `widescreen.cpp`, a Renut hook) | 0:11 | | |
+| 11:47 | `tools/post_codegen.py` finished | | 0:19:30 | 71 steps run, exit 0, 373 files. The machine was shared with another port session's compiles |
+| 11:48 | PC build (`BANJO_RENUT_RENDERER=OFF`: the SDK's emulated Xenos GPU on D3D12/Vulkan, no D3D hook) started, 2 jobs | | running | The PC build needs no hook at LOTR's addresses: the first boot test of code generation and kernel |
+| 11:52 | PC build stopped at step 856 of 1,185: no host `glslangValidator` (the native renderer's EDRAM shaders are compiled at build time) | | 0:04 | `tools/build_glslang.bat` names the author's `pc_env.bat`; this PC's form built it in 19 s |
+| 11:55 | PC build again. Its first step re-ran code generation and `post_codegen.py` (the CMake rule in `app/CMakeLists.txt` re-runs both when an input of `codegen.d` is newer than the stamp: the manual run at 11:28 wrote no stamp) | | running | The 19.5 minutes of the manual post-codegen run were spent twice: run the first codegen through the build, not by hand |
+| 11:48-11:56 | Hooks: draws, clears, resolve, shader and declaration setters, resource AddRef / Release / Destroy placed by callers and fields (`tools/renut_hook_remap_lotr.py` written and run: 278 hooks moved, 45 unhooked). The device layout is XDK 2.0.20871's (asura-nx) with Katamari's literals in about 100 distinct offsets over 20 files still to move | 0:08 | | The approvals for `xxhash` and a SPIRV-Cross clone were asked (Switch shader chain) |

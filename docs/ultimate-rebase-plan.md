@@ -1,0 +1,109 @@
+# LOTR on the ultimate base: the rebase plan and inventory
+
+The method is the base's `docs/rebasing-a-port-prompt.md`: the branch starts as the base's whole tree, and only what
+LEGO The Lord of the Rings needs is grafted onto it. Timing: `docs/ultimate-rebase-timing.md`.
+
+## Inputs (the prompt's placeholders)
+
+| Placeholder | Here |
+|---|---|
+| `<GAME>` | LEGO The Lord of the Rings (Xbox 360) |
+| `<SHORT>` | `lotr` |
+| `<PORT_DIR>` | the original project, its `main` branch (read from git objects only; its working tree belongs to another session) |
+| `<SHIPPED>` | `main`, release 0.1.1 (`080879f`, build 280) |
+| `<WORKTREE>` | this worktree, branch `claude/ultimate-rebase-9e92ae` (not a new `ultimate` branch: this session works in its own branch only) |
+| `<TITLE_ID>` | `5752081D` |
+| `<XDK>` | D3D9 2.0.21119 (`tools/xex_info.py`: every library at 21119, LIBCMT 2.0.11886, compiler 16.0.11886). Not LTCG-linked D3D (`D3D9`, not `D3D9LTCG`) |
+| `<GAME_FILES>` | a folder of hard links (`default.xex`, `GAME.DAT`, `GAME0-4.DAT`) to the original project's emulator SD copy; `app/assets` is a junction to it |
+| `<UPDATE_AND_DLC>` | none |
+| `<REFERENCE_NRO>` | the 0.1.1 release's `lotr.nro` (build 280) |
+| `<PLAYER_FILES>` | `sdmc:/switch/lotr/lotr.nro`; the game files and `env.txt` in `sdmc:/lotr/` |
+| `<SD_FOLDER>`, `<CONSOLE_IP>` | not used: no console in this session |
+| `<RYU_FROM>` | the original project's `private/emu/ryubing-1.3.3/portable` (Ryubing 1.3.3) |
+| `<RYU_NEW>` | a copy of it with the game files hard-linked (made at the emulator step) |
+| `<PORT_DOCS>` | `docs/00-09`, `docs/progress-log.md`, `docs/BUILDING.md` of the original project |
+| `<PORT_INSTALLER>` | none |
+| `<BASE_DIR>` | a depth-1 clone of the base at `f4ee8fe` (2026-12-15, ports up to 794-795) |
+
+## Where this project differs from the method's assumptions
+
+The method is written for ports that already stand on ReXGlue and Renut (renut-nx, banjo-nx, katamari-nx or the base's
+ancestors). LOTR does not:
+
+| The method assumes | LOTR has | Consequence |
+|---|---|---|
+| ReXGlue code generation (`rexglue codegen`, `renut_config.toml`, post-codegen passes) | XenonRecomp (`recomp/lotr_locals.toml`, `recomp/switches.toml`) and the TCS port's own Python passes (`tools/passes/`) | No config carries over as text. The game is generated anew with the base's generator; XenonRecomp's function bounds and 155 switch tables are evidence only, used where the base's analysis goes wrong |
+| Renut: a Direct3D-level renderer hooked at the game's D3D library functions | the TCS runtime's GPU emulation: the game's own D3D runs and writes PM4 packets into its ring; the runtime walks the ring and replays it on OpenGL (Mesa / Nouveau) | Every renderer piece of the original project is left behind. The base's ~320 D3D hooks have to be bound at LOTR's addresses at an XDK (2.0.21119) the base has no signature table for (it has 2.0.5632, 6274, 6534, 11164; notes for 20209 and 20871) |
+| A Xenia-derived kernel (ReXGlue's xboxkrnl / xam) | the TCS runtime's own kernel stubs (`kernel_stubs.cpp`, 823 KB, plus LOTR's 14 extra imports) | The kernel work is left behind in favour of the base's form; each LOTR kernel fix is checked against it at run time |
+| Lineage shared with the base | none: no base row, credit or file mentions LOTR or TCS | Nothing of LOTR is in the base already; nothing of the base came from LOTR |
+
+## Inventory
+
+### a. LOTR's own layer: grafted, re-expressed on the base
+
+| Piece (original) | On the base | State |
+|---|---|---|
+| Code generation config (`recomp/*.toml`) | `app/renut_config.toml` + `app/config/renut_funcs.toml` + `app/overrides.toml`, written anew | first form written (no per-game diet audits yet) |
+| Title ID, executable, game folder | `app/assets` junction; tomls | |
+| D3D library at LOTR's addresses | the base's hook files bound at LOTR's addresses (the device layout in `d3d.h` for 2.0.21119) | |
+| Game fixes from `lotr_game_hooks.inc` that are real fixes, not prints: the XDK memset's lost tail (a XenonRecomp fall-through bug) | checked against the base's generator first; grafted only if the base's code shows the same fault | |
+| The game's language from the Switch's (build 280, `LSWTCS_LANGUAGE`) | the base's own language key if it has one, else grafted | |
+| "Xbox 360" text patch in the game's language table (build 268) | game-specific enhancement; grafted after the game runs | |
+| Game-specific natives (`native_lz2k.cpp`, the game's LZ2K decompressor; `inflate_offturn.cpp`) | speed work: step 7, after the game runs, each against the base's machine copies | |
+| Player's install (`sdmc:/switch/lotr/lotr.nro`, `sdmc:/lotr/env.txt`) | the base's NRO name and toml under the same folder | |
+
+### b. General work the base already has in some form (left behind)
+
+To be filled as each is checked; the original's fixes 1-15 in `docs/04-learnings-and-problems.md` are mostly here:
+static TLS block, thread ids, infinite waits, heap size from `MmQueryStatistics`, XMA MMIO and multi-stream XMA,
+occlusion queries, memexport copies, 3D textures, resolve exponent bias, the 7e3 format: kernel, XMA and GPU work that
+the base does in its own (Xenia-derived) kernel and in Renut.
+
+### c. General work the base has in no form
+
+| Piece | Decision |
+|---|---|
+| The OpenGL / Mesa renderer, its Mesa patches, the ring walker, the GL shader cache | left behind: the base renders with Renut on deko3d |
+| The TCS runtime's kernel, VFS, save, audio, input | left behind for the base's forms |
+| The original's console A/B harness (`LSWTCS_ABCYCLE`, state letters), `tools/stage_console.py` | left behind: the base has its own in-run A/B targets |
+
+### The base's Katamari layer (taken out)
+
+`app/renut_config.toml`'s Katamari lists, `app/config/renut_funcs.toml`, `app/overrides.toml`: replaced. The rest of the
+list in the prompt's step 1 follows as the build needs it.
+
+## Renut at LOTR's Direct3D (XDK 2.0.21119, not LTCG)
+
+### Hook placement so far (`out/sig/`, not committed: working files)
+
+| Source | Hooks placed |
+| --- | --- |
+| The base's signature tables (`tools/xdk_sigmatch.py find`, 2.0.5632 / 6274 / 6534 / 11164) | 125 of 323, exact |
+| LOTR's render and sampler state tables (0x82F12EF0, 0x82F133B0) paired by index with Katamari's | 222 accessors; 121 agree with the signatures, 0 disagree |
+| Kernel-import callers and the device creation's call graph | 31 (Swap, SetRingBufferParameters, Uninitialize, XenonGpu_Initialize, CreateDevice, InitializePresentationParameters, InitializeApiState, CreateTexture, CreateSurface, SetTexture, SetDepthStencilSurface, ...) |
+| Link order + size against Katamari, checked by the fields each function writes | SetVertexDeclaration 0x82D0DAA8, SetVertexShader 0x82D0D890, SetPixelShader 0x82D0D688, CreateVertexDeclaration 0x82D0DBB0, SetIndices 0x82D06C90, UnsetAll 0x82D0AA08, Set{Vertex,Pixel}ShaderConstantB 0x82D0D490 / 0x82D0D4F0, BlockUntilIdle 0x82D10070, InsertCallback 0x82D100E8, BeginRingBig 0x82D0FFF8, KickOff 0x82D0FDC0 (candidates, not yet in the hook files) |
+
+Still without a LOTR address (about 50): the draws (DrawVertices / DrawIndexedVertices candidates 0x82D12DA8 / 0x82D131C0,
+both reading the dirty masks and the packets), BeginVertices, DrawVerticesUP, ClearF, Clear, Resolve, Present (no direct
+caller here: the game calls Swap), Begin/EndTiling, SetPredication, the resource functions (Destroy, AddRef, Release,
+the locks, the surface descriptions, the layouts), CreateVertexBuffer / IndexBuffer, CreateVertexShader,
+XGRegisterVertexShader, GetDeviceCaps, SynchronizeToPresentationInterval.
+
+### The device layout
+
+LOTR's device is the layout `docs/xdk-notes.md` gives for XDK 2.0.20871 (asura-nx), checked field by field on LOTR's own
+setters: allocation 0x6080 (Direct3D_CreateDevice 0x82D0AD38: 24,704 bytes, 128 aligned); vertex declaration 0x2FD0
+(SetVertexDeclaration); index buffer 0x320C (SetIndices); render targets 0x3210 and depth 0x3220 (SetRenderTarget,
+SetDepthStencilSurface); stream strides 0x3268 (SetStreamSource); pixel / vertex shader 0x330C / 0x3310; viewport
+0x32E0 and scissor 0x32FC (SetScissorRect); predication 0x331C, RunPredicationState 0x3320, 0x3324; tiling surfaces
+0x3330; `kDeviceDeclarationOffset` 0x3118 (InitializeApiState). Below 0x2A80 the fields are Katamari's (packets 0x2880,
+0x28C4, 0x28DC, 0x2934, 0x2940). From the fence block on, LOTR is Katamari + 0x80: the completed-fence word 0x2B10, the
+fence tag 0x2B1C (BlockOnFence 0x82D0E980), the creation thread 0x2B08, tile / run predication 0x2B34 / 0x2B38, the flag
+bytes 0x2B3C-0x2B3F. Above 0x3400 the shifts grow (command buffer 0x3660, the presentation surfaces 0x3B7C-0x3B84, the
+fence ring 0x55B4 / 0x5CD8 / 0x5F48 in KickOffSegment): each needs its reader.
+
+Renut carries these offsets as named constants (`d3d.h`, `d3d_native.h` namespace `off`) and as literals in about
+20 files (backend/queued.cpp's census bounds, render/draw.h's field zones, me/banjo_d3d_census.h, hooks/device.cpp, ...;
+`tools/renut_offset_sites.py` lists them). Katamari moved them from N&B with `tools/renut_device_offsets_katamari.py`
+(a zone table); LOTR needs the same tool with a zone table from Katamari to 2.0.21119.
+
