@@ -32,6 +32,9 @@
 
 extern "C" {
 #include "util/u_math.h"
+// lotr: <windows.h> (an MSVC-target host build) defines near and far, names this file uses.
+#undef near
+#undef far
 }
 
 namespace nv50_ir {

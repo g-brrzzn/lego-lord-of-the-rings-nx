@@ -119,7 +119,8 @@ exp2(double d)
 /*
  * signbit() is a macro on Linux.  Not available on Windows.
  */
-#ifndef signbit
+// lotr: not in C++ with the MSVC library, where std::signbit is a function (an MSVC-target host build of uam).
+#if !defined(signbit) && !(defined(_MSC_VER) && defined(__cplusplus))
 #define signbit(x) ((x) < 0.0f)
 #endif
 
