@@ -49,6 +49,7 @@ uint32_t Load32(const uint8_t *base, uint32_t va) {
 
 }  // namespace
 
+#if KATAMARI_GAME_HOOKS  // Beautiful Katamari's address: off in this game
 REX_HOOK_RAW(sub_822EDC90) {
   if (ctx.r3.u32 == kGameCount && ctx.r4.u32 == kEntrySize) {
     ctx.r3.u64 = kCount;
@@ -56,7 +57,9 @@ REX_HOOK_RAW(sub_822EDC90) {
   }
   __imp__sub_822EDC90(ctx, base);
 }
+#endif
 
+#if KATAMARI_GAME_HOOKS  // Beautiful Katamari's address: off in this game
 REX_HOOK_RAW(sub_822DA088) {
   __imp__sub_822DA088(ctx, base);
   const uint32_t pool = Load32(base, kEnvMapPool);
@@ -68,3 +71,4 @@ REX_HOOK_RAW(sub_822DA088) {
     RNUT_WARN("Shared environment maps: only {} of {} left", free, kCount);
   }
 }
+#endif

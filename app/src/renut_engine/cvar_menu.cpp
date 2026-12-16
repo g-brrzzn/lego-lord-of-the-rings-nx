@@ -448,6 +448,7 @@ void pauseMenu_RestoreSel(PPCRegister& r4) {
 // Override: per-item label callback (sub_8258E8F8)
 //   a1 = r3 (context), a2 = r4 (item index), a3 = r5 (item XUI object)
 // =============================================================================
+#if KATAMARI_GAME_HOOKS  // Beautiful Katamari's address: off in this game
 REX_HOOK_RAW(sub_8258E8F8) {
   const uint32_t index = ctx.r4.u32;
   const uint32_t itemObj = ctx.r5.u32;
@@ -462,11 +463,13 @@ REX_HOOK_RAW(sub_8258E8F8) {
 
   __imp__sub_8258E8F8(ctx, base);
 }
+#endif
 
 // =============================================================================
 // Override: selection/dispatch callback (sub_8258E008)
 //   a1 = r3 (pause object), a2 = r4 (message source), a3 = r5, a4 = r6
 // =============================================================================
+#if KATAMARI_GAME_HOOKS  // Beautiful Katamari's address: off in this game
 REX_HOOK_RAW(sub_8258E008) {
   const uint32_t pauseObj = ctx.r3.u32;
   const uint32_t source = ctx.r4.u32;
@@ -511,6 +514,7 @@ REX_HOOK_RAW(sub_8258E008) {
 
   __imp__sub_8258E008(ctx, base);
 }
+#endif
 
 // =============================================================================
 // Frame tick (called once per frame from fpsCount_hook). Applies a deferred
@@ -555,6 +559,7 @@ void pauseSection_InjectTab() {
 // For our section, temporarily borrow section 0's icon (the game-settings gear)
 // so the original code loads a valid, already-preloaded icon.
 // -----------------------------------------------------------------------------
+#if KATAMARI_GAME_HOOKS  // Beautiful Katamari's address: off in this game
 REX_HOOK_RAW(sub_8258D3A8) {
   const uint32_t tabPos = ctx.r4.u32;
   const uint32_t idAddr = kSectionArray + tabPos * 4;
@@ -566,6 +571,7 @@ REX_HOOK_RAW(sub_8258D3A8) {
   }
   __imp__sub_8258D3A8(ctx, base);
 }
+#endif
 
 // -----------------------------------------------------------------------------
 // Override: section title text setter (sub_825A7CF0)
@@ -573,6 +579,7 @@ REX_HOOK_RAW(sub_8258D3A8) {
 // For our section, set the title to "reNut Settings".
 // -----------------------------------------------------------------------------
 #if 0  // banjo-nx (2026-10-29): sub_825A7CF0 does not exist on title update 3 (inlined); see pauseSection_InjectTab.
+#if KATAMARI_GAME_HOOKS  // Beautiful Katamari's address: off in this game
 REX_HOOK_RAW(sub_825A7CF0) {
   const uint32_t pauseObj = ctx.r3.u32;
   const uint32_t tabPos = ctx.r4.u32;
@@ -594,6 +601,7 @@ REX_HOOK_RAW(sub_825A7CF0) {
   __imp__sub_825A7CF0(ctx, base);
 }
 #endif
+#endif
 
 // -----------------------------------------------------------------------------
 // Override: section switch / setMode (sub_8258D038)
@@ -601,6 +609,7 @@ REX_HOOK_RAW(sub_825A7CF0) {
 // Selecting our section builds the cvar list as its content; leaving it clears
 // cvar display so the real section builders run normally.
 // -----------------------------------------------------------------------------
+#if KATAMARI_GAME_HOOKS  // Beautiful Katamari's address: off in this game
 REX_HOOK_RAW(sub_8258D038) {
   const uint32_t pauseObj = ctx.r3.u32;
   const uint32_t mode = ctx.r4.u32;
@@ -618,6 +627,7 @@ REX_HOOK_RAW(sub_8258D038) {
   g_cvarMenuOpen = false;  // a normal section owns the content list again
   __imp__sub_8258D038(ctx, base);
 }
+#endif
 
 // -----------------------------------------------------------------------------
 // Override: pause input handler (sub_8258C948)
@@ -628,6 +638,7 @@ REX_HOOK_RAW(sub_8258D038) {
 // the call so "activate" routes to sub_8258E008 (our toggle). We restore mode 8
 // afterward unless the call itself switched sections (LEFT/RIGHT nav).
 // -----------------------------------------------------------------------------
+#if KATAMARI_GAME_HOOKS  // Beautiful Katamari's address: off in this game
 REX_HOOK_RAW(sub_8258C948) {
   const uint32_t pauseObj = ctx.r3.u32;
   const uint32_t source = ctx.r4.u32;
@@ -683,3 +694,4 @@ REX_HOOK_RAW(sub_8258C948) {
   }
   __imp__sub_8258C948(ctx, base);
 }
+#endif
