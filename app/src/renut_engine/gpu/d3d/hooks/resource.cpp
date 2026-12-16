@@ -1903,7 +1903,7 @@ u32 AddRefResource(u32 resource) {
 
 BANJO_RENUT_HOOK(sub_82D0C6A0, D3DDevice_CreateSurface_hook);  // D3DDevice_CreateSurface  // katamari-nx: N&B sub_8263EB88, D3DDevice_CreateSurface: InitializePresentationParameters calls it twice for the auto surfaces, as N&B's; sig 0.61/0.41  // lotr: Katamari sub_824D23F8
 BANJO_RENUT_HOOK(sub_82D122A0, D3DResource_Destroy_hook);  // D3DResource_Destroy  // katamari-nx: N&B sub_821D7A00, D3DResource_Destroy: HiZ owner 0x8315E830 (N&B 0x82E108A0), VdGlobalDevice record 0x82000750; sig 0.59/0.33  // lotr: Katamari sub_824DB028
-BANJO_RENUT_HOOK(sub_82D15950, D3D_UnlockResource_hook);  // D3D_UnlockResource  // katamari-nx: N&B sub_8263D360, D3D_UnlockResource: sig 0.61/0.26  // lotr: Katamari sub_824DB448
+BANJO_RENUT_UNHOOKED_HOOK(sub_82D15950, D3D_UnlockResource_hook);  // D3D_UnlockResource  // katamari-nx: N&B sub_8263D360, D3D_UnlockResource: sig 0.61/0.26  // lotr: Katamari sub_824DB448; unhooked: LOTR's sub_82D15950 reads f1, not the unlock
 BANJO_RENUT_UNHOOKED_HOOK(sub_824DB7B0, D3DVertexBuffer_Unlock_hook);  // D3DVertexBuffer_Unlock  // katamari-nx: N&B sub_8263D638, signature 1.00 (next 0.72)  // lotr: Katamari sub_824DB7B0, no LOTR address
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D0700, D3DSurface_UnlockRect_hook);  // D3DSurface_UnlockRect  // katamari-nx: N&B sub_8263ED78, signature 1.00 (next 0.81)  // lotr: Katamari sub_824D0700, no LOTR address
 BANJO_RENUT_UNHOOKED_HOOK(sub_824DB210, LockResource_hook);  // D3D_LockResource  // katamari-nx: N&B sub_8263D060, D3D_LockResource: VdGlobalDevice record 0x82000750 twice (N&B 0x820007F8); sig 0.65/0.30  // lotr: Katamari sub_824DB210, no LOTR address
@@ -1941,7 +1941,7 @@ BANJO_RENUT_HOOK(sub_82D0C580, D3DDevice_CreateTexture_hook);  // D3DDevice_Crea
 BANJO_RENUT_HOOK(sub_82D0BFF8, SetTextureHeader_hook);  // D3D_SetTextureHeader  // katamari-nx: N&B sub_8225C878, signature 0.91 (next 0.25)  // lotr: Katamari sub_824D1B18
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D09C8, FindTextureSize_hook);  // D3D_FindTextureSize  // katamari-nx: N&B sub_82255DC0, signature 0.98 (next 0.45)  // lotr: Katamari sub_824D09C8, no LOTR address
 BANJO_RENUT_HOOK(sub_82CF8D68, GetMaxMipLevels_hook);  // D3D_GetMaxMipLevels  // katamari-nx: N&B sub_8263DC20, signature 1.00 (next 0.21)  // lotr: Katamari sub_824D0820
-BANJO_RENUT_HOOK(sub_82CF8BA8, GetTextureDimensions_hook);  // D3D_GetTextureDimensions  // katamari-nx: N&B sub_821D7010, signature 1.00 (next 0.23)  // lotr: Katamari sub_824D0650
+BANJO_RENUT_UNHOOKED_HOOK(sub_82CF8BA8, GetTextureDimensions_hook);  // D3D_GetTextureDimensions  // katamari-nx: N&B sub_821D7010, signature 1.00 (next 0.23)  // lotr: Katamari sub_824D0650; unhooked: LOTR's sub_82CF8BA8 fills a 32-byte header, not GetTextureDimensions
 BANJO_RENUT_UNHOOKED_HOOK(sub_8263DCA8, GetGpuTextureDimensions_hook);  // D3D_GetGpuTextureDimensions  // katamari-nx: not hooked (D3D_GetGpuTextureDimensions: its best match sub_824D0650 is GetTextureDimensions' (1.00))
 BANJO_RENUT_HOOK(sub_82CF8CD0, BlockSizeOfGpuFormat_hook);  // D3D_BlockSizeOfGpuFormat  // katamari-nx: N&B sub_821D70A8, signature 1.00 (next 0.26)  // lotr: Katamari sub_824D0788
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D08A8, AlignTextureDimensions_hook);  // D3D_AlignTextureDimensions  // katamari-nx: N&B sub_821D7140, signature 1.00 (next 0.29)  // lotr: Katamari sub_824D08A8, no LOTR address
