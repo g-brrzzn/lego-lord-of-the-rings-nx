@@ -741,10 +741,10 @@ BANJO_RENUT_UNHOOKED_HOOK(sub_821E17C0, D3DDevice_EndTiling_hook);  // D3DDevice
 // the targets at TilingSurfaces +0x31B0, where the zones put N&B's fields; the game calls it at 0x8271E62C) and
 // EndTiling (sub_824F0150: sig 0.66/0.36, resolves through Resolve sub_824F12B8; called at 0x8272F2E0..0x8272F384),
 // with their full arguments read from the registers (the float argument takes r8's place: ClearStencil is r9).
-BANJO_RENUT_UNHOOKED_HOOK_RAW(sub_824EFBC8) {  // lotr: Katamari sub_824EFBC8, no LOTR address
+BANJO_RENUT_HOOK_RAW(sub_82D14FC8) {  // lotr: Katamari sub_824EFBC8; LOTR's BeginTiling by body: stores Count at +0x3344 (Katamari +0x31C4, zone +0x180), r4-r7, f1, r9 as Katamari's; called at 0x825723A8
   BeginTilingImpl(ctx.r3.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r4.u32, float(ctx.f1.f64), ctx.r9.u32);
 }
-BANJO_RENUT_UNHOOKED_HOOK_RAW(sub_824F0150) {  // lotr: Katamari sub_824F0150, no LOTR address
+BANJO_RENUT_HOOK_RAW(sub_82D15338) {  // lotr: Katamari sub_824F0150; LOTR's EndTiling by body: reads the count at +0x3344, resolves each tile through Resolve 0x82D17378; called at 0x825723C8
   ctx.r3.u64 = EndTilingImpl(ctx.r3.u32, true, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, float(ctx.f1.f64),
                              ctx.r9.u32, ctx.r10.u32);
 }
