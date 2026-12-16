@@ -1,2 +1,12 @@
-# LOTR: function boundaries and jump tables found by the analysis tools, each with its evidence (none yet).
+# LOTR: function boundaries and jump tables found by the analysis tools, each with its evidence (tools/built_ptr_scan.py).
 [functions]
+
+# Code pointers into unclaimed gaps, built in code (lis/addi) and no translated function starts there; each begins right
+# after an unconditional branch. 0x824D4410 is the constructor __ehvec_ctor (0x82C869B0) calls through CTR at start:
+# the first PC run stopped on it ("Call to invalid or unregistered function at guest address 0x824D4410").
+"0x8247E088" = { }  # built at 0x824847A0
+"0x82482D18" = { }  # built at 0x82484764
+"0x824D4410" = { }  # built at 0x824D4AE4
+"0x8256A688" = { }  # built at 0x8256D4B0
+"0x8261D338" = { }  # built at 0x8266FC3C
+"0x8262C448" = { }  # built at 0x8266FD68
