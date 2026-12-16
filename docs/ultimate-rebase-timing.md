@@ -50,4 +50,4 @@ this branch.
 | 12:45-14:50 | Pause (session limit): not counted | | | |
 | 14:50 | The PC link's 11 missing symbols: Katamari's video hooks (`katamari_wmv_ffmpeg.cpp`, behind `KATAMARI_GAME_HOOKS` now) and renderer-only code (`display_sync`, `frame_stats`, `SmaaPerMode`) called from shared files, so a `RENUT=OFF` build does not link. The PC build is made with `RENUT=ON` instead | 0:03 | | |
 | 14:53 | `RENUT=ON` configure: needs Python `xxhash` (installed, approved), then the DXC binaries XenosRecomp links (`dxc-bin`: the base's submodule, its `bin/x64` and `lib/x64` are ignored by git and absent from the base's repository) | 0:06 | | renderbag/dxc-bin cloned (approved), its Windows files copied (Microsoft-signed); SPIRV-Cross cloned for the Switch tools (approved) |
-| 15:00 | PC build with Renut started | | running | |
+| 14:58 | PC build with Renut started | | running | |
