@@ -125,3 +125,26 @@ declaration strides +0x2FE8 (SetStreamSource), the global qword's device word +0
 touch range 0x2F80 + 0x140 and render/draw.h's field zones 0x2FA0 / 0x3088 (unverified). Left Katamari's:
 `d.SetQ(0x2E28, ...)` in hooks/device.cpp (between the declaration, +0x1AC, and the cached states, +0x1B8).
 
+## Changes to the base's own code for LOTR
+
+| Where | Change | Why |
+|---|---|---|
+| `sdk/src/system/thread_state.cpp` | each guest thread's first frame 16 bytes under the stack base, with a zero back chain | LOTR walks its own back chain at static initialisation (0x8242C268) until a 0 or -1 link; from the stack base the walk read the guard page |
+| `app/src/renut_engine/gpu/guest/guest_records.cpp` | `renut_early_physical_mb` 10 by default (port 679) | LOTR's memory setup leaves 8 MiB of guest physical memory before CreateDevice |
+| `shader_common.h` | `RENUT_VERTEX_INPUTS_POSITION5_7` 1 (asura-nx) | a LOTR vertex shader reads POSITION5-7 |
+| `backend/queued.cpp` | 40 read chunks in the device delta | XDK 2.0.20871's device layout |
+| `hooks/device.cpp`, `hooks/resource.cpp` | GetCurrentThreadId 0x82CFE900, XMemFree 0x82572AB0 | Renut's imports of game functions |
+| `hooks/shader.cpp` | CreateVertexShader 0x82D0E198, CreatePixelShader 0x82D0DF70, XGRegisterVertexShader 0x82D0E0A0, XGRegisterPixelShader 0x82D0D650, placed by body | the signature tables have no 2.0.21119; 0x82CFEC50 (the signature's CreatePixelShader) is an allocator |
+| `app/overrides.toml` | 6 code pointers built in code, 108 vtable and data pointers into untranslated gaps | `tools/built_ptr_scan.py`, `tools/pointer_audit.py` (its module table set to LOTR's image and code range) |
+| `katamari_wmv_ffmpeg.cpp`, `cvar_menu.cpp`, `env_map_pool.cpp` | Katamari's game hooks behind `KATAMARI_GAME_HOOKS` (off) | their addresses are Katamari's |
+
+## Not carried over (yet)
+
+- 41 of the base's D3D hooks have no LOTR address (`BANJO_RENUT_UNHOOKED_HOOK`, `no LOTR address` in the comment): the
+  fence and lock families, `GetDeviceCaps`, `SetTexture`, `CreateVertexBuffer` / `CreateIndexBuffer`,
+  `SynchronizeToPresentationInterval`, the surface and texture getters. `Present` stays off: LOTR swaps without it.
+- Six device literals and two guest data addresses unverified (`d.SetQ(0x2E28, ...)`, `kDeviceCapsVa`, two census
+  bounds marked in the layout section).
+- The original's game-side fixes and enhancements (section a): none grafted yet.
+- A `RENUT=OFF` PC build does not link: shared files call renderer-only code; the PC build is made with Renut on.
+- The Switch build and its shader package: not made.

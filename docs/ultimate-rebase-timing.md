@@ -41,11 +41,6 @@ this branch.
 | 12:01-12:20 | Guest data addresses placed (format table, full viewport, XDK qword, VdGlobalDevice slot, large-page flag); argument registers of 56 moved hooks compared with their handlers: 48 fit, 5 wrong placements unhooked (KickOffSegment, UnlockResource, GetTextureDimensions, CreatePixelShader, CleanupGprAllocationSetup), 3 take one argument more that the handler ignores | 0:19 | 0:20 (fresh codegen + one `post_codegen.py`) | |
 | 12:21 | PC build (`RENUT=OFF`) third start, no codegen step this time | | running | Session stopped here (usage limit) |
 
-## Where it stands
-
-- Active work about 1:00, machine waiting about 0:50, from 11:14 to 12:21.
-- Not reached: a PC boot, a Switch build, an emulator run. The Switch build cannot be configured on this PC yet: it needs the deko3d host tools (`tools/deko3d_build_tools.sh`: a SPIRV-Cross source and MSYS2 clang64, neither here), Renut's shader cache from a PC build with `RENUT=ON`, and a shader package of LOTR's shaders (they are in GAME*.DAT; the base's extractors read Katamari's files), which needs Python `xxhash`.
-- Next steps in order: finish the `RENUT=OFF` PC build and boot it; a PC build with `RENUT=ON` to test the hooks and layout; the 45 unhooked functions; the Switch tools after approval; LOTR's shader extraction.
 | 12:45 | PC build (`RENUT=OFF`) compiled, link failed | | 0:25 | Undefined symbols: display_sync / frame_stats (compiled only with the Renut renderer, called from shared code), and the Katamari game layer's hooks (`katamari_wmv_ffmpeg.cpp` and others) calling `__imp__sub_` functions LOTR does not have. Next: gate those files off for LOTR, or build with `RENUT=ON` |
 | 12:45-14:50 | Pause (session limit): not counted | | | |
 | 14:50 | The PC link's 11 missing symbols: Katamari's video hooks (`katamari_wmv_ffmpeg.cpp`, behind `KATAMARI_GAME_HOOKS` now) and renderer-only code (`display_sync`, `frame_stats`, `SmaaPerMode`) called from shared files, so a `RENUT=OFF` build does not link. The PC build is made with `RENUT=ON` instead | 0:03 | | |
@@ -64,3 +59,36 @@ this branch.
 | 16:35 | The shader hooks by body: 0x82CFEC50 (placed by signature as CreatePixelShader) is an allocator's free list. LOTR's: CreateVertexShader 0x82D0E198, CreatePixelShader 0x82D0DF70, XGRegisterVertexShader 0x82D0E0A0 (header 6, 872 bytes, bind slots of 416), XGRegisterPixelShader 0x82D0D650 (header 7, BaseFlush, physical part at +0x18). LOTR calls Swap through a wrapper (0x82572128) and never Present, as Blur in the base | 0:20 | | |
 | 16:30-17:09 | Post-codegen (18 min), the PC build (20 min) | | 0:39 | |
 | 17:09 | **Sixth run: 150 s without a stop; at 140 s the in-engine intro renders through Renut** (the Mordor scene with three characters). 889 shaders the dump lacks captured (LOTR's level shaders are in its data files; the build adds the captures). Frame pacing log: 160 game frames a second on this PC (not capped yet: a proxy, not a performance claim) | 0:05 | 0:02:30 | |
+| 17:12 | The build adds the 889 captures (0:41) | | 0:01 | |
+| 17:13-17:24 | Scripted runs (`--input_script`, START and A): the title screen, the menus, a new game and the save screen render; the prologue's in-engine cutscene starts. 3,600 draws a second still fell through for lack of a host shader; 250 more captures added (0:43) | 0:04 | 0:11 | |
+| 17:24-17:31 | The remaining draws without a host shader: one vertex shader reads POSITION5-7, which have no `vk::location` row, and DXC refuses it. The base's switch for this (asura-nx's `RENUT_VERTEX_INPUTS_POSITION5_7`) on for LOTR; every draw is drawn after it (0 dropped in 10 s) | 0:04 | 0:06 | |
+| 17:31-17:56 | Four more runs (Y to skip cutscenes as the original project does; sound on; the frame rate capped at 30 with `--frame_cap=30`): in all four the prologue's picture stops at the same shot (the kings, about a minute in) while the game goes on drawing it every frame. Not a timing effect (it stops the same at 165 and at 30 frames a second) and not the sound (muted or not). Not found in this round | 0:06 | 0:28 | stop point |
+
+## Where it stands
+
+Wall clock 4:38 over two sittings (11:14-12:45 and 14:50-17:56, a 2:05 pause for the session limit not counted). Of it,
+about 2:10 active work and about 2:30 waiting on the machine with nothing else to do (code generation and
+`post_codegen.py`: 18-20 minutes a time, five times; PC builds: 20-25 minutes after each code generation; runs). Most of
+the waiting comes from one loop: a missing function found at run time costs a code generation, a post-codegen and a
+build (about 40 minutes) before the next run; `tools/pointer_audit.py` iterated to a fixpoint before the first run would
+have saved two of those loops.
+
+Reached on the PC (Renut on D3D12, not the Switch): boot, device, the menus, a new game, the save screen and the
+prologue's in-engine cutscene, every draw drawn. **Not reached: gameplay.** The prologue's picture stops at its
+second minute while the game keeps drawing; the cause is not found (candidates: one of the 41 D3D functions still
+without a LOTR address, among them `BlockOnFence`, `IsFencePending`, the `Lock*`/`Unlock*` family and
+`SynchronizeToPresentationInterval`; or a game-side wait the base's kernel answers differently from the original
+runtime).
+
+Not started: the Switch build (the deko3d host tools are not built yet: SPIRV-Cross is cloned, the base's script expects
+MSYS2 clang64 and the build would use this PC's LLVM 20 instead) and so no emulator run. The one-day claim does not
+hold for this port: the base's method assumes a game whose Direct3D is one of its known XDK builds and whose hooks can
+be placed by signature. LOTR's XDK (2.0.21119) is not in the base's tables, and placing the hooks by hand is where the
+time goes (one signature placement, CreatePixelShader, was an allocator).
+
+Installs made with approval: Python `xxhash` (pip, C:\Python314); SPIRV-Cross source (`lotr-ultimate/spirv-cross`, 28 MB);
+renderbag/dxc-bin (`lotr-ultimate/dxc-bin`, 294 MB clone; its Windows files copied under
+`app/thirdparty/reblue-XenosRecomp/thirdparty/dxc-bin`, ignored by git).
+
+Next steps in order: find the prologue's stop (which thread waits, and on what); place the remaining D3D functions by
+their bodies, the fence and lock families first; the deko3d host tools and the Switch build; a Ryujinx run.

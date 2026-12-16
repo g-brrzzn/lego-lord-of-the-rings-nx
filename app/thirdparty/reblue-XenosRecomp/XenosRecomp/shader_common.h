@@ -70,7 +70,7 @@
 // rows on by default would give every pipeline three more attributes); a port whose shaders read them defines it 1
 // (then rebuild the shader cache and the host).
 #ifndef RENUT_VERTEX_INPUTS_POSITION5_7
-#define RENUT_VERTEX_INPUTS_POSITION5_7 0
+#define RENUT_VERTEX_INPUTS_POSITION5_7 1  // lotr: on; a LEGO The Lord of the Rings vertex shader reads POSITION5-7 (DXC refused it with no row)
 #endif
 #if !defined(RENUT_VERTEX_INPUTS_MORPH) && RENUT_VERTEX_INPUTS_POSITION5_7
 #define RENUT_VERTEX_INPUTS_29_31(X) \
