@@ -114,3 +114,63 @@ for an emulator that accepts the base's memory mapping; no new download or emula
 Still open: an emulator that runs the base's NROs (the base's patched Ryubing, or a patch to Ryubing's
 `MapProcessCodeMemory` for the current-process handle), or a console run; the licence (GPL-3.0 for any build linking
 the base); whether to go on with the band and the 41 unplaced D3D functions.
+
+## After the first console package (16-17 December)
+
+The first package ran on the console with a black picture, saves not found, the Xbox button layout, "Xbox 360" in the
+game's text, slow loads, and a load screen that never ended. Fixes made:
+
+- **Old saves:** `app/src/lotr_save_import.cpp` copies the original port's save packages (its account save data,
+  application ids 0x054C4F5452000000 and 0x054C535443530000) into the base's content tree once, at the first start
+  with an empty save folder (`lotr_import_old_saves`, on). Nothing in the old save data is changed.
+- **Text:** `app/src/lotr_text_patch.cpp`, the original port's replacement table ("Xbox 360" and its forms to
+  "Switch", "Nintendo Switch", "System Memory") on reads of `GAME*.DAT`, through the base's read filter
+  (`lotr_text_patch`, on). Seen in the emulator: the autosave notice reads "Nintendo Switch".
+- **Buttons:** `input_xbox_layout = false` in the built-in defaults and the player's toml (buttons by letter).
+- **The stop in the emulator** was the emulator's: Ryubing's OpenGL back end deadlocks. Its renderer thread waits in
+  `ProgramQueue.WaitForProgram` for a shader program, while the background OpenGL worker that would finish it waits in
+  `WaitSync` for a sync only the renderer thread makes. The game's render thread is caught there through memory
+  tracking (`Buffer.ExternalFlush`) while it reads the memexport results. With `--graphics-backend Vulkan` the NRO runs
+  with the default keys to the title screen, the menus, the save load and **the Prologue level, playable** (12,000
+  frames, no stop).
+
+How it was found, and the time it cost: about five hours of one-switch-at-a-time emulator runs went to a wrong lead.
+The stall watchdog's log adds to the same file run after run, and the first dump in it (from an older run, "315
+frames") was read as each new run's, so every switch looked useless and every run looked the same. The run log is
+flushed only at warnings, so info lines near a stop never reached the file. Then, by the guide's tools and two more:
+- the emulator's GDB stub (`--enable-gdb-stub`, devkitPro's `aarch64-none-elf-gdb` with the ELF at the module base):
+  every thread waits in a system call except the render thread, whose registers do not change in 15 s;
+- `dotnet-trace` (sample profiler) on the emulator: the deadlock above.
+`tools/find_self_loops.py` found 10 branch-to-self loops in recompiled functions; each is in the original code too
+(for example `b 0x82572938` in sub_82572908), so none is a compiler-made spin. Under Ryubing the stall watchdog itself
+spins at 100 % at priority 0x1E and writes no dump, so its dumps cannot be had in that emulator.
+
+- **Slow loads:** the DKSH cache made on the PC (`tools/deko3d_variant_cache.py`) from the emulator runs' pipeline
+  lists, their run-time variant lines and the generic variants: 5,176 variants, none failed, 23.8 MB. The variants
+  compiled while the game waited went from about 60 a run to 0 on the same route (title to the Prologue level).
+
+**The gameplay picture** (dark ground with no texture, black characters and debris) was looked at with RenderDoc 1.46
+on Ryubing's Vulkan back end (`tools/run_ryujinx_rdc.ps1`'s method, `tools/rdc_passes.py`, `tools/rdc_draws.py`). The
+G-buffer pass writes three targets: one 1280x720 and two **1280x512**, one tile of the game's two-tile frame (rows
+0-511 / 512-719), so the base was not treating the frame as tiled. The cause: BeginTiling (0x82D14FC8) and EndTiling
+(0x82D15338) were hooked after `tools/post_codegen.py` had run, and `tools/direct_calls.py` had already made LOTR's
+wrappers (sub_825723A8, sub_825723C8) call the generated bodies directly (`__imp__sub_82D14FC8`), so the hooks never ran.
+The guide says so (a hook added needs `tools/post_codegen.py` again); it was skipped. The same fault explains the PC's
+band ending at row 512.
+
+Tried on the way and left off: the base's EDRAM depth restore (`sasrt_renut_depth_restore`, off since port 202): the
+menus lose their background and the gameplay stays dark; the shared GPU keys at the PC's values (`msaa_level` 1,
+`readback_memexport`, `gpu_allow_invalid_fetch_constants`, post-process precision, host mips, shadow resolution): the
+scene loses more.
+
+After `tools/post_codegen.py` again (the wrappers call `sub_82D14FC8` / `sub_82D15338`, the hooks run): the G-buffer's
+three targets are 1280x720, and the characters, the army and their textures show (emulator run 73).
+
+Still open, the terrain: its draws have normals and depth but a black colour target. Its large textures read zero on
+the host. With `banjo_renut_store_cards = false` the 1024x512 and 2048x1024 ones get their data and the sky, towers and
+far army come back (run 74), so some guest writes to texture memory mark no store card (not the native `memcpy` /
+`memset`: off, the picture loses more, run 76). The 2048x2048 ones stay zero with the cards off too. Next: find the
+writer that marks no card (the store-card verify key, `banjo_renut_store_cards_verify`), then why the 2048x2048 textures
+stay empty.
+
+The console's black picture is not reproduced in the emulator, so it needs a console log.

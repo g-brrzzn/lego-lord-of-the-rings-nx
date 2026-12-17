@@ -234,3 +234,5 @@ katamari_hand_matrix_multiply = true
 katamari_hand_matrix_translation = true
 katamari_hand_sphere_box = false
 banjo_xma_frame_cache = false
+# LOTR: face buttons by letter, as on the Switch (the earlier Switch build's layout in menus).
+input_xbox_layout = false

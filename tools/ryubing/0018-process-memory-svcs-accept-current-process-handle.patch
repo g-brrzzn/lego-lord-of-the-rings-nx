@@ -1,0 +1,58 @@
+diff --git a/src/Ryujinx.HLE/HOS/Kernel/SupervisorCall/Syscall.cs b/src/Ryujinx.HLE/HOS/Kernel/SupervisorCall/Syscall.cs
+index c672206..9d44f87 100644
+--- a/src/Ryujinx.HLE/HOS/Kernel/SupervisorCall/Syscall.cs
++++ b/src/Ryujinx.HLE/HOS/Kernel/SupervisorCall/Syscall.cs
+@@ -1550,7 +1550,7 @@ namespace Ryujinx.HLE.HOS.Kernel.SupervisorCall
+ 
+             KProcess currentProcess = KernelStatic.GetCurrentProcess();
+ 
+-            KProcess targetProcess = currentProcess.HandleTable.GetObject<KProcess>(handle);
++            KProcess targetProcess = currentProcess.HandleTable.GetKProcess(handle);
+ 
+             if (targetProcess == null)
+             {
+@@ -1588,7 +1588,7 @@ namespace Ryujinx.HLE.HOS.Kernel.SupervisorCall
+             }
+ 
+             KProcess dstProcess = KernelStatic.GetCurrentProcess();
+-            KProcess srcProcess = dstProcess.HandleTable.GetObject<KProcess>(handle);
++            KProcess srcProcess = dstProcess.HandleTable.GetKProcess(handle);
+ 
+             if (srcProcess == null)
+             {
+@@ -1645,7 +1645,7 @@ namespace Ryujinx.HLE.HOS.Kernel.SupervisorCall
+             }
+ 
+             KProcess dstProcess = KernelStatic.GetCurrentProcess();
+-            KProcess srcProcess = dstProcess.HandleTable.GetObject<KProcess>(handle);
++            KProcess srcProcess = dstProcess.HandleTable.GetKProcess(handle);
+ 
+             if (srcProcess == null)
+             {
+@@ -1683,7 +1683,7 @@ namespace Ryujinx.HLE.HOS.Kernel.SupervisorCall
+ 
+             KProcess currentProcess = KernelStatic.GetCurrentProcess();
+ 
+-            KProcess targetProcess = currentProcess.HandleTable.GetObject<KProcess>(handle);
++            KProcess targetProcess = currentProcess.HandleTable.GetKProcess(handle);
+ 
+             if (targetProcess == null)
+             {
+@@ -1721,7 +1721,7 @@ namespace Ryujinx.HLE.HOS.Kernel.SupervisorCall
+ 
+             KProcess currentProcess = KernelStatic.GetCurrentProcess();
+ 
+-            KProcess targetProcess = currentProcess.HandleTable.GetObject<KProcess>(handle);
++            KProcess targetProcess = currentProcess.HandleTable.GetKProcess(handle);
+ 
+             if (targetProcess == null)
+             {
+@@ -1756,7 +1756,7 @@ namespace Ryujinx.HLE.HOS.Kernel.SupervisorCall
+         {
+             KProcess process = KernelStatic.GetCurrentProcess();
+ 
+-            process = process.HandleTable.GetObject<KProcess>(handle);
++            process = process.HandleTable.GetKProcess(handle);
+ 
+             Result result;
+ 

@@ -14,8 +14,8 @@ frame_cap = "30"
 # Language (the Xbox 360's numbers): 1 English, 3 German, 4 French, 5 Spanish, 6 Italian.
 user_language = 1
 
-# Face buttons by position, as on an Xbox pad (bottom = A). false = by letter.
-input_xbox_layout = true
+# Face buttons by letter, as on the Switch (A confirms, B goes back). true = by position, as on an Xbox pad (bottom = A).
+input_xbox_layout = false
 
 # Single Joy-Cons are held sideways, one per player.
 input_joycon_sideways = true

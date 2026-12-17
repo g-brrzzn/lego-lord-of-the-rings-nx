@@ -87,6 +87,9 @@ namespace renut { void RegisterBranchThunks(); }  // port 688: src/renut_branch_
 
 extern "C" const char* RexAppBuildStamp(void);  // port 193 (TFU-nx's): src/build_stamp.cpp
 
+namespace lotr { void ImportOldSaves(const std::filesystem::path& user_data_root); }  // lotr_save_import.cpp
+namespace lotr { void InstallTextPatch(); }  // lotr_text_patch.cpp
+
 class RenutApp : public rex::ReXApp {
 public:
     RenutApp(rex::ui::WindowedAppContext& ctx, std::string_view name, rex::PPCImageInfo info)
@@ -401,6 +404,7 @@ public:
             }
         }
         renut::dlc::SetUserDataRoot(paths.user_data_root);  // the folder the DLC installer checks for installed ones
+        lotr::InstallTextPatch();  // lotr_text_patch.cpp: "Xbox 360" -> "Switch" in the game's text
     }
 
 #if !REX_PLATFORM_SWITCH
@@ -435,6 +439,7 @@ public:
         std::function<void(rex::PathConfig)> resume) override
     {
         StartRenutRenderer();
+        lotr::ImportOldSaves(defaults.user_data_root);  // lotr_save_import.cpp: the earlier Switch build's saves
         return rex::ReXApp::OnFinalizePaths(defaults, std::move(resume));
     }
 #endif
