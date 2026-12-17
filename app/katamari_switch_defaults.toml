@@ -182,6 +182,11 @@ banjo_deko3d_light_branch = false
 banjo_deko3d_skin_once = true
 banjo_deko3d_eager_kicks = true
 banjo_renut_smaa = true
+# lotr-nx (2026-12-17): LOTR's final composite before the HUD (the open world's draw log, emulator run 107: the tone
+# map F2AE10919CB72250, two full-screen passes, the last CD21330EC5FDC5D6, then the effects and the HUD). It marks the
+# gameplay frames: SMAA and the internal resolution (render_height_*) follow it; with the base's N&B shader there,
+# both ran on no frame.
+banjo_renut_smaa_after_ps = "CD21330EC5FDC5D6"
 banjo_renut_fur_shells_percent = 75
 banjo_renut_portrait_fur_shells_percent = 50
 banjo_renut_portrait_msaa_samples = 2

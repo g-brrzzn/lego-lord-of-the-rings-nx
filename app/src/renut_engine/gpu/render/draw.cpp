@@ -25801,10 +25801,13 @@ bool QueueLevelReadbackLocked(VideoState &s, HostSurface *surface, HostTexture *
   if (uint64_t(guest_pa) + guest_bytes > 0x20000000ull)
     return false;
   plume::RenderBuffer *&buffer = g_level_readback_buffer[s.frame];
+  // lotr-nx (2026-12-17): CPU-cached, as the memexport readback (banjo-nx batch 6): uncached, the copy into guest memory
+  // read it a load at a time from DRAM (one load was 14 % of the render thread in LOTR's open world, console test 3);
+  // CompleteLevelReadbacksLocked maps each readback's bytes, which drops those lines first.
   if (!buffer)
     buffer = s.device
-                 ->createBuffer(plume::RenderBufferDesc::ReadbackBuffer(uint64_t(kLevelReadbackStride) *
-                                                                        kLevelReadbackCount))
+                 ->createBuffer(plume::RenderBufferDesc::ReadbackBuffer(
+                     uint64_t(kLevelReadbackStride) * kLevelReadbackCount, plume::RenderBufferFlag::HOST_CACHED))
                  .release();
   if (!buffer)
     return false;

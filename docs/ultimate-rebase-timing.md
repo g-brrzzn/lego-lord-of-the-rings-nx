@@ -302,3 +302,54 @@ with every shader's generic variant, merged with test 2's cache. It holds 11,780
   effect while playing; 0 puts 1020 MHz back. The CPU ceiling at 1785 MHz can then be measured in one session.
 
 This step: 3 emulator runs (104-106), 1 PC build, 2 Switch builds.
+
+## Third console test: no missing shader; the internal resolution was never on (17 December)
+
+Test 3 (build 30, handheld, 1020 MHz, about 4 minutes of the open world from `savegame_2`):
+- **Shaders:** 0 missing and 0 draws dropped in the whole session. The black ground is gone.
+- **Frame rate:** 15-24 fps in the open world (19.4 on average over 14 reports), 22-30 in the first level.
+- **Hitches:** frames of 0.2-1.5 s, each a render frame that waited for a run-time shader variant. The device compiled
+  233 variants (312 ms each on average, 118 distinct). They are now in the DKSH cache.
+- **Render thread:** 25-36 ms a frame for about 1,900 draws (15-18 us a draw). 26.5 % of it is `FastDrawLocked`, spread
+  over its 55 KB (no single hot spot); 14.3 % is one load in `CompleteLevelReadbacksLocked`. The readback buffer was
+  created without `HOST_CACHED`, so the copy into guest memory read uncached memory a word at a time (test 2's
+  "19.6 %" was the same load). It is CPU-cached now, as the memexport readback is.
+- **GPU:** 37 ms a frame: the scene 20-21 ms, colour resolves 5.4 ms, depth resolves 3.2 ms (7.6 and 5.5 M pixels).
+  The render targets were at "x1 scale" although `banjo_renut_render_height_handheld` was 450.
+- **Why x1:** the base scales only gameplay frames, which it knows by the final composite's pixel shader
+  (`banjo_renut_smaa_after_ps`). Its default is N&B's shader, so in LOTR no frame was gameplay: the internal resolution
+  and SMAA ran on no frame ("SMAA ... 0 frames"). This is step 3 of `docs/porting-a-360-game-prompt.md` ("the base's
+  defaults to settle for this game"), skipped until now.
+- **The composite:** `banjo_renut_diag_draw_log_s = 290` in emulator run 107 logged two open-world frames. The post
+  chain: the scene and its depth resolved in two bands (0-512 and 512-720), the shadow map (960x960, four slices), the
+  640x360 and 320x180 copies, the bloom chain down to 20x11, then the tone map `F2AE10919CB72250` into the 1280x720
+  target, two full-screen passes (`E738946E910164E8`, `CD21330EC5FDC5D6`), about 100 effect draws (`5D91E027E0921F84`)
+  and the HUD. `CD21330EC5FDC5D6` is now `banjo_renut_smaa_after_ps` in the defaults.
+- **Camera:** `lotr_camera_speed` (125 by default) scales the chase camera's right stick turn speed through the read
+  filter of `lotr_text_patch.cpp`, the number kept in its width. The executable loads its chase cameras by the names in
+  `stuff\chasecam\_chasecam_list.txt` ("stuff\chasecam\%s.txt"); the list names one, `on_foot_close_freecam.txt`
+  (GAME.DAT), with `pan_user_rotate_speed 1.00000` -> `1.25000`. GAME0.DAT's `stalk_camera_foot.txt` and
+  `stalk_camera_vehicle.txt` have `yaw_look_speed` and the like, but no string of the executable names them.
+- **Run 108** (build 31, 450 lines with FSR 1): a crash 24 s in. A resolve's clear bound its framebuffer; the barrier's
+  `markBoundSampled` marked the ids of `Deko3DBindFragmentTextures` (the SMAA and upscale passes') that the last command
+  list had left, against the image set bound next, whose entries there were textures destroyed since. A command list
+  reset `boundTexCount` at its start but not `extraFragTexCount`. It resets both now (`plume_deko3d_commands.cpp`). LOTR
+  had never run those passes before the composite was listed.
+- **Run 109** (720): SMAA on 313 frames in 10 s, no crash.
+- **Run 110** (build 32, 450 with FSR 1): no crash; 311 composites a 10 s scaled up for the HUD, the 3D drawn after the
+  composite on a scaled-up depth target. **Open:** at 450 the picture's top band (the scene's first tile, rows 0-512 of
+  the 360's two) is darker and purple: its green falls to about half (mean RGB 9, 8, 20 against 10, 15, 20 at 720; the
+  bottom band is the same in both). `banjo_deko3d_color_handover = false` changes nothing (run 111). The handheld test
+  profile stays at 720 until that is found; docked draws the 3D at 720 and only the HUD at 1080 (FSR 1 between), where
+  the 3D is not scaled.
+- **Run 112** (build 33, 720, the new DKSH cache): `pan_user_rotate_speed 1.00000 -> 1.25000` in the chase camera files
+  the game read, 6 variants compiled on the device over the whole route, 0 missing shaders, SMAA on every gameplay frame,
+  31-32 fps in the emulator (a PC proxy).
+- **DKSH cache 6:** the pipeline lists and run-time variants of runs 107-111 and test 3's console log (121 run-time
+  variants added), merged with cache 5: 13,083 variants (75 MB, none failed).
+
+**Test 4:** build 33, cache 6; handheld at 720, docked 3D at 720 with FSR 1 to 1080 (test 3 drew docked frames at 1080:
+without the composite every frame was drawn at the display's scale), `lotr_camera_speed = 125`. The route repeats the
+CPU clock measure (1785 MHz for 3 minutes) that test 3 left out.
+
+This step: 6 emulator runs (107-112), 3 Switch builds, 1 DKSH cache.

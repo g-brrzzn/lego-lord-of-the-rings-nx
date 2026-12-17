@@ -147,6 +147,10 @@ touch range 0x2F80 + 0x140 and render/draw.h's field zones 0x2FA0 / 0x3088 (unve
 | `tools/lotr_files.py`, `tools/tt_inflate.h`, `tools/tt_inflate_dll.cpp` | every shader container in the game's archives (`GAME*.DAT`), for the shader package: 6,725 shaders, all of the console's captures among them | the open world's ground was black: about 450 draws a frame had no shader |
 | `app/src/renut_engine/gpu/render/draw.cpp` | each level readback (port 626) maps only the bytes it reads | the whole 2 MB buffer was dropped from the cache every frame: 19.6 % of the render thread |
 | `app/src/lotr_clocks.cpp`, `app/src/game_menu.cpp`, `app/src/game_menu_text.h` | `lotr_cpu_mhz` read once a second and a "CPU clock" row in the game menu; 800x450 and 896x504 in the handheld row | measuring the CPU ceiling in one session; 5/8 with FSR 1 from the menu |
+| `app/katamari_switch_defaults.toml` | `banjo_renut_smaa_after_ps = "CD21330EC5FDC5D6"`, LOTR's last full-screen pass before the HUD | the base's default (N&B's shader) left every LOTR frame a "menu": no SMAA and no internal resolution |
+| `app/src/renut_engine/gpu/render/draw.cpp` | the level readback buffer `HOST_CACHED` | the copy into guest memory read uncached memory (14 % of the render thread) |
+| `app/thirdparty/plume/plume_deko3d_commands.cpp` | `extraFragTexCount` reset with `boundTexCount` at a command list's start | a barrier marked textures destroyed since (crash at 450 lines, run 108) |
+| `app/src/lotr_text_patch.cpp` | `lotr_camera_speed` (125): `pan_user_rotate_speed` of the chase camera files scaled in the read filter | the right stick's camera turn 25 % faster |
 
 ## Not carried over (yet)
 

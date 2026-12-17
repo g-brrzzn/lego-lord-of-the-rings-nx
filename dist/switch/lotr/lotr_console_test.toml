@@ -21,8 +21,10 @@ input_xbox_layout = false
 # The sun's shadows: true (the game's) or false (not drawn, faster: about half the open world's draws).
 lotr_shadows = true
 
-# Height of the 3D image in handheld mode (360 to 720; 450 = 5/8 of 720, faster) and docked (360 to 1080).
-banjo_renut_render_height_handheld = 450
+# Height of the 3D image in handheld mode (360 to 720; 450 = 5/8 of 720, faster) and docked (360 to 1080). Under 720
+# in handheld the top of the picture turns dark and purple for now (the scene's first tile); docked at 720 the 3D is
+# drawn at 720 and only scaled to 1080 with the HUD.
+banjo_renut_render_height_handheld = 720
 banjo_renut_render_height_docked = 720
 # Scaling of a smaller 3D image to the screen: 0 bilinear, 1 bicubic, 2 AMD FSR 1 (sharper; for a height under 720).
 banjo_renut_upscale_filter = 2
@@ -35,6 +37,9 @@ renut_lsfg_mode = 0
 # menu's "CPU clock" row changes it while playing. Handheld memory at 1600 MHz.
 lotr_cpu_mhz = 0
 lotr_ram_1600 = false
+
+# The right stick's camera turn speed, in percent of the game's (100 = as on the Xbox 360).
+lotr_camera_speed = 125
 
 # Single Joy-Cons are held sideways, one per player.
 input_joycon_sideways = true

@@ -407,6 +407,10 @@ namespace plume {
         boundIndexFormat = DkIdxFormat_Uint16;
         boundRestart = 1;  // sasrt-nx (2026-10-30)
         boundTexCount[0] = boundTexCount[1] = boundTexCount[2] = 0;
+        // lotr-nx (2026-12-17): Deko3DBindFragmentTextures' ids too (the SMAA and upscale passes'). Kept from the last list,
+        // a barrier's markBoundSampled marked them against the image set bound next, whose entries at those ids could be
+        // textures retired and destroyed since (LOTR's first frames at 450 lines, where the targets are made anew).
+        extraFragTexCount = 0;
         texPipeline = nullptr;  // banjo-nx (2026-10-27)
         texLinesWritten = ~0u;
         sharedBase = 0;
