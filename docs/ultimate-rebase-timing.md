@@ -371,3 +371,6 @@ This step: 6 emulator runs (107-112), 3 Switch builds, 1 DKSH cache.
   271 of the game's 5,199 pixel shaders drawn) `tools/deko3d_variant_predict.py` predicts 121,504 pipelines; at score
   0.2 with `--code-copy 4:6 --res-copies` that is 51,815 stage variants (19,229 predicted pipelines), against 84,769 at
   ssasr-nx's 95 % cut (0.0908). The 0.2 set is cache 7.
+- **Cache 7:** 39,248 variants compiled in 15 minutes (2 jobs), 52,331 in all (282 MB). `tools/deko3d_dksh_dict.py`
+  trained a 128 KB dictionary on it (4.02x on 2,000 samples); the version 2 cache is 71 MB. Run 115 (build 33, 720):
+  6 variants compiled on the device over the whole route, none blocking, 0 missing shaders. Test 4 ships it.
