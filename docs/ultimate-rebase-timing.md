@@ -353,3 +353,21 @@ without the composite every frame was drawn at the display's scale), `lotr_camer
 CPU clock measure (1785 MHz for 3 minutes) that test 3 left out.
 
 This step: 6 emulator runs (107-112), 3 Switch builds, 1 DKSH cache.
+
+### The guide's checklist before test 4
+
+- **The four keys decided from the port's own log** (`docs/porting-a-360-game-prompt.md` step 5), from test 3:
+  `sasrt_gpu_skip_inert_draws` skipped 22-376 draws a 10 s window, so it stays on; `ultimate_renut_replay_inherit_same`,
+  `banjo_renut_tags_check` and `banjo_renut_stream_redeem` printed no line (LOTR replays no recorded command buffers and
+  had no redeemed stream), so their defaults stay.
+- **Unhooked D3D functions:** `unhooked_d3d_check` finds none that needs a hook of its own.
+- **`renut_early_depth_shaders`:** the open world's scene shaders (E9D2F0D2FA49E061, C4CAC031D4511D5B,
+  B1A1A3F8C5CA1E99, 383678C8D6D47A7E and the rest of the frame's top 14) discard only by the render state's alpha test
+  and the base's own guards; none has a `kill` of its own behind a constant, the case the key is for.
+- **Stereo:** `audio_channel_census` in runs 113 (`audio_speaker_config` 0x00010001) and 114 (1): the game fills all six
+  channels in both (C and LFE in a third to two thirds of the frames, the rears in all), so it does not mix for two
+  speakers when told. Its XAudio thread is not near the top of the CPU table; no patch.
+- **The variant predictor** (`docs/shader-variant-predictor.md`): from runs 105-112's pipeline lists (14,639 records,
+  271 of the game's 5,199 pixel shaders drawn) `tools/deko3d_variant_predict.py` predicts 121,504 pipelines; at score
+  0.2 with `--code-copy 4:6 --res-copies` that is 51,815 stage variants (19,229 predicted pipelines), against 84,769 at
+  ssasr-nx's 95 % cut (0.0908). The 0.2 set is cache 7.
