@@ -206,3 +206,22 @@ screens lose their map (the restore takes the menu's depth-as-colour pass, PS 2C
 trade; so does this one.
 
 This step: 15 emulator runs (79-93), 9 Switch builds.
+
+## The distant band (17 December)
+
+`sasrt_renut_depth_restore` is on in LOTR's defaults. It removed the band but blacked out the title and menu map. The
+draw log and a RenderDoc capture of the title screen (emulator runs 92 and 95): the menu resolves its depth target
+(`BECA6D70`, EDRAM base 1328) and draws that resolve back as colour at the same base, as the level does with the
+G-buffer's depth (`BECC8170`, base 1536). In the menu the restore took that colour as the depth, and the map quad
+(LEQUAL, no depth write) failed the test everywhere.
+
+Tried, and they did not bring the map back: `renut_restore_stencil` (run 91), the depth words' view and lazy keys off
+(run 96), an exact divide in the restore shader (run 97), `banjo_renut_clear_repeat` off (run 98).
+
+Fix: `lotr_restore_skip_own_resolve` (on). A restore whose depth target is the source of the last depth resolve is left
+out: the colour holds the target's own depth, so on the console the restore writes back the same bits. The level's
+restore (from the other base) is made as before. Run 99 (no keys set): the title and load screens show their map, and
+the level shows the mountains, the towers, the orc army and the banners between sky and ground, as the reference
+picture of the same view.
+
+This step: 6 emulator runs (94-99), 2 RenderDoc captures, 3 Switch builds.

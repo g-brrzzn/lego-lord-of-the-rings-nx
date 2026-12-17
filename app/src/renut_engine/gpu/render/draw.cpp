@@ -498,6 +498,15 @@ REXCVAR_DEFINE_BOOL(lotr_heap_copy_on_cpu, true, "LOTR",
                     "The game's GPU heap copies (VS 966050C0D578CCB3) are made on the CPU in draw order, byte for byte, "
                     "after the pending memexports reach guest memory; the draw is dropped. false: exported by the GPU")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// LOTR (2026-12-17): the title and menu screens draw their depth target's own resolve back as colour over its EDRAM, so
+// the EDRAM depth restore (sasrt_renut_depth_restore) took that colour as the depth and the menu map failed its depth test
+// (black). A restore whose depth target is the source of the last depth resolve puts back what the target holds: on the
+// console the same bits. Such a restore is left out; the level's restore (the G-buffer's depth at another EDRAM base) is
+// made as before.
+REXCVAR_DEFINE_BOOL(lotr_restore_skip_own_resolve, true, "LOTR",
+                    "The EDRAM depth restore is left out when its depth target is the source of the last depth resolve "
+                    "(the colour holds the target's own depth: the menus' map stayed black). false: restored as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // Port 170 (from fnxf_xiii): see SettleExportsForFence. A fix, so off by default (fnxf_xiii: on).
 REXCVAR_DEFINE_BOOL(banjo_fence_waits_exports, false, "Banjo/Renut",
                     "A D3D fence completes only once every pending memexport result is in guest memory (fnxf_xiii: the "
@@ -28837,6 +28846,7 @@ bool RestoreStencilFromWordsLocked(plume::RenderCommandList *cmd, plume::RenderS
   return true;
 }
 
+const HostSurface *g_last_depth_resolve_source = nullptr;  // LOTR (lotr_restore_skip_own_resolve)
 bool RestoreDepthFromColorLocked(HostSurface *depth, HostSurface *color) {
   auto &s = State();
   // renut-ultimate: a resolve handed over in this target's image is drawn out first; the restore writes the image.
@@ -28893,6 +28903,14 @@ bool RestoreDepthFromColorLocked(HostSurface *depth, HostSurface *color) {
                 color->height, color->generation, pipeline && slot != kInvalidDescriptor && framebuffer ? "drawn" : "not possible");
   }
   depth->restored_from_seq = color->write_seq;
+  static const bool skip_own = REXCVAR_GET(lotr_restore_skip_own_resolve);
+  if (skip_own && g_last_depth_resolve_source == depth) {  // LOTR: its own depth, already there
+    static uint64_t skipped = 0;
+    if ((++skipped & (skipped - 1)) == 0)
+      RGPU_INFO("[lotr] EDRAM depth restores left out (the target's own resolve): {} (lotr_restore_skip_own_resolve)",
+                skipped);
+    return false;
+  }
   if (!pipeline || slot == kInvalidDescriptor || !framebuffer)
     return false;
   plume::RenderCommandList *cmd = s.command_list;
@@ -30899,6 +30917,8 @@ static void ResolveTargetsLockedImpl(const u32 *targets, u32 flags, const ClearR
         surface->depth ? "depth" : "colour", source_va, surface->width, surface->height, u32(surface->format),
         u32(surface->samples), dest_texture_va, dest_x, dest_y, dest_level, dest_slice, r.x1, r.y1, r.x2, r.y2, flags));
   }
+  if (surface && surface->depth)
+    g_last_depth_resolve_source = surface;  // LOTR (lotr_restore_skip_own_resolve)
   if (surface && DrawLogFrameLocked(TextureFrameLocked())) [[unlikely]] {  // culdcept-nx (2026-11-19): the draw log's window
     const ClearRect r = source_rect ? *source_rect : ClearRect{0, 0, -1, -1};  // port 608 (kanelynch-nx): its rects
     RGPU_INFO("[drawlog] frame {} resolve {} at {:08X} ({}x{}) -> texture {:08X}, flags {:X}{}{}; rect ({},{})-({},{}) "
