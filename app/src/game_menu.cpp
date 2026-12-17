@@ -480,10 +480,12 @@ std::vector<Setting> MakeSettings(const std::string& file) {
     caps.push_back(Q(Tr(C_OFF), "Off"));
     add(T_FRAMERATE, "frame_cap", false, std::move(caps), 0, Tr(H_FRAMERATE));
   }
+  // lotr-nx (2026-12-17): 800x450 (5/8, drawn below 720p and scaled up, with FSR 1 by the upscale row) and 896x504 too.
   add(T_HANDHELD, "banjo_renut_render_height_handheld", false,
-      {C("960x540", "540", "540"), C("1024x576", "576", "576"), C("1088x612", "612", "612"),
-       C("1152x648", "648", "648"), C("1216x684", "684", "684"), C("1280x720", "720", "720")},
-      5, Tr(H_HANDHELD));
+      {C("800x450", "450", "450"), C("896x504", "504", "504"), C("960x540", "540", "540"),
+       C("1024x576", "576", "576"), C("1088x612", "612", "612"), C("1152x648", "648", "648"),
+       C("1216x684", "684", "684"), C("1280x720", "720", "720")},
+      7, Tr(H_HANDHELD));
   // rr6-nx (2026-11-22, the user: "a separate toggle for handheld and docked dynamic resolution"): each mode's switch
   // under its fixed resolution; the help says its range (banjo_renut_dynamic_*_low / _high, as set).
   const auto lines = [](const char *key) { return std::atoi(rex::cvar::GetFlagByName(key).c_str()); };
@@ -532,6 +534,11 @@ std::vector<Setting> MakeSettings(const std::string& file) {
     add(T_LSFGQ, "renut_lsfg_performance", false,
         {C(Tr(C_LSFG_PERF), "true", "true"), C(Tr(C_LSFG_QUAL), "false", "false")}, 0, Tr(H_LSFGQ));
   }
+  // lotr-nx (2026-12-17): the CPU clock (app/src/lotr_clocks.cpp, read once a second; the system's 1020 MHz by default).
+  add(T_CPU, "lotr_cpu_mhz", false,
+      {C(std::string(Tr(C_SYSTEM)) + " (1020 MHz)", "0", "0"), C("1224 MHz", "1224", "1224"),
+       C("1428 MHz", "1428", "1428"), C("1581 MHz", "1581", "1581"), C("1785 MHz", "1785", "1785")},
+      0, Tr(H_CPU));
   // katamari-nx (2026-11-24, the user: "Make sure 4xmsaa is on by default"): Katamari's default is 4x (its toml and
   // built-in settings), so the menu's reset gives 4x there; the base's default stays off (port 118).
 #if defined(KATAMARI_BUILTIN_CONFIG)

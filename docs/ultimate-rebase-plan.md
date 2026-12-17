@@ -144,6 +144,9 @@ touch range 0x2F80 + 0x140 and render/draw.h's field zones 0x2FA0 / 0x3088 (unve
 | `app/CMakeLists.txt` | the NRO's title, author and version (LOTR's NACP, 0.1.0); `REX_SWITCH_FALLBACK_EXE` = `/switch/lotr-ultimate/lotr-ultimate.nro` | Katamari's; an emulator starts the NRO without argv and the app looks for its folder there |
 | `app/src/renut_engine/gpu/render/draw.cpp` | `lotr_heap_copy_on_cpu` (on): the game's GPU heap copy shader (VS 966050C0D578CCB3) made as a `memmove` on the render thread, the draw dropped | on the host the third and later 512 KB copies of a frame came back zero and black-filled the moved ground textures |
 | `app/src/renut_engine/gpu/render/draw.cpp`, `app/katamari_switch_defaults.toml` | `sasrt_renut_depth_restore` on; `lotr_restore_skip_own_resolve` (on): no restore from a depth target's own resolve | the level's distant band (mist ring without depth) gone; the menus' own-depth restore had blacked out their map |
+| `tools/lotr_files.py`, `tools/tt_inflate.h`, `tools/tt_inflate_dll.cpp` | every shader container in the game's archives (`GAME*.DAT`), for the shader package: 6,725 shaders, all of the console's captures among them | the open world's ground was black: about 450 draws a frame had no shader |
+| `app/src/renut_engine/gpu/render/draw.cpp` | each level readback (port 626) maps only the bytes it reads | the whole 2 MB buffer was dropped from the cache every frame: 19.6 % of the render thread |
+| `app/src/lotr_clocks.cpp`, `app/src/game_menu.cpp`, `app/src/game_menu_text.h` | `lotr_cpu_mhz` read once a second and a "CPU clock" row in the game menu; 800x450 and 896x504 in the handheld row | measuring the CPU ceiling in one session; 5/8 with FSR 1 from the menu |
 
 ## Not carried over (yet)
 

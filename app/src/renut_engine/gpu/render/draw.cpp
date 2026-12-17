@@ -25833,13 +25833,22 @@ void CompleteLevelReadbacksLocked(uint32_t slot) {
   if (list.empty())
     return;
   plume::RenderBuffer *buffer = g_level_readback_buffer[slot];
-  const plume::RenderRange range(0, uint64_t(kLevelReadbackStride) * kLevelReadbackCount);
-  if (const auto *data = buffer ? static_cast<const u8 *>(buffer->map(0, &range)) : nullptr) {
-    for (const LevelReadback &r : list) {
+  // lotr-nx (2026-12-17): each readback maps only the bytes it reads. The whole buffer's range (2 MB) made deko3d drop
+  // 2 MB of cache lines a frame for a few 40x22 levels: 19.6 % of Renut's render thread in LOTR's open world (console
+  // profile, 20-23 ms a frame).
+  for (const LevelReadback &r : list) {
+    const u32 texel_bytes = LevelReadbackTexelBytes(r.format);
+    const plume::RenderRange range(
+        r.offset, r.offset + (uint64_t(r.host_height - 1) * kLevelReadbackSide + r.host_width) * texel_bytes);
+    const auto *data = buffer && texel_bytes ? static_cast<const u8 *>(buffer->map(0, &range)) : nullptr;
+    if (!data)
+      continue;
+    {
       u8 *guest = GuestPhysicalPtr<u8>(r.guest_pa);
-      if (!guest)
+      if (!guest) {
+        buffer->unmap();
         continue;
-      const u32 texel_bytes = LevelReadbackTexelBytes(r.format);
+      }
       u32 first = 0, outside = 0;
       for (u32 y = 0; y < r.height; ++y) {
         const u32 hy = std::min(r.host_height - 1, (2 * y + 1) * r.host_height / (2 * r.height));

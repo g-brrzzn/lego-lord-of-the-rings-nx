@@ -250,3 +250,55 @@ Changes from it:
   Lossless.dll at hand (`shader_set_unknown`).
 
 This step: 3 emulator runs (101-103), 3 Switch builds.
+
+## Second console test: the black open world, every shader from the archives (17 December)
+
+Logs: console test 2 (build f607d558 + the test 2 changes, handheld 800x450 with FSR 1, the old saves). The old port's
+`savegame_1` and `savegame_2` were imported, and the open world loaded from them. Its ground, relief and much else were
+black: 97,000-207,000 draws every 10 s were not drawn, all for "no host shader". The console wrote the 539 missing
+shaders (139 vertex, 400 pixel) to `shader_capture/`.
+
+**Every shader without playing every level** (the method of `tools/katamari_files.py`, docs/katamari-notes.md rc9):
+`tools/lotr_files.py` reads the game's archives (`GAME*.DAT`) and finds every shader container in them.
+- **Archive:** TT Games' DAT, info version -5, little endian. The info block's offset and size are in the first 8 bytes.
+  Each file has 16 bytes: offset >> 8, stored size, size, and a packing byte (0 stored, 3 `DFLT` chunks). A name tree
+  follows (a node with next <= 0 is file -next). The archives hold 30,792 files.
+- **`DFLT` chunks:** the old port's DEFLATE variant (block types 0 and 2 swapped). Decoding needs `tools/tt_inflate.h`
+  from the old port, built as `out/tt_inflate.dll`. A file's chunks share one window: a chunk's copies reach into the
+  chunks before it. A chunk whose stored size equals its size is kept as it is.
+- **Containers:** the `.360_shaders` files (3,692, one per level or character, 340 MB) and the models (`.gsc` scenes,
+  `.ghg` characters) store each container with a 4-byte word between header and microcode: the microcode's size.
+  `D3DDevice_Create*Shader` receives the two parts joined without it. Without that word taken out, no hash matched.
+- **Result:** all 539 console captures are among the containers found.
+
+**Where the open world's frame goes** (test 2, 21-25 frames/s; shaders still missing, so these are low):
+- **The game's main thread:** 80-88 % busy, 8 % of it waiting in the kernel. 92 % of its samples are the game's own
+  code, spread flat: the busiest function has 2.9 %. It limits the frame. The levers are the compiler (PGO and LTO,
+  docs/building.md; banjo-nx gained 11 % from a profile) or the clock (`lotr_cpu_mhz`).
+- **Renut's render thread:** 20-23 ms a frame. 19.6 % of it was `CompleteLevelReadbacksLocked`. The readback buffer of
+  port 626 (16 x 128 KB) was mapped whole every frame, so deko3d dropped 2 MB of cache lines a frame for a few 40x22
+  levels. Each readback now maps only the bytes it reads.
+- **GPU:** 24-30 ms a frame. Resolves take 3.7-4.1 ms for colour and 3.1-3.4 ms for depth (7.6 and 5.5 M pixels a
+  frame), a quarter of the frame. The scene pass takes 11-16 ms.
+- **Docked:** test 3 draws at 1280x720 and scales to 1080p with FSR 1. The docked GPU is about 1.7 times faster, so 1080p
+  drawn natively (2.25 times the pixels) would run slower than handheld.
+
+**Built from them:** the containers went into `out/renut_shader_dump` (1,496 -> 6,725). The PC build regenerated the
+shader cache (8 minutes), `tools/switch_shaders.ps1` translated all 6,725 shaders (9 minutes, none failed), and the
+Switch NRO grew from 78.8 to 103.3 MB. The DKSH cache came from the emulator runs' pipeline lists and run-time variants,
+with every shader's generic variant, merged with test 2's cache. It holds 11,780 variants (71 MB, none failed).
+- **Run 104:** the first save in the list, `savegame_1`, holds the Prologue level. The console session had loaded
+  `savegame_2`.
+- **Run 105** (`savegame_2` alone on the emulator's card): the open world at night, with grass, rock and relief on the
+  ground. 0 draws were dropped and 0 shaders were missing.
+- **Run 106** (with the new DKSH cache): 68 variants were compiled on the device, against 367 on the same route in run 105.
+  The cache then took run 106's variants too.
+
+**Also in test 3:**
+- The level readback change above.
+- Docked mode draws at 720 with FSR 1.
+- The game menu's handheld row has 800x450 and 896x504.
+- The game menu has a "CPU clock" row (`lotr_cpu_mhz`). `lotr_clocks.cpp` reads the key once a second, so the row takes
+  effect while playing; 0 puts 1020 MHz back. The CPU ceiling at 1785 MHz can then be measured in one session.
+
+This step: 3 emulator runs (104-106), 1 PC build, 2 Switch builds.

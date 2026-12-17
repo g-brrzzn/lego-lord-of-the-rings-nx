@@ -23,7 +23,7 @@ lotr_shadows = true
 
 # Height of the 3D image in handheld mode (360 to 720; 450 = 5/8 of 720, faster) and docked (360 to 1080).
 banjo_renut_render_height_handheld = 450
-banjo_renut_render_height_docked = 1080
+banjo_renut_render_height_docked = 720
 # Scaling of a smaller 3D image to the screen: 0 bilinear, 1 bicubic, 2 AMD FSR 1 (sharper; for a height under 720).
 banjo_renut_upscale_filter = 2
 
@@ -31,7 +31,8 @@ banjo_renut_upscale_filter = 2
 # 3 20 -> 40 frames shown. The game menu (A+B+X+Y+L+R) changes it at once.
 renut_lsfg_mode = 0
 
-# The CPU clock in MHz: 0 (the system's 1020) or 1785 (faster; back to 1020 above 70 C). Handheld memory at 1600 MHz.
+# The CPU clock in MHz: 0 (the system's 1020), 1224, 1428, 1581 or 1785 (faster; back to 1020 above 70 C); the game
+# menu's "CPU clock" row changes it while playing. Handheld memory at 1600 MHz.
 lotr_cpu_mhz = 0
 lotr_ram_1600 = false
 

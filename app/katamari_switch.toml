@@ -31,7 +31,8 @@ banjo_renut_upscale_filter = 0
 # 3 20 -> 40 frames shown. The game menu (A+B+X+Y+L+R) changes it at once.
 renut_lsfg_mode = 0
 
-# The CPU clock in MHz: 0 (the system's 1020) or 1785 (faster; back to 1020 above 70 C). Handheld memory at 1600 MHz.
+# The CPU clock in MHz: 0 (the system's 1020), 1224, 1428, 1581 or 1785 (faster; back to 1020 above 70 C); the game
+# menu's "CPU clock" row changes it while playing. Handheld memory at 1600 MHz.
 lotr_cpu_mhz = 0
 lotr_ram_1600 = false
 

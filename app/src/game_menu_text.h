@@ -27,6 +27,8 @@ enum MenuText : int {
   T_AA_HANDHELD, T_AA_DOCKED, T_UPSCALE, H_AA_HANDHELD, H_AA_DOCKED, H_UPSCALE,
   // pgr4-nx (2026-12-11, the user: blacklight_reswitch's LSFG "another option in the user menu"): frame generation
   T_LSFG, T_LSFGQ, H_LSFG, H_LSFGQ, C_LSFG_PERF, C_LSFG_QUAL,
+  // lotr-nx (2026-12-17): the CPU clock (lotr_cpu_mhz, read once a second)
+  T_CPU, H_CPU,
   kMenuTextCount
 };
 
@@ -104,6 +106,9 @@ inline const char* const kMenuTextTable[kMenuLanguages][kMenuTextCount] = {
         "The network that makes the generated frames. Performance: the light one, less GPU work. Quality: the full one, a cleaner picture in motion, more GPU work. Changes at once.",
         "Performance",
         "Quality",
+        // lotr-nx (2026-12-17): T_CPU, H_CPU (the other languages show the English)
+        "CPU clock",
+        "The processor's clock. System: 1020 MHz, as every game. Higher: more frames a second where the game's own work limits them, more battery and heat (back to 1020 MHz above 70 C). Changes within a second.",
     },
     {  // French
         "Paramètres", "Succès", "Commandes J%d",
@@ -559,6 +564,9 @@ inline const char* const kMenuTextTable[kMenuLanguages][kMenuTextCount] = {
         "A rede que cria os fotogramas gerados. Desempenho: a leve, menos trabalho da GPU. Qualidade: a completa, uma imagem mais limpa em movimento, mais trabalho da GPU. Aplica-se de imediato.",
         "Desempenho",
         "Qualidade",
+        // lotr-nx (2026-12-17): T_CPU, H_CPU
+        "Clock da CPU",
+        "O clock do processador. Sistema: 1020 MHz, como todo jogo. Maior: mais quadros por segundo onde o trabalho do próprio jogo os limita, mais bateria e calor (volta a 1020 MHz acima de 70 C). Muda em até um segundo.",
     },
     {  // Japanese
         "設定", "実績", "P%d 操作",
