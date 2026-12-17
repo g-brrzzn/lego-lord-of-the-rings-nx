@@ -163,3 +163,13 @@ touch range 0x2F80 + 0x140 and render/draw.h's field zones 0x2FA0 / 0x3088 (unve
   handle, which that emulator refuses (`InvalidHandle`) for a homebrew started without a loader, and the app exits at
   6 s before its log opens. The base is tested on a patched Ryubing with firmware and keys (`docs/katamari-notes.md`);
   the copy here has neither. Its shared-font request (`menu_shared_fonts`) also needs firmware.
+
+## Console test profile
+
+`dist/switch/lotr/lotr_console_test.toml` is the player's `lotr.toml` with the base's diagnostics on, for one console
+session that gives the frame rate and its causes: the 10 s report (frames per second by the wall clock, render thread
+time, draws), the memory report every 10 s, the GPU profile by kind of work with its counters, the SDK's stack sampler
+(with an empty `logs/rex/stacks_profile.flag`, which the package carries), the stall watchdog, the guest wait census and
+the deko3d variant log (the console's own list for the shader cache). Emulator run 100 with the same keys reached the
+level and wrote every report but the sampler's and the GPU times (the emulator has neither). The ELF and link map of the
+build go with the logs, for `tools/profile_breakdown.py`.

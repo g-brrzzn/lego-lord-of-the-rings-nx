@@ -1,0 +1,90 @@
+# LEGO The Lord of the Rings for the Switch: your options. Every other setting is built into the NRO.
+# Delete this file and the game writes it again at the next start.
+
+# The game's files (default.xex, GAME.DAT, GAME0-4.DAT): the folder the earlier LOTR builds used.
+game_data_root = "sdmc:/lotr"
+
+# Samples per pixel of the game's edge smoothing (MSAA): 1 (off), 2 or 4 (the game's own, the default).
+# Fewer gives rougher edges and less GPU work.
+msaa_level = 4
+
+# Frame rate cap: "30" (the Xbox 360's rate) or "Off" (no cap).
+frame_cap = "30"
+
+# Language (the Xbox 360's numbers): 1 English, 3 German, 4 French, 5 Spanish, 6 Italian.
+user_language = 1
+
+# Face buttons by letter, as on the Switch (A confirms, B goes back). true = by position, as on an Xbox pad (bottom = A).
+input_xbox_layout = false
+
+# Single Joy-Cons are held sideways, one per player.
+input_joycon_sideways = true
+# With it, a single Joy-Con's stick is turned for the sideways grip.
+input_joycon_sideways_stick = true
+
+# ---- Console test: detailed logs (one run gives the frame rate and why) ----
+# Everything is written under sdmc:/switch/lotr/logs/ (bring the whole folder) and sdmc:/switch/lotr/boot.txt.
+# The diagnostics cost a few percent of the frame rate; the player's file has none of them.
+log_level = "info"
+log_file_writer = true
+# The start's stages and the first file opens (boot.txt beside the NRO), written at once.
+renut_boot_marks = true
+# The 10 s report: guest frames per second (wall clock), frame time, draws, the render thread's work.
+prototype_report_seconds = 10
+banjo_renut_draw_counts = true
+# Memory every 10 s: process, GPU and the renderer's pools; the heap's in-use figure every 3rd report.
+renut_memory_report = 10.0
+banjo_renut_heap_walk_every = 3
+# GPU time per frame by kind of work (draws per target, resolves, mips, present), with the pixel shader count and Zcull.
+renut_gpu_profile = 10.0
+renut_gpu_profile_counters = true
+# CPU: every thread's CPU time, priority, core and core mask, and where its time goes (1 ms samples) in
+# logs/rex/rex_profile*.log; with logs/rex/stacks_profile.flag (in the package) as well.
+switch_profile_stacks = true
+switch_profile_stacks_ms = 1
+switch_perf_count_calls = true
+# Frames over 100 ms counted, and what every thread does after 1 s without a frame (loads, hangs).
+banjo_stall_watch_seconds = 1
+# The guest's blocking waits every 10 s (thread, caller, object, time, who signals it).
+prototype_kernel_wait_census = true
+# Every shader pipeline the console builds (deko3d_variants.txt beside the NRO): the shader cache made from it.
+banjo_deko3d_variant_log = true
+
+# Button mapping for each player: the Switch buttons that press each Xbox button. Empty = default.
+# Buttons: A B X Y L R ZL ZR PLUS MINUS LSTICK RSTICK UP DOWN LEFT RIGHT SL SR NONE. Example: a = "B, ZR"
+
+[input_p1]
+a = ""
+b = ""
+x = ""
+y = ""
+lb = ""
+rb = ""
+lt = ""
+rt = ""
+start = ""
+back = ""
+ls = ""
+rs = ""
+up = ""
+down = ""
+left = ""
+right = ""
+
+[input_p2]
+a = ""
+b = ""
+x = ""
+y = ""
+lb = ""
+rb = ""
+lt = ""
+rt = ""
+start = ""
+back = ""
+ls = ""
+rs = ""
+up = ""
+down = ""
+left = ""
+right = ""
