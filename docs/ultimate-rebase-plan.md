@@ -142,6 +142,7 @@ touch range 0x2F80 + 0x140 and render/draw.h's field zones 0x2FA0 / 0x3088 (unve
 | `hooks/draw.cpp` | BeginTiling 0x82D14FC8, EndTiling 0x82D15338, by body (the `d3d_native.h` tiling offsets already match) | no visible change in the level's band |
 | `app/thirdparty/uam`, `tools/win_shim/getopt.h` | uam builds as an MSVC-target host tool (SRWLOCK mutexes, NOMINMAX, `near`/`far`, `signbit`, the declared enum type, `strtok_r`, a small `getopt_long`) | this PC has LLVM 20 with the Windows SDK, not the MSYS2 clang64 `tools/deko3d_build_tools.sh` expects |
 | `app/CMakeLists.txt` | the NRO's title, author and version (LOTR's NACP, 0.1.0); `REX_SWITCH_FALLBACK_EXE` = `/switch/lotr-ultimate/lotr-ultimate.nro` | Katamari's; an emulator starts the NRO without argv and the app looks for its folder there |
+| `app/src/renut_engine/gpu/render/draw.cpp` | `lotr_heap_copy_on_cpu` (on): the game's GPU heap copy shader (VS 966050C0D578CCB3) made as a `memmove` on the render thread, the draw dropped | on the host the third and later 512 KB copies of a frame came back zero and black-filled the moved ground textures |
 
 ## Not carried over (yet)
 
@@ -150,8 +151,8 @@ touch range 0x2F80 + 0x140 and render/draw.h's field zones 0x2FA0 / 0x3088 (unve
   `SynchronizeToPresentationInterval`, the surface and texture getters. `Present` stays off: LOTR swaps without it.
 - Six device literals and two guest data addresses unverified (`d.SetQ(0x2E28, ...)`, `kDeviceCapsVa`, two census
   bounds marked in the layout section).
-- The level's picture fills only a band (rows about 170-515 of 720); the original project's notes put a like band on
-  LOTR's depth restore (depth drawn as colour at the depth's EDRAM base). Not fixed.
+- A grey band between sky and ground far away: the distant-mist ring without the scene's depth. `sasrt_renut_depth_restore`
+  removes it but blacks out the title and menu map, so it stays off (as in the original project).
 - The original's game-side fixes and enhancements (section a): none grafted yet.
 - A `RENUT=OFF` PC build does not link: shared files call renderer-only code; the PC build is made with Renut on.
 - The player's file is `lotr.toml` next to the NRO, and the NRO goes where the original's did (`sdmc:/switch/lotr/lotr.nro`,

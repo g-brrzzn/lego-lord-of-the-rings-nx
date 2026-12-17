@@ -489,6 +489,15 @@ REXCVAR_DEFINE_BOOL(banjo_renut_whole_buffers_verify, false, "Banjo/Diagnostics"
                     "Tests (banjo_renut_whole_buffers): each whole-buffer draw's indices compared with the guest's, and "
                     "its vertices' rows with the range converted again; a difference is logged")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// LOTR (2026-12-17): the game moves its GPU heap's blocks with a copy shader (VS 966050C0D578CCB3: per vertex 64
+// bytes fetched through vertex fetch constant 95, 8-in-32, and exported as 16_16_16_16 8-in-16: a byte-for-byte copy).
+// On the host the third and later 512 KB copies of a frame exported zeros over the moved textures (the level's
+// 2048x2048 ground textures black). The copy is made on the render thread instead, in draw order, after the pending
+// exports reach guest memory; the draw is dropped.
+REXCVAR_DEFINE_BOOL(lotr_heap_copy_on_cpu, true, "LOTR",
+                    "The game's GPU heap copies (VS 966050C0D578CCB3) are made on the CPU in draw order, byte for byte, "
+                    "after the pending memexports reach guest memory; the draw is dropped. false: exported by the GPU")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // Port 170 (from fnxf_xiii): see SettleExportsForFence. A fix, so off by default (fnxf_xiii: on).
 REXCVAR_DEFINE_BOOL(banjo_fence_waits_exports, false, "Banjo/Renut",
                     "A D3D fence completes only once every pending memexport result is in guest memory (fnxf_xiii: the "
@@ -24143,6 +24152,36 @@ bool DrawStateLockedInner(const u8 *device_state, const DrawCall &call, const Re
   // banjo-nx (2026-10-23): only shaders that export (DrawSummaryOf), without the entry's memo lookup per draw.
   if (DrawSummaryOf(*vs).exports)
     GatherMemExportStreams(vs->entry, vs_constants, exports, export_count);
+  // LOTR (lotr_heap_copy_on_cpu): the game's GPU heap copy, made here on the CPU.
+  if (export_count == 1 && vs->hash == 0x966050C0D578CCB3ull && vs->export_only) [[unlikely]] {
+    static const bool cpu_copy = REXCVAR_GET(lotr_heap_copy_on_cpu);
+    const u32 f0 = device.VertexFetchWord(95, 0), f1 = device.VertexFetchWord(95, 1);
+    const u32 src = f0 & 0x1FFFFFFCu, src_size = ((f1 >> 2) & 0xFFFFFFu) * 4u;
+    const u32 dst = exports[0].base & 0x1FFFFFFFu, size = exports[0].size;
+    static uint64_t copies = 0, bytes = 0, skipped = 0;
+    if (cpu_copy && (f0 & 3u) == 3u && (f1 & 3u) == 2u && exports[0].format == 26 && exports[0].endian == 1 && size &&
+        size == src_size &&
+        uint64_t(src) + size <= 0x20000000u && uint64_t(dst) + size <= 0x20000000u) {
+      if (AnyPendingExports())
+        WaitForExportsLocked((1u << kFramesInFlight) - 1u);
+      u8 *const to = GuestPhysicalPtr<u8>(dst);
+      const u8 *const from = GuestPhysicalPtr<const u8>(src);
+      if (to && from) {
+        std::memmove(to, from, size);
+        rex::memory::MarkStoreCardsAt(StoreCards(), 0xA0000000u + dst, size);  // store cards
+        ++g_flush_serial;  // cached copies proven again, as after an export's write-back
+        ++copies;
+        bytes += size;
+        if (copies <= 4 || (copies & (copies - 1)) == 0)
+          RGPU_INFO("[lotr] heap copy on the CPU: {:08X} -> {:08X}, {} KB (export endian {}, format {}); {} copies, {} KB "
+                    "in all, {} left to the GPU (lotr_heap_copy_on_cpu)",
+                    src, dst, size >> 10, exports[0].endian, exports[0].format, copies, bytes >> 10, skipped);
+        return true;
+      }
+    }
+    if (cpu_copy && skipped++ < 8)
+      RGPU_WARN("[lotr] heap copy left to the GPU: fetch {:08X} {:08X}, export {:08X}/{:X}", f0, f1, exports[0].base, size);
+  }
   if (export_count && vs->export_only && SasrtExpNoExports()) [[unlikely]]
     return true;  // sasrt-nx (2026-11-08): an EXPERIMENT, not identical (sasrt_gpu_exp_no_exports)
   if (ps && DrawSummaryOf(*ps).exports)

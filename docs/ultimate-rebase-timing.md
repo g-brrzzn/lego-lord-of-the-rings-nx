@@ -174,3 +174,35 @@ writer that marks no card (the store-card verify key, `banjo_renut_store_cards_v
 stay empty.
 
 The console's black picture is not reproduced in the emulator, so it needs a console log.
+
+## The black ground found (17 December)
+
+The level's ground textures (2048x2048 BC3, 3072x1024) were uploaded all zero. Their guest data moves: the game
+defragments its GPU heap with a memexport copy shader (the original project's runs 195-200 found the same shader:
+64 bytes a vertex through vertex fetch constant 95, out through one export stream). Logged at each export's write-back
+(emulator runs 82-87):
+
+- the copies run top down in 512 KB blocks, each block's source untouched by the copies before it;
+- in each frame the first two blocks came back with data, the third and later ones all zero, and the write-back put
+  those zeros over the moved textures (`renut_export_changed_words` writes every word that differs from the seed);
+- with the copies done on the CPU, 32,768 copies ran in a 7-minute run (928 MB), where the GPU path had recorded 92-161
+  export draws: most copies never reached the GPU.
+
+Not the cause: the slot memo (memos off: the zero-level recheck ran 9,800 times and found no data), the fence
+(`banjo_fence_waits_exports` on: the same zeros), `readback_memexport` (no change), mip clamps (min 0, max 11).
+The zero-level recheck (port 104) found no data because the data never came: the moved textures were zeros in guest
+memory.
+
+Fix, as the original project's build 157-161: `lotr_heap_copy_on_cpu` (on). A draw of VS 966050C0D578CCB3 with one
+export stream of format 16_16_16_16 8-in-16 and fetch 95 8-in-32 of the same size is a `memmove` on the render thread,
+after the pending exports reach guest memory; store cards marked, cached copies proven again; the draw is dropped.
+Run 93 (no keys set): the ground textured, the army, towers and banners in colour, the menus' map as before.
+
+Left as it is: the grey band between sky and ground far away. It is the distant-mist ring drawn without the scene's
+depth (the original project's runs 238-242: the G-buffer's depth written back as colour at the depth's EDRAM base).
+`sasrt_renut_depth_restore` on removes the band (run 90: mountains, army and towers show) but the title and menu
+screens lose their map (the restore takes the menu's depth-as-colour pass, PS 2C43E19204A8A779, as the depth; with
+`renut_restore_stencil` too, the same, run 91). The original project kept its restore off by default for the same
+trade; so does this one.
+
+This step: 15 emulator runs (79-93), 9 Switch builds.
