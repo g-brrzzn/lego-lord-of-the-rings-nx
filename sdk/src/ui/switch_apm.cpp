@@ -70,6 +70,10 @@ std::atomic<bool> g_done{false};
  * unchanged RAM" pair, setting this to true takes the RAM 1600 one anyway.
  */
 std::atomic<bool> g_allow_ram_1600{false};
+// LOTR (2026-12-17): the GPU's configuration with the memory at 1600 MHz tried first (RexSwitchApmPreferRam1600), as
+// the earlier LOTR Switch build's default (memory 1600, its build 217's state 7): the handheld GPU work scales partly
+// with the memory clock. It implies g_allow_ram_1600.
+std::atomic<bool> g_prefer_ram_1600{false};
 
 /*
  * Watchdog state. g_emc_original is the memory clock the console had before we touched anything, in
@@ -209,6 +213,11 @@ extern "C" void RexSwitchApmRequestGpuMhz(int mhz) {
   g_request.store(mhz, std::memory_order_relaxed);
 }
 
+extern "C" void RexSwitchApmPreferRam1600(int prefer) {
+  g_prefer_ram_1600.store(prefer != 0, std::memory_order_relaxed);
+  if (prefer) g_allow_ram_1600.store(true, std::memory_order_relaxed);
+}
+
 extern "C" void RexSwitchApmAllowRam1600(int allow) {
   g_allow_ram_1600.store(allow != 0, std::memory_order_relaxed);
 }
@@ -258,7 +267,15 @@ extern "C" void RexSwitchApmApply(void) {
    * moving the memory is accepted. The check is the 1.5 s poll, not a single read: a read at 250 ms
    * once said the memory was still at 1331.2, and one second later it was at 1600.
    */
-  for (const Candidate& c : kCandidate) {
+  // LOTR: with g_prefer_ram_1600 the 1600 MHz memory configurations first (two passes over the table).
+  const bool prefer_1600 = g_prefer_ram_1600.load(std::memory_order_relaxed);
+  Candidate order[sizeof(kCandidate) / sizeof(kCandidate[0])];
+  size_t order_n = 0;
+  for (int pass = prefer_1600 ? 0 : 1; pass < 2; ++pass)
+    for (const Candidate& c : kCandidate)
+      if (pass == 1 ? !(prefer_1600 && c.emc == 1600) : c.emc == 1600) order[order_n++] = c;
+  for (size_t k = 0; k < order_n; ++k) {
+    const Candidate& c = order[k];
     if (c.mhz != mhz) {
       continue;
     }

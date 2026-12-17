@@ -225,3 +225,28 @@ the level shows the mountains, the towers, the orc army and the banners between 
 picture of the same view.
 
 This step: 6 emulator runs (94-99), 2 RenderDoc captures, 3 Switch builds.
+
+## First console test with logs (17 December)
+
+Logs: console test 1 (build f252280f, handheld, the level's start; the old saves were not read). Gameplay at 19-21
+frames/s: the GPU 37-40 ms a frame (the 1280x720 scene pass 21.3 ms, the 960x960 shadow cascades 5.9 ms with 1,218 draws,
+resolves 4.2 + 2.3 ms) and the game's main thread 88 % busy at 1020 MHz (the renderer's thread 51 %). Both limit the
+frame.
+
+Changes from it:
+- **Old saves:** the import ran only with no save here, and a new game had made `savegame_4`. It now runs once per card
+  (marker `old_saves_imported`), takes only `savegame_<digits>` packages and leaves out the old `.lswtime` files; a
+  package of the same name made here first goes to `old_saves_import_backup/`. Emulator run 101: the old container's
+  `savegame_1` imported, the level loaded from it.
+- **Buttons:** `lotr_menu_layout` (on): by letter in the menus, by position in play, as the earlier build's 269. A
+  guest frame of fewer than 120 draws is a menu frame (title and load screens 33-51 draws, play 1,000-2,500); the
+  driver changes the table only with no face button held (`RexInputSetLayoutHint`). Run 102: menus by letter, the intro
+  and the level by position.
+- **Options, off by default:** `lotr_shadows = false` (the cascades not drawn), `lotr_cpu_mhz` (1785 through clkrst,
+  1020 again above 70 C) and `lotr_ram_1600` (the 1600 MHz memory configuration first). Neither the overclock nor
+  a picture change is in the defaults.
+- **Test 2's settings:** 800x450 in handheld with FSR 1 (`banjo_renut_upscale_filter = 2`), shadows on, system clocks.
+  Run 103: the level and its cutscenes drawn at 800x450. LSFG left off: the preparer found no known shader set in the
+  Lossless.dll at hand (`shader_set_unknown`).
+
+This step: 3 emulator runs (101-103), 3 Switch builds.

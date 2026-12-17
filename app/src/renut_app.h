@@ -82,6 +82,10 @@ void RexSwitchApmRequestGpuMhz(int mhz);  // sdk/src/ui/switch_apm.cpp
 void RexSwitchApmApply(void);
 }
 #endif
+namespace lotr {
+void StartClocks();  // lotr_clocks.cpp
+void StopClocks();
+}  // namespace lotr
 
 namespace renut { void RegisterBranchThunks(); }  // port 688: src/renut_branch_thunks.cpp
 
@@ -227,6 +231,7 @@ public:
         // banjo_gpu_boost (from sa2-nx): the official handheld GPU profile; switch_apm.cpp logs what it did on stderr
         // (rex_stderr.log) and requests nothing when docked.
         if (banjo::EnhancementActive(banjo::EnhancementGroup::kNonCpu, REXCVAR_GET(banjo_gpu_boost))) {
+            lotr::StartClocks();  // LOTR: the CPU clock, and the memory at 1600 MHz first
             RexSwitchApmRequestGpuMhz(460);
             // Port 395 (Gears-NX, 2026-11-27): on a thread of its own (switch_apm_on_thread): its StillMemoryDuring poll
             // held the start about 1.5 s before the window was made. Joined at OnShutdown (std::thread::detach throws
@@ -361,6 +366,7 @@ public:
         census_stop_.store(true, std::memory_order_relaxed);
         if (census_reporter_.joinable()) census_reporter_.join();
         if (apm_thread_.joinable()) apm_thread_.join();
+        lotr::StopClocks();
 #if !REX_PLATFORM_SWITCH
         mnk_dialog_.reset();
 #endif

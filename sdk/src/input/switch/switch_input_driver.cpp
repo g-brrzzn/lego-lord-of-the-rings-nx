@@ -236,6 +236,12 @@ struct ButtonTable {
 std::array<std::array<ButtonTable, 2>, 4> g_tables;  // [player 1 to 4][0 by letter, 1 by position]
 std::mutex g_tables_mutex;
 
+// LOTR (2026-12-17): the game may name the face-button layout for the moment (RexInputSetLayoutHint: 0 by letter, 1 by
+// position, -1 input_xbox_layout as before), as the earlier LOTR build's menu-only swap did. A player's table changes
+// only while none of A, B, X and Y is held, so a press is never let go under the other layout.
+std::atomic<int> g_layout_hint{-1};
+std::array<int8_t, 4> g_slot_by_position{-1, -1, -1, -1};
+
 constexpr int BitIndex(uint16_t bit) { return std::countr_zero(bit); }
 
 // One name of input_pN_*: the Switch buttons it stands for (0 for NONE), false when unknown.
@@ -1332,7 +1338,13 @@ void SwitchInputDriver::Poll(size_t index) {
   ButtonTable table;  // blur-nx (2026-11-18): a copy (the game menu may rebuild the maps meanwhile)
   {
     std::lock_guard<std::mutex> lock(g_tables_mutex);
-    table = g_tables[slot.ordinal < g_tables.size() ? slot.ordinal : 0][REXCVAR_GET(input_xbox_layout) ? 1 : 0];
+    const size_t player = slot.ordinal < g_tables.size() ? slot.ordinal : 0;
+    const int hint = g_layout_hint.load(std::memory_order_relaxed);
+    const int wanted = hint >= 0 ? hint : (REXCVAR_GET(input_xbox_layout) ? 1 : 0);
+    constexpr uint64_t kFace = HidNpadButton_A | HidNpadButton_B | HidNpadButton_X | HidNpadButton_Y;
+    int8_t &current = g_slot_by_position[player];
+    if (current < 0 || (current != wanted && (held & kFace) == 0)) current = int8_t(wanted);
+    table = g_tables[player][current];
   }
   uint16_t buttons = 0;
   for (int i = 0; i < 16; ++i) {
@@ -2079,3 +2091,8 @@ bool SetGameMenuCombo(const std::string& text) {
 }
 
 }  // namespace rex::input::nx
+
+// See g_layout_hint.
+extern "C" void RexInputSetLayoutHint(int by_position) {
+  rex::input::nx::g_layout_hint.store(by_position, std::memory_order_relaxed);
+}

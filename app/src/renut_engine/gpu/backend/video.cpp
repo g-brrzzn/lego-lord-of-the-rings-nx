@@ -151,7 +151,12 @@ bool SsasrPresentComputeOn();
 #include "host_shaders/edram_inherit_src_ms_ps.dxil.h"  // blur-nx (port 76)
 #include "host_shaders/edram_inherit_dst_ms_ps.dxil.h"  // blur-nx (port 76)
 #include "host_shaders/edram_inherit_ms_ms_ps.dxil.h"  // blur-nx (port 76)
+
 #endif
+
+namespace lotr {
+void NoteFrameDraws();  // lotr_menu_layout.cpp
+}
 
 // sa2-nx (2026-10-20, sa2_renut_double_buffer). pacman-nx: on by default, the user's call (2026-11-03). renut-ultimate: off by
 // default, as in sa2-nx (a latency against stutter choice for each game's toml).
@@ -1902,6 +1907,7 @@ void Video::NoteDrawLocked() {
 
 void Video::NotePresentingSwap(uint64_t swap) {
   detail::g_presenting_swap = swap;  // the render thread, right before the present that submits the frame
+  lotr::NoteFrameDraws();  // LOTR (lotr_menu_layout): the guest frame's draws
 }
 
 std::string Video::LatencyTrimReport() {

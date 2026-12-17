@@ -489,6 +489,15 @@ REXCVAR_DEFINE_BOOL(banjo_renut_whole_buffers_verify, false, "Banjo/Diagnostics"
                     "Tests (banjo_renut_whole_buffers): each whole-buffer draw's indices compared with the guest's, and "
                     "its vertices' rows with the range converted again; a difference is logged")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+namespace lotr {
+extern uint32_t g_frame_draws;  // lotr_menu_layout.cpp (render thread)
+}
+// LOTR (2026-12-17): the sun's shadow cascades can be left out, as the earlier Switch build did by default (its build
+// 249: +12 % frames/s in the open world there). On by default: the picture stays the game's. See the draw entry.
+REXCVAR_DEFINE_BOOL(lotr_shadows, true, "LOTR",
+                    "The sun's shadow cascades drawn (true: the game's shadows; false: not drawn, faster, as in the "
+                    "earlier Switch build)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // LOTR (2026-12-17): the game moves its GPU heap's blocks with a copy shader (VS 966050C0D578CCB3: per vertex 64
 // bytes fetched through vertex fetch constant 95, 8-in-32, and exported as 16_16_16_16 8-in-16: a byte-for-byte copy).
 // On the host the third and later 512 KB copies of a frame exported zeros over the moved textures (the level's
@@ -23989,6 +23998,28 @@ bool DrawStateLockedInner(const u8 *device_state, const DrawCall &call, const Re
       draw_limit || chunk >= split_chunks ||
       (chunk >= 3 && split_chunks != ~size_t(0) && banjo::renut_gpu::MemoryLow())) [[unlikely]]
     SplitLongFrameLocked(draw_limit);  // kameo-nx (2026-11-04)
+  // LOTR (lotr_shadows = false): the sun's shadow cascades are not drawn, as in the earlier Switch build (its build
+  // 249). A draw with no colour target into a 960x960 depth surface is a cascade draw (the console's GPU profile: 1,218
+  // draws and 5.9 ms a frame in the open world, half the frame's draws). The cascades' clears still run, so the shadow
+  // maps hold the cleared depth: nothing shadowed.
+  ++lotr::g_frame_draws;  // LOTR (lotr_menu_layout): the guest frame's draws, the shadows' included
+  static const bool lotr_no_shadows = !REXCVAR_GET(lotr_shadows);
+  if (lotr_no_shadows) [[unlikely]] {
+    const GuestDevice d(device_state);
+    if (d.valid() && !d.U32(d3d::kDeviceOffsetRenderTargets) && !d.U32(d3d::kDeviceOffsetRenderTargets + 4) &&
+        !d.U32(d3d::kDeviceOffsetRenderTargets + 8) && !d.U32(d3d::kDeviceOffsetRenderTargets + 12)) {
+      if (const u32 ds = d.U32(d3d::kDeviceOffsetDepthStencil)) {
+        u32 words[4];
+        SurfaceDescWords(ds, words);
+        if (d3d::SurfaceWidth(words[0]) == 960 && d3d::SurfaceHeight(words[0]) == 960) {
+          static uint64_t skipped = 0;
+          if ((++skipped & (skipped - 1)) == 0 && skipped >= 1024)
+            RGPU_INFO("[lotr] shadow cascade draws not drawn: {} (lotr_shadows = false)", skipped);
+          return true;
+        }
+      }
+    }
+  }
   // banjo-nx (2026-10-26, the record-time draw path): the lean executor first; 0: this draw is DrawStateLocked's.
   if (const int fast = FastDrawLocked(device_state, call, replay))
     return fast > 0;
