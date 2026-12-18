@@ -198,6 +198,12 @@ public:
     // Native renderer: with masseffect_renderer_native = true the graphics system is the app's own
     // (src/me, from masseffect-nx) and the emulated Xenos GPU plugin is not loaded (ReXApp only loads it
     // when config.graphics is empty).
+    // lotr_game_files.cpp: a missing, cut or damaged game file gets a screen saying so. Here, after the toml is read
+    // (the game folder is final) and before the window and the renderer take the screen (SetupPresentation).
+    void OnPostConfig() override {
+        if (!lotr::CheckGameFiles(game_data_root())) std::exit(0);
+    }
+
     void OnPreSetup(rex::RuntimeConfig& config) override {
         banjo::ApplyMasterSwitches();
 #if REX_PLATFORM_SWITCH
@@ -447,8 +453,6 @@ public:
         const rex::PathConfig& defaults,
         std::function<void(rex::PathConfig)> resume) override
     {
-        // lotr_game_files.cpp: a missing, cut or damaged game file gets a screen saying so, before the renderer starts
-        if (!lotr::CheckGameFiles(defaults.game_data_root)) std::exit(0);
         StartRenutRenderer();
         lotr::ImportOldSaves(defaults.user_data_root);  // lotr_save_import.cpp: the earlier Switch build's saves
         return rex::ReXApp::OnFinalizePaths(defaults, std::move(resume));
