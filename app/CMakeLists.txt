@@ -480,6 +480,9 @@ set(RENUT_SOURCES
     src/lotr_clocks.cpp  # LOTR: the CPU at 1785 MHz, the handheld memory at 1600 MHz
     src/lotr_language.cpp  # LOTR: the game's language and country (lotr_language)
     src/lotr_heap_check.cpp  # LOTR: the game's heap checked at each free (lotr_heap_check, test builds)
+    src/lotr_main_menu.cpp  # LOTR: the main menu without the Xbox LIVE Marketplace entry (lotr_hide_marketplace)
+    src/lotr_native_inflate.cpp  # LOTR: the loaders' DEFLATE decompression done natively (lotr_native_inflate)
+    src/lotr_game_files.cpp  # LOTR: the game files checked at start, with a screen (lotr_game_file_check)
     src/shader_prep_screen.cpp  # S4ep2-XBLA-nx: the "Preparing shaders" screen (s4ep2_prepare_shaders_list)
     src/blur_small_alloc.cpp  # blur-nx (2026-11-17, #220; port 151): small C++ allocations per thread (Switch; 32 MB)
     # katamari-nx (2026-10-31): DLC packages in the "dlc" folder next to the NRO installed at start (reNut upstream's).

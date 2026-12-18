@@ -47,7 +47,11 @@
 // the settings menu reads it too (window_switch.cpp). input_p1_* ... input_p4_* below override single buttons.
 REXCVAR_DEFINE_BOOL(input_xbox_layout, true, "Input",
                     "Face buttons by position, as on an Xbox 360 pad (the bottom button, B, acts as A). "
-                    "false = by letter: the Switch's A acts as A");
+                    "false = by letter: the Switch's A acts as A");
+REXCVAR_DEFINE_BOOL(input_layout_cycle_combo, true, "Input",
+                    "L + R + Minus cycles the face buttons' layout: automatic, by position everywhere, by letter "
+                    "everywhere (its Minus does not reach the game). false: no combination")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 // Remapping, per player: which Switch buttons press each Xbox 360 button, read at start (renut.toml sections
 // [input_p1] to [input_p4]: a = "B, ZR" there is input_p1_a). Empty = the default (the layout above for A/B/X/Y; for
@@ -240,6 +244,11 @@ std::mutex g_tables_mutex;
 // position, -1 input_xbox_layout as before), as the earlier LOTR build's menu-only swap did. A player's table changes
 // only while none of A, B, X and Y is held, so a press is never let go under the other layout.
 std::atomic<int> g_layout_hint{-1};
+// LOTR (2026-12-18; the earlier LOTR build's L + R + Minus): the player's choice over the hint, cycled by L + R + Minus
+// on any controller: 0 the automatic mode (the hint, or input_xbox_layout without one), 1 by position everywhere, 2 by
+// letter everywhere. The combination's Minus does not reach the game. input_layout_cycle_combo = false: no combination.
+std::atomic<int> g_layout_mode{0};
+std::array<bool, 4> g_layout_combo_held{};
 std::array<int8_t, 4> g_slot_by_position{-1, -1, -1, -1};
 
 constexpr int BitIndex(uint16_t bit) { return std::countr_zero(bit); }
@@ -1334,13 +1343,34 @@ void SwitchInputDriver::Poll(size_t index) {
     if (std::popcount(first) >= 2 && (held & first) == first)
       held &= ~(combo & ~first);
   }
+  {  // LOTR: L + R + Minus cycles the face buttons' layout (g_layout_mode)
+    static const bool cycle_on = REXCVAR_GET(input_layout_cycle_combo);
+    constexpr uint64_t kCycle = HidNpadButton_L | HidNpadButton_R | HidNpadButton_Minus;
+    const size_t p = slot.ordinal < g_layout_combo_held.size() ? slot.ordinal : 0;
+    if (cycle_on && (held & kCycle) == kCycle) {
+      if (!g_layout_combo_held[p]) {
+        g_layout_combo_held[p] = true;
+        const int next = (g_layout_mode.load(std::memory_order_relaxed) + 1) % 3;
+        g_layout_mode.store(next, std::memory_order_relaxed);
+        static const char* const kModes[] = {"automatic (by letter in menus, by position in play)",
+                                             "by position everywhere", "by letter everywhere"};
+        REXLOG_INFO("face buttons: {} (L + R + Minus, player {})", kModes[next], p + 1);
+      }
+      held &= ~uint64_t(HidNpadButton_Minus);
+    } else if ((held & HidNpadButton_Minus) == 0) {
+      g_layout_combo_held[p] = false;
+    } else if (g_layout_combo_held[p]) {
+      held &= ~uint64_t(HidNpadButton_Minus);  // Minus still held after the combination: not the game's Back
+    }
+  }
   X_INPUT_GAMEPAD gamepad{};
   ButtonTable table;  // blur-nx (2026-11-18): a copy (the game menu may rebuild the maps meanwhile)
   {
     std::lock_guard<std::mutex> lock(g_tables_mutex);
     const size_t player = slot.ordinal < g_tables.size() ? slot.ordinal : 0;
     const int hint = g_layout_hint.load(std::memory_order_relaxed);
-    const int wanted = hint >= 0 ? hint : (REXCVAR_GET(input_xbox_layout) ? 1 : 0);
+    const int mode = g_layout_mode.load(std::memory_order_relaxed);
+    const int wanted = mode == 1 ? 1 : mode == 2 ? 0 : hint >= 0 ? hint : (REXCVAR_GET(input_xbox_layout) ? 1 : 0);
     constexpr uint64_t kFace = HidNpadButton_A | HidNpadButton_B | HidNpadButton_X | HidNpadButton_Y;
     int8_t &current = g_slot_by_position[player];
     if (current < 0 || (current != wanted && (held & kFace) == 0)) current = int8_t(wanted);

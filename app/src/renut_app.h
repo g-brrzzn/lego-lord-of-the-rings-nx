@@ -92,6 +92,7 @@ namespace renut { void RegisterBranchThunks(); }  // port 688: src/renut_branch_
 extern "C" const char* RexAppBuildStamp(void);  // port 193 (TFU-nx's): src/build_stamp.cpp
 
 namespace lotr { void ImportOldSaves(const std::filesystem::path& user_data_root); }  // lotr_save_import.cpp
+namespace lotr { bool CheckGameFiles(const std::filesystem::path& root); }  // lotr_game_files.cpp
 namespace lotr { void InstallTextPatch(); }  // lotr_text_patch.cpp
 namespace lotr { void ApplyLanguage(); }  // lotr_language.cpp
 
@@ -446,6 +447,8 @@ public:
         const rex::PathConfig& defaults,
         std::function<void(rex::PathConfig)> resume) override
     {
+        // lotr_game_files.cpp: a missing, cut or damaged game file gets a screen saying so, before the renderer starts
+        if (!lotr::CheckGameFiles(defaults.game_data_root)) std::exit(0);
         StartRenutRenderer();
         lotr::ImportOldSaves(defaults.user_data_root);  // lotr_save_import.cpp: the earlier Switch build's saves
         return rex::ReXApp::OnFinalizePaths(defaults, std::move(resume));

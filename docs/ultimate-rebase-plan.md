@@ -102,23 +102,23 @@ resolution cut, no shadow or reflection removal, no frame generation for now).
 | 0.1.1 | On the base | State |
 |---|---|---|
 | The Switch's system language, 13 languages; a key to choose | `lotr_language` (`lotr_language.cpp`) | done; Brazilian Portuguese seen on the console (test 8) |
-| Menus confirm with A, play keeps the 360's positions; L + R + Minus cycles the mode | `lotr_menu_layout.cpp` | done (the combination not checked on the console) |
-| "Xbox 360" in the game's text reads "Switch" | `lotr_text_patch.cpp` | done; "Xbox LIVE Marketplace" still shows |
+| Menus confirm with A, play keeps the 360's positions; L + R + Minus cycles the mode | `lotr_menu_layout.cpp`; the combination in the Switch input driver (`input_layout_cycle_combo`) | done; the combination not checked on the console |
+| "Xbox 360" in the game's text reads "Switch" | `lotr_text_patch.cpp`; the main menu's Marketplace entry hidden (`lotr_main_menu.cpp`) | done (the menu without the entry on the PC, 18 December) |
 | Saves of their own, the earlier test builds' saves moved over | `lotr_save_import.cpp` (the earlier Switch build's saves) | done |
 | Cutscenes not black (the colour-grading 3D texture) | Renut's 3D textures | seen working in the emulator; a full cutscene not checked on the console |
-| The right stick's vertical axis not inverted | the base passes the stick as the pad gives it | not checked on the console |
-| The Load Game screen's date and time in the Switch's time zone | the base's kernel time | not checked |
-| The game checks `default.xex` and the data files at start, with a message on screen | none found | missing |
+| The right stick's vertical axis not inverted | the base passes the stick as the pad gives it, as 0.1.1 did (its build 246) | done |
+| The Load Game screen's date and time in the Switch's time zone | the base's kernel time | the save's date and time shown on the PC; the console's time zone not checked |
+| The game checks `default.xex` and the data files at start, with a message on screen | `lotr_game_files.cpp` (0.1.1's sizes and fingerprints) | done; the screen checked in the emulator |
 | Two-player co-op (Plus on a second controller) | `[input_p2]` in the toml | not checked |
-| The game's decompression as native code (`native_lz2k.cpp`, 3.2 times faster; its stutters -60 %) | the machine copies cover part of it | missing (step 7) |
+| The game's decompression as native code (3.2 times faster; its stutters -60 %) | `lotr_native_inflate.cpp` (0.1.1's DEFLATE decoder, `sub_8244B640`; its `native_lz2k.cpp` is TCS's codec, not LOTR's) | done: PC verify 2,000 of 2,000 the same, a 10-minute run 0 fell back |
 | Shader programs saved on the card and prepared again at boot | the base's deko3d cache and its background prebuild | done in the base's form |
 | The port's small SD card writes batched | the base batches the pipeline list; the variant log (test profile only) wrote under a lock until 18 December | done |
 | CPU 1785 MHz and memory 1600 MHz in handheld | `lotr_cpu_mhz`, `lotr_ram_1600` | options; out by decision |
 | No sun shadows, no water reflection, 5/8 resolution | dynamic resolution + FSR instead | out by decision |
-| `sdmc:/lotr/env.txt` settings, `env-testing.txt` for logs | `lotr.toml` next to the NRO; `lotr_console_test.toml` | different form: the README's install and bug-report steps must be rewritten |
+| `sdmc:/lotr/env.txt` settings, `env-testing.txt` for logs | `lotr.toml` next to the NRO; `lotr_console_test.toml` | `dist/switch/lotr/README.txt` (install, options, report steps); the player's file has the tested picture settings |
 | The 0.1.0 install folder (`sdmc:/lotr/` game files, forwarder with 4 cores) | the same folders | to check with a forwarder |
 
-Also open from the base itself: the built-in defaults and file names are still Katamari's (`katamari_switch*.toml`).
+The built-in defaults' file names stay the base's (`app/katamari_switch*.toml`, shared with its other ports); their text names LOTR.
 
 ### b. General work the base already has in some form (left behind)
 

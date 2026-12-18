@@ -1,0 +1,61 @@
+# Changelog
+
+## 0.2.0 (December 2026, not released yet): the ultimate base and deko3d
+
+The port moved to the renut_nx_ultimate_base: its ReXGlue code generator and SDK, and the Renut renderer on deko3d
+(the Switch's own graphics library) instead of OpenGL on Mesa/Nouveau. Measured on a real Switch, handheld, at the
+system's 1020 MHz CPU (no overclock), open world:
+
+- **About 29-30 frames/s, most windows at the game's 30** (console test 9, 18 December 2026; 0.1.1 needed the 1785 MHz
+  CPU for its 34 frames/s on average). The game's main thread needs 27.3 ms of CPU a frame, 15.9 % less than before the
+  machine copies of its hottest functions (90 % interval -20.3 to -11.5 %).
+- **The full picture:** the sun's shadows and the water reflection are drawn again, and the 3D is drawn at 720 lines in
+  handheld, lowered (down to 450, scaled up with AMD FSR 1) only while the GPU needs more than a frame's time; docked at
+  720 lines, the Xbox 360's own. Each is an option in `sdmc:/switch/lotr/lotr.toml`.
+- **The game's decompression runs natively** again (0.1.1's decoder, on the new base): identical output on 2,000 of
+  2,000 calls checked on the PC, 0 fell back in a 10-minute session.
+- **The game files are checked at start** (sizes, and the first and last 64 KB of each DAT); a missing, cut or damaged
+  file gets a screen saying which.
+- **The main menu has no "Xbox LIVE Marketplace" entry** (the console's store, which the Switch does not have).
+- From 0.1.1, on the new base: the Switch's system language (13 languages), menus that confirm with A, L + R + Minus
+  to change how the face buttons are read, "Xbox 360" in the text reading "Switch", saves of their own (the earlier
+  builds' saves moved over at the first start), the right stick not inverted.
+- **Settings:** `sdmc:/switch/lotr/lotr.toml`, written at the first start (`sdmc:/lotr/env.txt` is no longer read). The
+  game files stay in `sdmc:/lotr/`.
+- **Known issues:** stutters on the first visit to a place while its shaders are prepared; a rare crash in the game's
+  own data, seen once in the last test sessions (cause not known); docked play tested much less than handheld.
+
+
+## 0.1.1 (10 December 2026): languages
+
+- **Languages:** the game follows the Switch's system language: English (UK and US), French, French (Canada), German,
+  Spanish, Spanish (Latin America), Italian, Dutch, Danish, Polish, Russian or Portuguese (Brazil); American English for
+  any other. `LSWTCS_LANGUAGE` in `env.txt` chooses one (README "Language"). Up to 0.1.0 it was always American English.
+  Cutscene voices exist in English, French, German and Latin American Spanish.
+- Checked in the emulator (each language reaches the game's own choice, and play reaches the first level); not yet seen on a
+  console. Everything else is 0.1.0's build.
+- **Updating from 0.1.0:** extract the zip to the SD card's root again (it replaces `lotr.nro`, `env.txt` and
+  `env-testing.txt`); saves and game files are kept.
+
+## 0.1.0 (December 2026): first public test release
+
+Everything was measured on a real Switch (handheld); the sessions are in [docs/progress-log.md](docs/progress-log.md).
+
+- **Playable**, with sound, saves, cutscenes and two-player local co-op.
+- **Speed, handheld, open world: about 34 frames/s on average** (an 11-minute session, 30-second windows of heavy frames):
+  - the CPU runs at 1785 MHz in handheld (the docked clock): +30 % against 1224 MHz; above 70 °C it goes back to the normal
+    handheld clock on its own;
+  - no sun shadows: +12-16 %; no water reflection render: +6 %;
+  - the scene is drawn at 5/8 resolution and scaled up: +7.5 % against 3/4.
+- **Fewer stutters and a faster start:** the shader caches are packed in one file each (the saved programs read in about
+  3 s instead of about 90 s); the game's decompression runs natively (3.2 times faster, its own stutters -60 %); the port's
+  small SD card writes are batched; only the most used saved programs are prepared at boot, which leaves ~150 MB more memory.
+- **Cutscenes are no longer black** (their colour-grading 3D texture is supported).
+- **Menus confirm with A, as on the Switch;** in play the buttons keep the 360's positions. "Xbox 360" in the game's text
+  reads "Switch".
+- **The right stick's vertical axis is not inverted.**
+- **Saves of their own:** the game keeps its saves apart from the LEGO Star Wars port's (test builds shared its
+  save data, so each game listed the other's saves); saves from those builds are moved over at the first launch.
+- **The Load Game screen shows each save's date and time** in the Switch's time zone (it read 1/1/0 0:00).
+- **Known issues:** one-frame texture pops and some visual glitches during play; a rare crash in the game's memory
+  bookkeeping (seen once); stutters on first visits to a place. See the README.
