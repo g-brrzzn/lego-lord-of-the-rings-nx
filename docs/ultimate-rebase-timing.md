@@ -468,7 +468,7 @@ MHz step and the dock.
 ## Sixth console test: 720 only, walking (17 December)
 
 Logs: test 6 (the PGO + LTO NRO, cache 8, handheld at 720, 1020 MHz CPU, GPU 460.8 MHz). The open world from 23:25:30
-to 23:27:21, walking; the log ends there with no HOME line (the session's end is not in the log). No other step of the
+to 23:27:21, walking; the log ends there with no HOME line: the game was closed, not a crash. No other step of the
 route ran: no 800x450, dynamic resolution, CPU clock or dock line.
 
 - **Open world at 720, walking:** 22.4-25.5 fps (test 5 standing: 26.0-26.9), 1 % lows 14.5-18.4. GPU 34.4-39.4 ms a
