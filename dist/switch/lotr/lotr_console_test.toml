@@ -28,6 +28,9 @@ banjo_renut_render_height_handheld = 720
 banjo_renut_render_height_docked = 720
 # Scaling of a smaller 3D image to the screen: 0 bilinear, 1 bicubic, 2 AMD FSR 1 (sharper; for a height under 720).
 banjo_renut_upscale_filter = 2
+# Dynamic resolution (off; the in-game menu turns it on): 450-720 lines, for 30 fps (GPU 30 ms a frame).
+banjo_renut_dynamic_handheld_low = 450
+banjo_renut_dynamic_gpu_ms = 30.0
 
 # Frame generation (LSFG; needs sdmc:/config/lsfg/Cache/Deko3D and frame_cap = "Off"): 0 off, 1 30 -> 60, 2 25 -> 50,
 # 3 20 -> 40 frames shown. The game menu (A+B+X+Y+L+R) changes it at once.

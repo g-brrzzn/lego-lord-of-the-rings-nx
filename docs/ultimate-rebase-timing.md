@@ -440,3 +440,27 @@ game thread 29.8 -> 24.6 ms, +9.2 % fps). Builds 1-34 had neither. `out/build_sw
 Full, Bilinear and FSR Lite from the in-game menu, then the 1785 MHz CPU step and the dock.
 
 This step: 6 emulator runs (126-131), 2 Switch builds (PGO generate, PGO + LTO).
+
+## Fifth console test: PGO + LTO, 26.5 fps in the open world (17 December)
+
+Logs: test 5 (the PGO + LTO NRO, cache 7, handheld at 720, 1020 MHz). One session of four minutes: the open world
+(`savegame_2`) from 23:10 to 23:12:40, the character mostly standing; the route's 800x450, 1785 MHz and dock steps were
+not run.
+
+- **Open world at 720:** 26.0-26.9 fps (test 4: 22.5 on average), 1 % lows 17.7-25.2. GPU 34.0-34.1 ms a frame (the
+  scene 17.6 ms, colour resolves 4.6, depth resolves 3.1, the 640x360 depth pass 2.5, the shadow cascades 1.4, SMAA's
+  edges 1.1), render thread 14.6-15.5 ms (test 4: 21-24).
+- **CPU by thread** (`tools/profile_by_thread.py`, 18 gameplay reports, 25.7 fps): main XThread 73.3 % (test 4: 86 %),
+  XT@8244C688 45.9 % (68 %), render 32.4 % (50 %). Per frame the main thread takes about 28.5 ms against 38, the render
+  thread 12.6 against 22: PGO + LTO's gain is larger on the console than the emulator's proxy (-12 %). The frame (37.3
+  ms) is now the GPU's 34 ms and little more.
+- **Run-time variants:** 66, 2 of them blocking a draw (23:12:13, the 1.3 s stall #4): both `925 2u;927 1u` (a target
+  with a colour exponent bias), the family of test 4's 7.
+- **Cache 8:** cache 7 with the run-time variants of the five console logs (`--runtime-log`, 113 new): 52,444
+  variants, 71 MB compressed.
+- **Dynamic resolution** in the test profile: `banjo_renut_dynamic_handheld_low = 450`, `banjo_renut_dynamic_gpu_ms =
+  30.0` (the base's 34.5 ms is above test 5's whole frame's GPU time, so it would never lower the height at 720); off
+  until the in-game menu turns it on.
+
+**Test 6:** the same NRO, cache 8. The route repeats test 5's 800x450 comparison, then the dynamic resolution, the 1785
+MHz step and the dock.
