@@ -647,3 +647,23 @@ Test 9's stop is the third sign: not shown to come from the copies.
   lines) the load never finished; (4) the main heap only (0x82F31740), lock-free, with a second read 200 us later:
   loads and plays, 896,136 frees checked, 3 neighbours relinked by another thread and one allocated in between (the
   re-read now also checks it is still free). No real damage seen in 20 minutes of the open world on the PC.
+
+## 0.1.1's player items on the base, and the release settings (18 December)
+
+- **Native inflate** (`lotr_native_inflate`, 0.1.1's decoder for `sub_8244B640`): PC verify 2,000 of 2,000 calls the
+  same (native 0.059 ms a call against the game's 0.157); a PC run of 10 minutes in the open world, 8,000 native,
+  0 fell back. 0.1.1's `native_lz2k.cpp` is TCS's codec (its addresses are not functions in LOTR's tree).
+- **A hook needs the direct-call pass again:** the generated code called `__imp__sub_8244B640` and
+  `__imp__sub_82755DC8` directly, past the new hooks, until `tools/direct_calls.py --redo` (post_codegen's step) ran.
+- **The main menu** (`lotr_hide_marketplace`): New Game, Load Game, Options on the PC (the entry's byte +360 set to 0
+  after the menu's own setup, as it hides MainMenu_NetworkGame).
+- **The game-file check** (`lotr_game_file_check`): with an empty game folder the emulator shows the screen naming the
+  seven files (doubled and squashed in Ryujinx's capture, as libnx's console there). It runs in OnPostConfig (the toml
+  read, before SetupPresentation).
+- **The release settings in the emulator** (run 145: the player's file `app/katamari_switch.toml` with the logs on and
+  the walk script, 16 minutes): no stop, 97 windows, 31-34 frames/s, 10,000 native inflate calls, 0 fell back.
+  Runs 142 and 144 ended at 23-26 s in `RexSpecLoadSelfTest`: `renut_prefetch_selftest` (on by default) reads where
+  nothing is mapped on purpose, which Ryujinx does not hand to the exception handler; emulator runs need it off
+  (docs/memory-predictor.md). Run 143 (the walk toml, which has it off): no stop.
+- **Staged: package 11** (`out/switch_package_teste11.zip`, ELF and map in `out/console_test_11/`): the release
+  settings with the logs on.
