@@ -22,21 +22,23 @@ the XThread marked main, whichever thread swaps); the machine copies (456, in pl
 differences only); game-code batch 1's per-game data (hot edges, hot functions, indirect promotions and no-cache
 sites); the calling-convention censuses (clean); step 6 a's census (CG-13 kept on, its sites read).
 
+**Test 9 read** (the timing file): the copies -15.9 % main-thread CPU a frame, -23.5 % for the drawing worker; the
+core layout no difference (off); one stop in part A, the third sign of the old port's corrupted-data family.
+
+**Staged: package 10** (`out/switch_package_teste10.zip`, ELF and map in `out/console_test_10/`, commit 2de18e0f):
+`lotr_heap_check` on (the main heap checked at each free), the bad call's memory words, the variant log off the build
+path; one long handheld session at 1020 MHz. Emulator run 139: 18 minutes, no stop, no finding.
+
 **Next, in this order:**
-1. **Test 9's logs:** part A (copies, core layout off) against test 8 at 1020 MHz (across sessions: ns per guest call
-   and per-thread CPU, not fps alone); part B (core layout on) against part A. Profile with
-   `tools/profile_by_thread_map.py` and the map in `out/console_test_9/`.
-2. **The PGO route:** run 134's input script left the open world for a story level once the save loaded; the open
-   world needs a script of its own (or a console PGO run) for the next cycle.
-3. **Hand natives** (the guide's section 3) for the main thread's top functions, through the gate, once test 9's
-   profile shows which copies the main thread still spends on.
-4. **Step 6's rest:** `kernel_handle_lookup_striped` census fine (a check run with it on, then the console); the
-   counted run (`--banjo_hot_count`, `tools/hot_insns.py`) for ideas 113 and 117; `prefetch_ahead.txt` and
-   `silent_stores.txt` still empty.
-5. **Open questions for the console:** the dock never measured; `lotr_ram_1600` untried here; the `[lotr] language`
-   line is lost (it logs before the logger starts). Test 8 showed Brazilian Portuguese.
-6. **Decisions pending approval:** the CPU at 1785 MHz by default (+30 % in test 8; off by the no-overclock rule);
-   LSFG for the release.
+1. **Test 10's logs:** `[heap-check]` findings (a damaged block's caller and neighbours), any stop's memory words, the
+   hitches against test 9 (the variant log's share gone).
+2. **The 0.1.1 gaps** (section a2): the game-file check at start, native LZ2K decompression (stutters), the README's
+   install and report steps for `lotr.toml`, Katamari's default names; then the console checks (co-op, the stick,
+   the Load Game date).
+3. **Stutters:** reads from the card and shader variant compiles during play (test 9's hitch stacks).
+4. **The PGO route:** an input script that stays in the open world.
+5. **Hand natives** for the main thread (flat profile: small gains each).
+6. **Open questions:** the dock never measured; no overclock and no frame generation for now.
 
 **Profiling an LTO build:** the ELF is stripped; `tools/profile_by_thread.py` needs symbols. `tools/profile_by_thread_map.py` reads them from
 `app/out/switch-pgo-use/renut.map` (the `.text.*` sections and the global symbols): `DEVKITPRO=C:/devkitPro/msys2/opt/devkitpro
