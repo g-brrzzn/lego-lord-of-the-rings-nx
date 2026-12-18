@@ -374,3 +374,69 @@ This step: 6 emulator runs (107-112), 3 Switch builds, 1 DKSH cache.
 - **Cache 7:** 39,248 variants compiled in 15 minutes (2 jobs), 52,331 in all (282 MB). `tools/deko3d_dksh_dict.py`
   trained a 128 KB dictionary on it (4.02x on 2,000 samples); the version 2 cache is 71 MB. Run 115 (build 33, 720):
   6 variants compiled on the device over the whole route, none blocking, 0 missing shaders. Test 4 ships it.
+
+## Fourth console test: 22.5 fps in the open world, GPU-bound (17 December)
+
+Logs: test 4 (build 33, cache 7, handheld, 1020 MHz CPU throughout, no dock).
+
+- **Open world:** 20-25 fps (average 22.5; test 3: 19.4), 1 % lows 12-21. GPU 36-39 ms a frame, render thread 21-24
+  ms: the GPU limits the frame. 103 run-time variants compiled on the device (276 ms average), 7 of them blocking (1.3 s
+  in all); 0 missing shaders.
+- **The worst 10 s window** (GPU 41.8 ms, 12.3 fps): the 720p scene 24.8 ms (1,679 draws, 9.5 M pixels shaded: about ten
+  layers of the 0.92 M-pixel frame), colour resolves 5.5 ms (7.6 M pixels), depth resolves 3.4 ms (6.0 M), the 640x360
+  depth pass 2.9 ms, the four 960x960 shadow cascades 1.6 ms.
+- **The resolves of one frame** (capture at 290 s): the G-buffer's three colour targets and its depth at d1329, each in
+  two strips (rows 0-512 and 512-720, the EDRAM's size); the four shadow cascades into a 960x3840 atlas; the scene
+  colour twice (d1616, d1684); the composite twice (d1710, d1712); the glow chain's 512-64 levels. The colour
+  hand-over (`banjo_deko3d_color_handover`) leaves 3 resolves a frame in their targets and draws all of them later
+  after all (a strip is "part of the target"); the depth hand-over takes none. The base's keys for these cases were
+  measured elsewhere (`docs/off-by-default.md`): `sasrt_gpu_tiled_cache` slower, `sasrt_gpu_lazy_depth_resolve` no
+  difference, `ssasr_handover_pingpong`'s proof knows another game's full-screen pass only.
+- **Threads:** main XThread 86 %, XT@8244C688 68 %, render 50 %, XT@82CD4B40 19 %, XMA 13 %. The guest's long waits
+  are its workers' idle waits (`kernel_wait_census`), not lock contention, so the lock keys of section 4 of
+  `docs/off-by-default.md` are left off.
+
+### 5/8 in the emulator: the FSR path, not the frame
+
+At `banjo_renut_render_height_handheld = 450` with FSR 1 (`banjo_renut_upscale_filter = 2`) the emulator showed the
+picture's top half purple (green over blue per row 0.40 0.53 0.18 ... against 720's 0.81 0.88 0.58 ...). The
+capture's scaled composite is right; the 1x image after the upscale is not. A/B runs, all at 450:
+
+| Run | Change | Purple |
+|---|---|---|
+| 116 | `banjo_deko3d_draw_resolves = false` | yes |
+| 119 | `banjo_gpu_depth_words_view = false` | yes |
+| 120 | `banjo_renut_depth_words_lazy = false` | yes |
+| 121 | five resolve keys off together | yes |
+| 124 | `lotr_resolve_level_keep_scale` (the glow chain's level 3 drawn at its texture's scale; kept: exact) | yes |
+| 126 | `ssasr_ui_depth_partial = true` | yes |
+| 127 | the draws after the composite left out (`banjo_renut_diag_skip_shaders`) | yes |
+| 128 | `banjo_renut_upscale_filter = 0` (bilinear) | **no** (0.80 0.88 0.58 0.57 ...) |
+
+So the purple comes from FSR 1's passes in Ryujinx (their `textureGather` with packed halves), not from the frame. The
+console has run the base's FSR 1 in other ports (pgr4-nx: 3.92 ms at 612p to 720p). The console package keeps 720 by
+default; the in-game menu sets 800x450 and the upscale (Nearest, Bilinear, FSR Full, FSR Lite) during play, so one
+console run compares them, and Bilinear is the fallback if the console shows the same colours.
+
+### PGO + LTO
+
+The guide's order (`docs/hand-and-machine-optimising-guide.md`): PGO + LTO first (SASRT: render thread 30.9 -> 24.6 ms,
+game thread 29.8 -> 24.6 ms, +9.2 % fps). Builds 1-34 had neither. `out/build_switch_pgo.bat` (not tracked) builds
+`app/out/switch-pgo-generate` and `app/out/switch-pgo-use` with 2 jobs and LOTR's own profile folder `pgo-lotr/`
+(the base's `pgo-inplace/` is another game's).
+
+- **Step 1:** the instrumented build (`-DBANJO_PGO=generate -DBANJO_SWITCH_LTO=ON`, 2 LTRANS jobs): 50 minutes.
+- **Training:** run 130 in Ryujinx, 1,020 s at 720: the boot and menus' presses, then 10 minutes of a scripted walk,
+  camera turns, attacks and jumps in the level (`input_script` sticks and buttons). One stream, 9 MB;
+  `tools/pgo_merge.py` (with this PC's devkitPro path) filled 616 files.
+- **Step 3:** the PGO + LTO build: 50 minutes. `tools/pgo_profile_check.py`: render/draw.cpp 1,158 functions,
+  render/textures.cpp 333 and backend/queued.cpp 169, none missing from the profile or changed since.
+- **Run 131** (the PGO + LTO NRO, 720, the same route as run 115 with build 33): render thread 18.1-18.4 ms a frame
+  against 20.8-21.0, 32.6-32.8 fps against 30.6-31.2, 1 % lows 25-27 fps against 21-23 (an emulator proxy).
+- The game is trained in one level only; a console session in the open world would train the paths the emulator's
+  route does not reach (the guide: N&B's title-and-intro profile left its city's paths cold).
+
+**Test 5:** the PGO + LTO NRO, cache 7 (unchanged), handheld at 720 by default. The route compares 800x450 with FSR
+Full, Bilinear and FSR Lite from the in-game menu, then the 1785 MHz CPU step and the dock.
+
+This step: 6 emulator runs (126-131), 2 Switch builds (PGO generate, PGO + LTO).

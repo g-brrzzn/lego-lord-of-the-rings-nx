@@ -151,6 +151,7 @@ touch range 0x2F80 + 0x140 and render/draw.h's field zones 0x2FA0 / 0x3088 (unve
 | `app/src/renut_engine/gpu/render/draw.cpp` | the level readback buffer `HOST_CACHED` | the copy into guest memory read uncached memory (14 % of the render thread) |
 | `app/thirdparty/plume/plume_deko3d_commands.cpp` | `extraFragTexCount` reset with `boundTexCount` at a command list's start | a barrier marked textures destroyed since (crash at 450 lines, run 108) |
 | `app/src/lotr_text_patch.cpp` | `lotr_camera_speed` (125): `pan_user_rotate_speed` of the chase camera files scaled in the read filter | the right stick's camera turn 25 % faster |
+| `app/src/renut_engine/gpu/render/draw.cpp`, `textures.cpp`, `textures.h` | `lotr_resolve_level_keep_scale` (on): a resolve into level 1-3 of a render-target texture at another scale than its source drawn into that level at the texture's scale | at 5/8 the glow chain's 80x64 level is no longer copied 1:1 into the corner of a 0.625x level |
 
 ## Not carried over (yet)
 
