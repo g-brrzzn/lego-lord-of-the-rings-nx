@@ -529,3 +529,58 @@ side). The open world from 00:18 to 00:23.
 per-game lists (machine copies, `localized*.txt`, `hot_functions.txt`) are still the emptied ones from the start of the
 rebase, so step 3 (machine copies of the hot set, in place) has not run. `banjo_renut_core_layout` (the drawing thread
 alone on core 0, the other game threads on cores 1-2) is off by default for an emulator hang fixed since; untried here.
+
+## CPU work: the per-game data, the censuses, the machine copies (18 December)
+
+Test 8 showed Brazilian Portuguese on the console. The console's save folder (three slots; `savegame_2` the furthest,
+in the open world) is in the original project's `private/saves/console_2026-12-18/`; `savegame_2` alone is on the
+emulator's card and in `out/pc_user` (the Prologue's `savegame_1` moved to `out/pc_user_backup_2026-12-18`).
+
+- **Core layout (emulator run 133, Vulkan, test 8's NRO, `banjo_renut_core_layout = true`):** the first Swap set it
+  ("the guest main thread on core 0, the other guest threads on cores 1-2 (10 threads set)") and the run went on to the
+  level, drawing, for 8 minutes. One run: the base's hang was 4 in 12 before port 103. The layout pins the XThread
+  marked main (`ApplyGuestCoreLayoutAtWait`), whichever thread calls Swap.
+- **The machine copies' list** (`app/src/cpu/hot/localized_bulk.txt`, 456): test 8's console profiles (1020 and
+  1785 MHz) and `pgo-lotr/`'s counts, `--min-instructions 40 --small-keep-samples 50`. Two things stood in the way:
+  - the LTO ELF is stripped: `tools/switch_hot_bulk_map.py` reads the symbols from the link map, and names LTO's clones
+    of a generated function (`__imp__sub_X.constprop.0`, ...) as the function: they were "host" before, and the main
+    thread showed 59 % generated code instead of 97 %;
+  - `tools/switch_hot_bulk.py` reads the final tree, whose returns game-code idea 16 wraps in `REX_CARD_FLUSH_G()`,
+    and `localize_native.py`'s leaf-local reader stops there ("a leaf-local form this tool does not know"). The list
+    is made against a copy of `app/generated` with post_codegen.py's `--restore` chain run on it (`--gen-pre`).
+- **Game-code batch 1's per-game data** (empty since Katamari's entries were taken out): `app/config/hot_edges.txt`
+  (idea 71: 2,522 edges to 138 leaves) and `app/config/hot_functions.txt` (idea 67: 5,677 functions) from
+  `pgo-lotr/`; `app/indirect_promotions.txt` (ideas 74 / 112: 455 sites, 66 with two or three targets) and
+  `app/indirect_no_cache.txt` (idea 72: 46 polymorphic sites) from two PC censuses (`census_world1`, the open world,
+  420 s; `census_level3`, the Prologue, 360 s).
+- **The PC logs nothing by default now:** the built-in defaults set every level off (Katamari's "crash logging only"),
+  so `tools/run_pc.ps1` runs need `--log_level=info` (two census runs were lost to it).
+- **The rebasing prompt's step 4 (the calling convention):** `tools/cc_entry_census.py` "none"; `tools/cc_exit_census.py`
+  0 reads of an exit-dead register after 21,031 indirect call sites.
+- **Step 6 a's census (CG-13 and the rest), PC, open world:** 42 of 42 windows met denormals (at most 8,231 of about
+  841,000 FPU-mode regions a second, 1,256 any-mode cold paths); about 1.7 million flush-mode switches a second. The
+  Prologue: 36 of 36 (at most 20,091 of about 680,000). The sites, read on the PC build of the same tree
+  (`census_world2`, the copies off with `--banjo_cpu_native_bulk=false` so the generated code counts; 2,800-3,300
+  regions and about 1,250 any-mode cold paths a second):
+  - 69 % end at the switch into vector code (`vmaddfp`, `vaddfp128`, `vmulfp128`, `vcmp*fp128` in sub_82498D20,
+    sub_824AB420, sub_824ABA88, ...): scalar values going into VMX arithmetic, which the Xenon flushes as well
+    (Blur's case);
+  - 31 % are one any-mode cold path: sub_824D1E00 reads a parameter's word as an integer (`lwz r11,-11(r31)`, compared
+    with a table of counts) and as a float (`lfs f31,-11(r31)`), and hands f31 to sub_824AC8C0 / sub_824AC970, which
+    store it (`stfs`) and move it bitwise (`vspltw`, `vsel`) into one lane of eight vectors at +576..+688 of the
+    object (a parameter block: a type byte 1-18 picks the field). On the Xenon lfs + stfs keep the bits; with one
+    mode a denormal (a small integer's bits) becomes 0 in that lane. Harmless if the lane is read as a float by VMX
+    code or the GPU (both flush it), not if something reads it as an integer: not traced. No visible difference in
+    tests 1-8 (all with one mode). CG-13 stays on; if a parameter-driven effect is ever wrong, these two setters are
+    the first place to look.
+
+  Census of the rest (`census_world1` / `census_level3`, the build of 17 December): `kernel_handle_lookup_striped` census fine (2.8 handle
+  lookups a second). #41 float compares with a NaN about 200,000 and #42 vector max/min with a differing lane 1.7
+  million of 215 million (cumulative, the Prologue): those forms stay off. r1 mirror: 0 differences in 9 billion calls.
+- **PC verify of the copies** (`verify_world2`: hooked build, guard 4000 / 1, the open world): 451 of 456 copies
+  reached, 454 million calls compared, 11 differences, each in a volatile register left over at the return (r4, r6 or
+  r0; `sub_824A89E8`'s r4 is the last memcpy's scratch, which the native memcpy leaves elsewhere). None of their 336
+  direct call sites reads the register before writing it: dead registers, as the guide's section 2.5 describes. The
+  copies stay.
+- Codegen + post-codegen once, by the PC build's own rule (a fresh tree: 351 files written); the PGO-generate Switch
+  build after it (about an hour, 2 jobs).

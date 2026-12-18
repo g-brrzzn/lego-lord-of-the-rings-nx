@@ -10,3 +10,460 @@
 # 7 targets added to old sites (their guards catch 28.9 percent of those calls).
 # <function> <site> <target> [<target2> [<target3>]]   # where it comes from
 # LOTR on the base: Katamari's entries taken out (its addresses); this game's come from its own runs.
+# LOTR (18 December): PC censuses census_world1 (the open world, savegame_2, 420 s) and census_level3 (the Prologue, 360 s).
+# Refilled by tools/indirect_promotions.py --merge from indirect_world1.txt, indirect_level1.txt: the old promotions kept, the census's targets chained after a site's own (three at most).
+822C0BB8 0 8278C028   # census indirect_world1.txt, indirect_level1.txt
+822C1B60 0 825D1A40   # census indirect_world1.txt, indirect_level1.txt
+822C1B60 1 822C27B0   # census indirect_world1.txt, indirect_level1.txt
+822E26A8 0 8244E5E8   # census indirect_world1.txt, indirect_level1.txt
+822E8958 0 8244E5E8   # census indirect_world1.txt, indirect_level1.txt
+822F7F20 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+822F7FE0 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+822F82C0 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+822F8380 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+822F8440 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+822F8500 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+822F8750 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+822F8750 1 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+822F8750 2 829D4D88   # census indirect_world1.txt, indirect_level1.txt
+822F8FD8 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+822F8FD8 1 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+822F8FD8 2 82617528   # census indirect_world1.txt, indirect_level1.txt
+822F93B0 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+822F93B0 1 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+822FA970 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+822FAA30 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+822FAA30 1 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+822FAA30 2 829D4D88   # census indirect_world1.txt, indirect_level1.txt
+822FABB0 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+822FAC70 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+822FF210 1000 828480F8 8283EBF8 82853838   # census indirect_world1.txt, indirect_level1.txt
+8232DB30 0 8232DE80   # census indirect_world1.txt, indirect_level1.txt
+8232DE80 0 822EA180   # census indirect_world1.txt, indirect_level1.txt
+8239F588 0 8259D7C8   # census indirect_world1.txt, indirect_level1.txt
+823A0FC0 0 822E61B0   # census indirect_world1.txt, indirect_level1.txt
+823A8BE0 0 822DF380   # census indirect_world1.txt, indirect_level1.txt
+823A8BE0 1 822E97E0   # census indirect_world1.txt, indirect_level1.txt
+8243CAC8 1 8244EF30   # census indirect_world1.txt, indirect_level1.txt
+8243CB48 1 8245E390   # census indirect_world1.txt, indirect_level1.txt
+824446E8 0 82617528   # census indirect_world1.txt, indirect_level1.txt
+824446E8 1 8245E390   # census indirect_world1.txt, indirect_level1.txt
+824446E8 2 8278C028   # census indirect_world1.txt, indirect_level1.txt
+824446E8 3 82617528   # census indirect_world1.txt, indirect_level1.txt
+824446E8 4 8245E390   # census indirect_world1.txt, indirect_level1.txt
+824446E8 5 8278C028   # census indirect_world1.txt, indirect_level1.txt
+8244E088 0 8274E100   # census indirect_world1.txt, indirect_level1.txt
+8244E608 0 822CBDD8   # census indirect_world1.txt, indirect_level1.txt
+8244EF30 0 824406E0   # census indirect_world1.txt, indirect_level1.txt
+8244F2A0 1000 824406E0   # census indirect_world1.txt, indirect_level1.txt
+8244F2A0 1001 8244D9B8   # census indirect_world1.txt, indirect_level1.txt
+8244F580 0 824406E0   # census indirect_world1.txt, indirect_level1.txt
+8245E390 0 824406E0   # census indirect_world1.txt, indirect_level1.txt
+8245E390 1 8244D9B8   # census indirect_world1.txt, indirect_level1.txt
+8247D618 1000 8247A848   # census indirect_world1.txt, indirect_level1.txt
+824D4458 0 82D2B9F0   # census indirect_world1.txt, indirect_level1.txt
+82503F10 0 82501C90 82501BC8   # census indirect_world1.txt, indirect_level1.txt
+82505DF8 2 825348B8 8251DBB8 82549550   # census indirect_world1.txt, indirect_level1.txt
+82521B58 0 824A1EE0   # census indirect_world1.txt, indirect_level1.txt
+82521B58 1 8253C000 8253BE48   # census indirect_world1.txt, indirect_level1.txt
+82521B58 2 824A5A38   # census indirect_world1.txt, indirect_level1.txt
+82521B58 4 824A76C0 824A71D8   # census indirect_world1.txt, indirect_level1.txt
+82555A38 0 82555B20   # census indirect_world1.txt, indirect_level1.txt
+82555A38 1 82CACBB0   # census indirect_world1.txt, indirect_level1.txt
+82555A38 2 82CA5510   # census indirect_world1.txt, indirect_level1.txt
+82555DD0 1 8278C028 8254E368   # census indirect_world1.txt, indirect_level1.txt
+82555DD0 2 8255A718   # census indirect_world1.txt, indirect_level1.txt
+8255A718 0 82555A38   # census indirect_world1.txt, indirect_level1.txt
+8255A718 1 8278C028   # census indirect_world1.txt, indirect_level1.txt
+8257E868 0 82635DB0   # census indirect_world1.txt, indirect_level1.txt
+82582180 0 82617528 825852A8   # census indirect_world1.txt, indirect_level1.txt
+82585C18 0 8257CA30   # census indirect_world1.txt, indirect_level1.txt
+82585C18 2 82587578   # census indirect_world1.txt, indirect_level1.txt
+82585E88 0 8257C850   # census indirect_world1.txt, indirect_level1.txt
+82585F60 0 8257C868   # census indirect_world1.txt, indirect_level1.txt
+82586060 0 829D4D88   # census indirect_world1.txt, indirect_level1.txt
+82586060 1 82C6CF28   # census indirect_world1.txt, indirect_level1.txt
+82587578 0 82C6D180   # census indirect_world1.txt, indirect_level1.txt
+8258EA90 0 828F6688 825AED08   # census indirect_world1.txt, indirect_level1.txt
+825ABF48 0 82635E80   # census indirect_world1.txt, indirect_level1.txt
+825CF4D0 0 825D1A40   # census indirect_world1.txt, indirect_level1.txt
+825D4778 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+825D5C00 1000 82C56F70   # census indirect_world1.txt, indirect_level1.txt
+825D7020 0 822C1CB8   # census indirect_world1.txt, indirect_level1.txt
+825D7098 0 822C1CE8   # census indirect_world1.txt, indirect_level1.txt
+825D7130 0 822C1CE8   # census indirect_world1.txt, indirect_level1.txt
+825E84B8 0 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+825E84B8 1 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+825EB730 0 825C24F8   # census indirect_world1.txt, indirect_level1.txt
+825EB730 1 822C1CB8   # census indirect_world1.txt, indirect_level1.txt
+825F33E8 0 825D2E20   # census indirect_world1.txt, indirect_level1.txt
+825F3478 0 823506C0   # census indirect_world1.txt, indirect_level1.txt
+825F3478 1 823506C0   # census indirect_world1.txt, indirect_level1.txt
+825F6540 0 822C1CB8   # census indirect_world1.txt, indirect_level1.txt
+825F68A0 0 825C24F8   # census indirect_world1.txt, indirect_level1.txt
+825F68A0 1 822C1CB8   # census indirect_world1.txt, indirect_level1.txt
+8260CBC0 0 825C24F8   # census indirect_world1.txt, indirect_level1.txt
+8260CBC0 1 822C1CB8   # census indirect_world1.txt, indirect_level1.txt
+8260F198 0 825C24F8   # census indirect_world1.txt, indirect_level1.txt
+8260F198 1 822C1CB8   # census indirect_world1.txt, indirect_level1.txt
+8260F198 3 825C24F8   # census indirect_world1.txt, indirect_level1.txt
+8260F198 4 822C1CB8   # census indirect_world1.txt, indirect_level1.txt
+8260F198 6 825C24F8   # census indirect_world1.txt, indirect_level1.txt
+8260F198 7 822C1CB8   # census indirect_world1.txt, indirect_level1.txt
+826149C0 0 82621AD0 82620918   # census indirect_world1.txt, indirect_level1.txt
+826149C0 1 826155E0   # census indirect_world1.txt, indirect_level1.txt
+826149C0 2 8265B140 8261F890   # census indirect_world1.txt, indirect_level1.txt
+82614F90 1000 82679D50   # census indirect_world1.txt, indirect_level1.txt
+82615340 0 82855408   # census indirect_world1.txt, indirect_level1.txt
+82615340 1 82615640   # census indirect_world1.txt, indirect_level1.txt
+82615340 2 8278C028   # census indirect_world1.txt, indirect_level1.txt
+826154C8 0 826220C0 826B8800   # census indirect_world1.txt, indirect_level1.txt
+826154C8 1 82622030 826155C8   # census indirect_world1.txt, indirect_level1.txt
+82615CA8 0 8261B890   # census indirect_world1.txt, indirect_level1.txt
+82615D50 0 8261B820   # census indirect_world1.txt, indirect_level1.txt
+82615F58 0 829D6C30   # census indirect_world1.txt, indirect_level1.txt
+82615F58 1 8263EF00   # census indirect_world1.txt, indirect_level1.txt
+82615F58 2 8263ECA8   # census indirect_world1.txt, indirect_level1.txt
+82615F58 3 82615F30   # census indirect_world1.txt, indirect_level1.txt
+82615F58 4 829D6C30   # census indirect_world1.txt, indirect_level1.txt
+826177A0 0 825C2948   # census indirect_world1.txt, indirect_level1.txt
+82617888 1000 827045C0 826342F0 82640250   # census indirect_world1.txt, indirect_level1.txt
+8261B900 0 8261C090   # census indirect_world1.txt, indirect_level1.txt
+8261B900 1 8261B498   # census indirect_world1.txt, indirect_level1.txt
+8261B9A8 0 8261C090   # census indirect_world1.txt, indirect_level1.txt
+8261B9A8 1 8261B498   # census indirect_world1.txt, indirect_level1.txt
+8261F300 0 82855408   # census indirect_world1.txt, indirect_level1.txt
+8261F890 0 82674398   # census indirect_world1.txt, indirect_level1.txt
+8261F890 1 82615D50 82616580   # census indirect_world1.txt, indirect_level1.txt
+8261F890 2 8263ECA8 82615F58 82623898   # census indirect_world1.txt, indirect_level1.txt
+8261F890 3 82826550   # census indirect_world1.txt, indirect_level1.txt
+8261F890 4 82615CA8 8265BF78   # census indirect_world1.txt, indirect_level1.txt
+8261FE08 0 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82620310 1000 82826550   # census indirect_world1.txt, indirect_level1.txt
+826207E0 0 82620310   # census indirect_world1.txt, indirect_level1.txt
+826207E0 1 82670458   # census indirect_world1.txt, indirect_level1.txt
+826207E0 2 826300B0   # census indirect_world1.txt, indirect_level1.txt
+82620918 1 82615660   # census indirect_world1.txt, indirect_level1.txt
+82620918 2 82615640   # census indirect_world1.txt, indirect_level1.txt
+82620918 3 826B8800   # census indirect_world1.txt, indirect_level1.txt
+82620918 4 82615660   # census indirect_world1.txt, indirect_level1.txt
+82620918 5 826155C8   # census indirect_world1.txt, indirect_level1.txt
+82620918 8 82613CF8   # census indirect_world1.txt, indirect_level1.txt
+82620918 9 826212E0   # census indirect_world1.txt, indirect_level1.txt
+82620918 10 826B8800   # census indirect_world1.txt, indirect_level1.txt
+82620918 11 826155F0   # census indirect_world1.txt, indirect_level1.txt
+82620918 13 82615640   # census indirect_world1.txt, indirect_level1.txt
+82620918 24 826155F0   # census indirect_world1.txt, indirect_level1.txt
+82620918 27 826154C8   # census indirect_world1.txt, indirect_level1.txt
+826216C8 0 826220C0   # census indirect_world1.txt, indirect_level1.txt
+826216C8 1 82622030   # census indirect_world1.txt, indirect_level1.txt
+82621AD0 0 82615708   # census indirect_world1.txt, indirect_level1.txt
+82621AD0 1 826220C0   # census indirect_world1.txt, indirect_level1.txt
+82621AD0 2 826221F0   # census indirect_world1.txt, indirect_level1.txt
+82621AD0 3 826218E0   # census indirect_world1.txt, indirect_level1.txt
+82621AD0 4 826218E0   # census indirect_world1.txt, indirect_level1.txt
+82621AD0 5 82622030   # census indirect_world1.txt, indirect_level1.txt
+82621AD0 6 826220C0   # census indirect_world1.txt, indirect_level1.txt
+82621AD0 7 826220F0   # census indirect_world1.txt, indirect_level1.txt
+82621AD0 8 826220C0   # census indirect_world1.txt, indirect_level1.txt
+82621AD0 10 826216C8   # census indirect_world1.txt, indirect_level1.txt
+82621AD0 11 826218E0   # census indirect_world1.txt, indirect_level1.txt
+82621AD0 16 826218E0   # census indirect_world1.txt, indirect_level1.txt
+82621AD0 18 826220C0   # census indirect_world1.txt, indirect_level1.txt
+82621AD0 20 826220C0   # census indirect_world1.txt, indirect_level1.txt
+82621AD0 28 826220C0   # census indirect_world1.txt, indirect_level1.txt
+826222E8 0 826222A0   # census indirect_world1.txt, indirect_level1.txt
+82622360 0 826222A0   # census indirect_world1.txt, indirect_level1.txt
+82622A60 0 829D4D88   # census indirect_world1.txt, indirect_level1.txt
+82622E08 0 82826550   # census indirect_world1.txt, indirect_level1.txt
+82622E08 1 826222A0   # census indirect_world1.txt, indirect_level1.txt
+82622E08 2 826222A0   # census indirect_world1.txt, indirect_level1.txt
+82623618 4 82613CF8   # census indirect_world1.txt, indirect_level1.txt
+82623898 1 82613C78   # census indirect_world1.txt, indirect_level1.txt
+82623898 2 82622A60   # census indirect_world1.txt, indirect_level1.txt
+82623898 3 8263ECA8   # census indirect_world1.txt, indirect_level1.txt
+82623898 4 827A0FA8   # census indirect_world1.txt, indirect_level1.txt
+82624770 0 8259D7C0   # census indirect_world1.txt, indirect_level1.txt
+82625EC0 0 82618C18   # census indirect_world1.txt, indirect_level1.txt
+82626580 0 826179C0   # census indirect_world1.txt, indirect_level1.txt
+82626580 1 826179C0   # census indirect_world1.txt, indirect_level1.txt
+82626A48 0 826930A8 82619218   # census indirect_world1.txt, indirect_level1.txt
+82626EA0 0 82498D20   # census indirect_world1.txt, indirect_level1.txt
+82627338 1000 82D45DD0   # census indirect_world1.txt, indirect_level1.txt
+826277A8 0 82979FA0   # census indirect_world1.txt, indirect_level1.txt
+82627A28 1 82979FA0   # census indirect_world1.txt, indirect_level1.txt
+8262E428 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+8262EF58 0 8258A3C0   # census indirect_world1.txt, indirect_level1.txt
+8262EF58 1 8261E320   # census indirect_world1.txt, indirect_level1.txt
+826300B0 0 82620310   # census indirect_world1.txt, indirect_level1.txt
+826300B0 5 82826550   # census indirect_world1.txt, indirect_level1.txt
+826300B0 6 826218E0 82615660   # census indirect_world1.txt, indirect_level1.txt
+826300B0 7 826149C0   # census indirect_world1.txt, indirect_level1.txt
+826300B0 10 82670458   # census indirect_world1.txt, indirect_level1.txt
+82632060 0 82826550   # census indirect_world1.txt, indirect_level1.txt
+82632060 1 826B8800   # census indirect_world1.txt, indirect_level1.txt
+826334D0 0 82619208   # census indirect_world1.txt, indirect_level1.txt
+82633930 0 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82633930 1 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82637590 0 82979E88 826277A8   # census indirect_world1.txt, indirect_level1.txt
+82641710 0 826C8770   # census indirect_world1.txt, indirect_level1.txt
+82641710 4 82619208   # census indirect_world1.txt, indirect_level1.txt
+82643E58 0 8261E320   # census indirect_world1.txt, indirect_level1.txt
+826441D0 0 822FF588 826195A8   # census indirect_world1.txt, indirect_level1.txt
+826441D0 1 826195A8 826FA6D8 82633EA0   # census indirect_world1.txt, indirect_level1.txt
+826441D0 2 826179C0   # census indirect_world1.txt, indirect_level1.txt
+826467A8 0 8258A3C0   # census indirect_world1.txt, indirect_level1.txt
+826467A8 1 8259D7C8   # census indirect_world1.txt, indirect_level1.txt
+826480D8 1 8261B430   # census indirect_world1.txt, indirect_level1.txt
+826480D8 11 8261C090   # census indirect_world1.txt, indirect_level1.txt
+826480D8 16 8261BB48   # census indirect_world1.txt, indirect_level1.txt
+8264F8A8 0 82635E80 82617888   # census indirect_world1.txt, indirect_level1.txt
+8265B140 0 82826550   # census indirect_world1.txt, indirect_level1.txt
+8265B140 1 826220C0   # census indirect_world1.txt, indirect_level1.txt
+8265B140 2 82619218   # census indirect_world1.txt, indirect_level1.txt
+8265B140 3 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+8265B140 6 826218E0   # census indirect_world1.txt, indirect_level1.txt
+8265B140 7 82635E80   # census indirect_world1.txt, indirect_level1.txt
+8265B140 8 82635E80   # census indirect_world1.txt, indirect_level1.txt
+82670458 0 82826550   # census indirect_world1.txt, indirect_level1.txt
+82670458 1 82826550   # census indirect_world1.txt, indirect_level1.txt
+82670458 2 826218E0 82615660   # census indirect_world1.txt, indirect_level1.txt
+82683C08 0 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82683CE0 0 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82683E58 0 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82683F68 0 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82683F68 1 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82683F68 2 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82683F68 3 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82685480 0 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82685E30 0 8244E5E8   # census indirect_world1.txt, indirect_level1.txt
+82687B90 0 8278C028   # census indirect_world1.txt, indirect_level1.txt
+82687B90 1 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82687B90 2 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82687B90 3 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82687B90 4 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82687B90 5 82687B90 82688FC0   # census indirect_world1.txt, indirect_level1.txt
+82687B90 6 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82687B90 7 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82687B90 8 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82687B90 9 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82687B90 10 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82687B90 11 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82687B90 13 8278C028 826857A0 82686D50   # census indirect_world1.txt, indirect_level1.txt
+82687B90 14 8278C028   # census indirect_world1.txt, indirect_level1.txt
+82687B90 15 826C8770   # census indirect_world1.txt, indirect_level1.txt
+82688468 0 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82688468 1 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82688468 2 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82688468 3 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82688468 4 82688468 82688D20 8268A780   # census indirect_world1.txt, indirect_level1.txt
+82688468 5 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82688468 6 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82688468 7 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82688468 8 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82688468 9 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82688468 10 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82695018 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+826AE8B0 0 826909A0   # census indirect_world1.txt, indirect_level1.txt
+826B4590 2 829D4D88 826909A0   # census indirect_world1.txt, indirect_level1.txt
+826B4590 3 826909A0   # census indirect_world1.txt, indirect_level1.txt
+826BCD38 1000 827B3888   # census indirect_world1.txt, indirect_level1.txt
+826BEFF8 0 829A9F18   # census indirect_world1.txt, indirect_level1.txt
+826C2100 0 823A0A48   # census indirect_world1.txt, indirect_level1.txt
+826C9F20 0 826C9C68 826C9A38   # census indirect_world1.txt, indirect_level1.txt
+826D17B8 0 826E8768   # census indirect_world1.txt, indirect_level1.txt
+826D17B8 1 826E8768   # census indirect_world1.txt, indirect_level1.txt
+826D7ED0 0 826C5AC8   # census indirect_world1.txt, indirect_level1.txt
+826DA148 0 829AA128   # census indirect_world1.txt, indirect_level1.txt
+826DA590 1 82BECBD0 826DB3B0 826D4268   # census indirect_world1.txt, indirect_level1.txt
+826F05B8 0 829A9BD8   # census indirect_world1.txt, indirect_level1.txt
+826FCDB0 0 82640250   # census indirect_world1.txt, indirect_level1.txt
+826FCDB0 1 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+826FCDB0 2 825C15A0   # census indirect_world1.txt, indirect_level1.txt
+82711470 0 8259D7C0   # census indirect_world1.txt, indirect_level1.txt
+8273B658 0 82917F20   # census indirect_world1.txt, indirect_level1.txt
+8273F260 0 82A19EE8   # census indirect_world1.txt, indirect_level1.txt
+8273F300 0 828D10F8   # census indirect_world1.txt, indirect_level1.txt
+827447E0 3 82635E80   # census indirect_world1.txt, indirect_level1.txt
+827447E0 5 82641710   # census indirect_world1.txt, indirect_level1.txt
+827447E0 6 826195A8   # census indirect_world1.txt, indirect_level1.txt
+8274BE08 0 82775098 82774EF0   # census indirect_world1.txt, indirect_level1.txt
+8274BE08 1 8259D7C0   # census indirect_world1.txt, indirect_level1.txt
+8274C3A0 0 82753E78   # census indirect_world1.txt, indirect_level1.txt
+8274C4B8 0 82753E78   # census indirect_world1.txt, indirect_level1.txt
+827627E8 0 8278C028   # census indirect_world1.txt, indirect_level1.txt
+82762898 0 822C1CE8   # census indirect_world1.txt, indirect_level1.txt
+82769148 1 822C1CB8   # census indirect_world1.txt, indirect_level1.txt
+8276B650 0 8274BE08   # census indirect_world1.txt, indirect_level1.txt
+8276B650 1 8274C4B8 8274C358   # census indirect_world1.txt, indirect_level1.txt
+8276B778 0 8274BE08   # census indirect_world1.txt, indirect_level1.txt
+8276B778 1 8274C3A0 8274C360   # census indirect_world1.txt, indirect_level1.txt
+82770880 1 82775098 82774EF0   # census indirect_world1.txt, indirect_level1.txt
+827807B0 3 82780610 827802B8   # census indirect_world1.txt, indirect_level1.txt
+8278A128 1000 8278D9C8   # census indirect_world1.txt, indirect_level1.txt
+8278A2F0 1000 829D4D88   # census indirect_world1.txt, indirect_level1.txt
+8278FFE8 1000 8278D938 829D4D88   # census indirect_world1.txt, indirect_level1.txt
+827A90F0 0 82BEC390   # census indirect_world1.txt, indirect_level1.txt
+827A90F0 4 825C15A8 827ADCA0   # census indirect_world1.txt, indirect_level1.txt
+827A9B60 0 822F82B0 822F81F8   # census indirect_world1.txt, indirect_level1.txt
+827A9B60 1 8234F6A8 8234B4A8   # census indirect_world1.txt, indirect_level1.txt
+827AE3C8 0 822F81D8   # census indirect_world1.txt, indirect_level1.txt
+827AE3C8 1 822F81D8   # census indirect_world1.txt, indirect_level1.txt
+827AE3C8 2 827A2238 827A2288   # census indirect_world1.txt, indirect_level1.txt
+827AE3C8 3 8234B4A8   # census indirect_world1.txt, indirect_level1.txt
+827B0340 0 822F82B0 822F81F8   # census indirect_world1.txt, indirect_level1.txt
+827B0340 1 822F82B0 822F81F8   # census indirect_world1.txt, indirect_level1.txt
+827B0340 2 8234F6A8 8234B4A8   # census indirect_world1.txt, indirect_level1.txt
+827B0340 3 8234F6A8 8234B4A8   # census indirect_world1.txt, indirect_level1.txt
+827B43A8 1000 822C2EA0   # census indirect_world1.txt, indirect_level1.txt
+827C8A90 0 829D4D88   # census indirect_world1.txt, indirect_level1.txt
+827CA4B8 0 822C2EA0   # census indirect_world1.txt, indirect_level1.txt
+827CA6C8 0 822C2EA0   # census indirect_world1.txt, indirect_level1.txt
+827CA6C8 1 822C2EA0   # census indirect_world1.txt, indirect_level1.txt
+827CA788 0 822C2EA0   # census indirect_world1.txt, indirect_level1.txt
+827EB4F8 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+827EC658 0 829D4D88   # census indirect_world1.txt, indirect_level1.txt
+827EC658 1 8278C028   # census indirect_world1.txt, indirect_level1.txt
+827ED198 0 822F5678 82348648   # census indirect_world1.txt, indirect_level1.txt
+82812290 0 823F5338 827F2880 827F2548   # census indirect_world1.txt, indirect_level1.txt
+82821188 1000 828216F8   # census indirect_world1.txt, indirect_level1.txt
+82821A40 1 828216F8   # census indirect_world1.txt, indirect_level1.txt
+82821E88 0 829D4D88   # census indirect_world1.txt, indirect_level1.txt
+82821E88 1 82823C80   # census indirect_world1.txt, indirect_level1.txt
+82822AB0 1 828213D8   # census indirect_world1.txt, indirect_level1.txt
+82823960 0 82821A40 82821188   # census indirect_world1.txt, indirect_level1.txt
+82823960 2 82821B20 828219C0   # census indirect_world1.txt, indirect_level1.txt
+82824728 0 82822B90   # census indirect_world1.txt, indirect_level1.txt
+82830480 0 826510A0   # census indirect_world1.txt, indirect_level1.txt
+82855408 1000 8262F818   # census indirect_world1.txt, indirect_level1.txt
+828822D0 1000 82891648   # census indirect_world1.txt, indirect_level1.txt
+82882550 1000 82883FE0   # census indirect_world1.txt, indirect_level1.txt
+82882578 1000 82884020   # census indirect_world1.txt, indirect_level1.txt
+82884020 0 822C1F18   # census indirect_world1.txt, indirect_level1.txt
+828845B0 0 8289AD88 82891648   # census indirect_world1.txt, indirect_level1.txt
+828BA788 0 828A34C8   # census indirect_world1.txt, indirect_level1.txt
+828BE930 0 825D2D10   # census indirect_world1.txt, indirect_level1.txt
+828BE930 1 82617528   # census indirect_world1.txt, indirect_level1.txt
+828C6168 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+82910CB8 0 826C8770   # census indirect_world1.txt, indirect_level1.txt
+82910CB8 1 82620310   # census indirect_world1.txt, indirect_level1.txt
+82910CB8 2 82620310   # census indirect_world1.txt, indirect_level1.txt
+82910CB8 3 826218E0   # census indirect_world1.txt, indirect_level1.txt
+82910D68 0 826C8770   # census indirect_world1.txt, indirect_level1.txt
+82910D68 1 82620310   # census indirect_world1.txt, indirect_level1.txt
+82910D68 2 82620310   # census indirect_world1.txt, indirect_level1.txt
+82910D68 3 826220C0   # census indirect_world1.txt, indirect_level1.txt
+82911070 0 826C8770   # census indirect_world1.txt, indirect_level1.txt
+82911070 1 82620310   # census indirect_world1.txt, indirect_level1.txt
+82911070 2 82620310   # census indirect_world1.txt, indirect_level1.txt
+82911070 3 82620310   # census indirect_world1.txt, indirect_level1.txt
+82931018 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+82931018 1 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+82931018 2 829D4D88   # census indirect_world1.txt, indirect_level1.txt
+82931470 0 822D9C58   # census indirect_world1.txt, indirect_level1.txt
+82935628 1 827BB310   # census indirect_world1.txt, indirect_level1.txt
+82938748 0 822C20D0   # census indirect_world1.txt, indirect_level1.txt
+8293DAC8 1000 822E9598   # census indirect_world1.txt, indirect_level1.txt
+82940680 0 8278C028   # census indirect_world1.txt, indirect_level1.txt
+82948BE0 0 8244E5E8   # census indirect_world1.txt, indirect_level1.txt
+82952480 0 822DF4D0   # census indirect_world1.txt, indirect_level1.txt
+82953518 0 829D4D88   # census indirect_world1.txt, indirect_level1.txt
+82953518 1 828E5938   # census indirect_world1.txt, indirect_level1.txt
+8295B800 1000 826E11B8   # census indirect_world1.txt, indirect_level1.txt
+82974020 0 825D1A40 827D5650 82936588   # census indirect_world1.txt, indirect_level1.txt
+82979E88 0 82979FA0   # census indirect_world1.txt, indirect_level1.txt
+82979FA0 0 822C20D0 828E3620 822FF210   # census indirect_world1.txt, indirect_level1.txt
+82979FA0 1 822C2370 829D4D88   # census indirect_world1.txt, indirect_level1.txt
+82980940 0 8232DB30   # census indirect_world1.txt, indirect_level1.txt
+82980940 1 822EA180   # census indirect_world1.txt, indirect_level1.txt
+829B67B0 0 82AF19C8   # census indirect_world1.txt, indirect_level1.txt
+829C9FE8 0 829D4D88   # census indirect_world1.txt, indirect_level1.txt
+829CB558 0 822DE9C0   # census indirect_world1.txt, indirect_level1.txt
+829F1A08 0 8290F738   # census indirect_world1.txt, indirect_level1.txt
+829F1A08 1 8290F6F8   # census indirect_world1.txt, indirect_level1.txt
+829F1A08 2 82980800   # census indirect_world1.txt, indirect_level1.txt
+829F20A8 0 82617528   # census indirect_world1.txt, indirect_level1.txt
+829F6FF8 4 822DA048   # census indirect_world1.txt, indirect_level1.txt
+829F6FF8 7 827047E0   # census indirect_world1.txt, indirect_level1.txt
+829F6FF8 8 82C2E790   # census indirect_world1.txt, indirect_level1.txt
+82A130B0 3 823A4DB8   # census indirect_world1.txt, indirect_level1.txt
+82A130B0 4 829D4D88   # census indirect_world1.txt, indirect_level1.txt
+82A198C0 0 825EB100   # census indirect_world1.txt, indirect_level1.txt
+82A264F8 0 822E97E0   # census indirect_world1.txt, indirect_level1.txt
+82A26610 0 822E97E0   # census indirect_world1.txt, indirect_level1.txt
+82A37628 4 822DF818   # census indirect_world1.txt, indirect_level1.txt
+82A41620 0 822E0558   # census indirect_world1.txt, indirect_level1.txt
+82A41620 2 8278C028   # census indirect_world1.txt, indirect_level1.txt
+82A5C098 0 82617528   # census indirect_world1.txt, indirect_level1.txt
+82A5EE18 3 82617528   # census indirect_world1.txt, indirect_level1.txt
+82A9FE50 0 8278C028   # census indirect_world1.txt, indirect_level1.txt
+82AA22C8 0 82617528   # census indirect_world1.txt, indirect_level1.txt
+82AA22C8 2 8278C028   # census indirect_world1.txt, indirect_level1.txt
+82AA4840 12 8278C028   # census indirect_world1.txt, indirect_level1.txt
+82AAC8A8 0 823E5588   # census indirect_world1.txt, indirect_level1.txt
+82AD3078 0 829D4D88   # census indirect_world1.txt, indirect_level1.txt
+82B40490 5 823A53B0   # census indirect_world1.txt, indirect_level1.txt
+82B47AF8 0 8278C028   # census indirect_world1.txt, indirect_level1.txt
+82B47AF8 11 823A1710   # census indirect_world1.txt, indirect_level1.txt
+82B56408 0 823A0FC0   # census indirect_world1.txt, indirect_level1.txt
+82B56408 1 829D4D88   # census indirect_world1.txt, indirect_level1.txt
+82B56408 2 8278C028   # census indirect_world1.txt, indirect_level1.txt
+82B56408 3 82A9F7E8 82A38458   # census indirect_world1.txt, indirect_level1.txt
+82B56408 8 822DF3C0   # census indirect_world1.txt, indirect_level1.txt
+82BB6C78 0 829D4D88   # census indirect_world1.txt, indirect_level1.txt
+82BE9400 0 82617528   # census indirect_world1.txt, indirect_level1.txt
+82BE9470 0 82617528   # census indirect_world1.txt, indirect_level1.txt
+82BE9580 0 827B69E0   # census indirect_world1.txt, indirect_level1.txt
+82BEC390 3 82BEBFD0   # census indirect_world1.txt, indirect_level1.txt
+82BF7ED8 0 826E11B8   # census indirect_world1.txt, indirect_level1.txt
+82BFCB78 0 82C18240 82C0CC90 82C2AA38   # census indirect_world1.txt, indirect_level1.txt
+82C0CC90 2 8259D7C8   # census indirect_world1.txt, indirect_level1.txt
+82C40EE8 0 827B6E90 82A615B0 82617528   # census indirect_world1.txt, indirect_level1.txt
+82C42330 0 82C56F70   # census indirect_world1.txt, indirect_level1.txt
+82C42D08 0 82C57378   # census indirect_world1.txt, indirect_level1.txt
+82C46670 0 82C5E538   # census indirect_world1.txt, indirect_level1.txt
+82C468D8 1000 82C468F0   # census indirect_world1.txt, indirect_level1.txt
+82C56148 0 82C5C220   # census indirect_world1.txt, indirect_level1.txt
+82C57378 0 82C5C220   # census indirect_world1.txt, indirect_level1.txt
+82C5F270 0 82C5C220   # census indirect_world1.txt, indirect_level1.txt
+82C5F778 0 82C5AE50 82C5C220   # census indirect_world1.txt, indirect_level1.txt
+82C69D80 0 82C74928   # census indirect_world1.txt, indirect_level1.txt
+82C6C180 0 82C65DD0   # census indirect_world1.txt, indirect_level1.txt
+82C70C70 0 822FE560   # census indirect_world1.txt, indirect_level1.txt
+82C71518 0 82C48260   # census indirect_world1.txt, indirect_level1.txt
+82C71518 1 82C5CAA0 82C5E410 82C472E8   # census indirect_world1.txt, indirect_level1.txt
+82C71830 0 82C5BFC0 82C48260   # census indirect_world1.txt, indirect_level1.txt
+82C744B0 0 822C0E18 82C472C8   # census indirect_world1.txt, indirect_level1.txt
+82C744B0 1 822F81D8   # census indirect_world1.txt, indirect_level1.txt
+82C74928 0 822F81D8   # census indirect_world1.txt, indirect_level1.txt
+82C74928 1 822C0F38   # census indirect_world1.txt, indirect_level1.txt
+82C75590 0 82C5E538   # census indirect_world1.txt, indirect_level1.txt
+82C79EA0 0 82C46670   # census indirect_world1.txt, indirect_level1.txt
+82C86858 0 822C11D0   # census indirect_world1.txt, indirect_level1.txt
+82C883C0 0 8252CD70 82920658   # census indirect_world1.txt, indirect_level1.txt
+82CA03A8 1 82CB6A10 82CB5DE8 82CB7188   # census indirect_world1.txt, indirect_level1.txt
+82CA1120 0 82CB8F80 82CB8C30 82CB9190   # census indirect_world1.txt, indirect_level1.txt
+82CA4F48 1000 8278C028   # census indirect_world1.txt, indirect_level1.txt
+82CA4F70 1000 8278C028   # census indirect_world1.txt, indirect_level1.txt
+82CA5510 0 82C9D690   # census indirect_world1.txt, indirect_level1.txt
+82CA5510 1 82CD6640   # census indirect_world1.txt, indirect_level1.txt
+82CA5510 2 82C9D6A8   # census indirect_world1.txt, indirect_level1.txt
+82CA8FF8 0 82CD6B28   # census indirect_world1.txt, indirect_level1.txt
+82CC6248 0 82C9D690   # census indirect_world1.txt, indirect_level1.txt
+82CC6248 1 82C9D6A8   # census indirect_world1.txt, indirect_level1.txt
+82CD4BD0 0 82618490   # census indirect_world1.txt, indirect_level1.txt
+82CD4BD0 1 82C9D6A8   # census indirect_world1.txt, indirect_level1.txt
+82CD4BD0 2 82CE9D80 82CEBCA8   # census indirect_world1.txt, indirect_level1.txt
+82CD4BD0 3 82C9D690   # census indirect_world1.txt, indirect_level1.txt
+82CD74E0 1 82CEA3D8 82CEBF00   # census indirect_world1.txt, indirect_level1.txt
+82CD7E90 0 82CD74E0 82CD69E0   # census indirect_world1.txt, indirect_level1.txt
+82CE9D80 0 82CA1A50 82CA1120 82CA3DC0   # census indirect_world1.txt, indirect_level1.txt
+82CEA3D8 1000 82CA01C8   # census indirect_world1.txt, indirect_level1.txt
+82CEA8C0 1000 82CAA020   # census indirect_world1.txt, indirect_level1.txt
+82CEB040 0 8278C028   # census indirect_world1.txt, indirect_level1.txt
+82CEB0E8 0 82CA8450   # census indirect_world1.txt, indirect_level1.txt
+82CEBCA8 0 82CA02C0   # census indirect_world1.txt, indirect_level1.txt
+82CEBCA8 2 82CE98E0   # census indirect_world1.txt, indirect_level1.txt
+82CEBCA8 4 82CA03A8   # census indirect_world1.txt, indirect_level1.txt
+82CEBCA8 5 82CA8418   # census indirect_world1.txt, indirect_level1.txt
+82D45DD0 0 82498D20 82D458B8   # census indirect_world1.txt, indirect_level1.txt

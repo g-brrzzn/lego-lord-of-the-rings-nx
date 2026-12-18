@@ -1,6 +1,49 @@
 # renut-ultimate (game-code idea 72, tools/indirect_no_cache.py): the polymorphic indirect call sites of a PC
-# census (indirect_census.txt; at least 100000 calls, the busiest target under 0.5 of them): tools/indirect_calls.py writes them
+# census (indirect_world1.txt; at least 100000 calls, the busiest target under 0.5 of them): tools/indirect_calls.py writes them
 # without the one-entry site cache. <function> <site>  # calls, busiest target's share
-# Game-code idea 74 (2026-12-09): the union with the polymorphic sites of the b1attract census (600 s of title and attract
-# demos; for a promoted site, the calls its guards do not catch).
-# LOTR on the base: Katamari's entries taken out (its addresses); this game's come from its own runs.
+82521B58 3  # 99776595 calls, 22.4 %
+82769148 2  # 18418560 calls, 11.8 %
+82762898 1  # 17850321 calls, 2.4 %
+827AB9F0 0  # 8775969 calls, 25.1 %
+822C20D0 1000  # 7142386 calls, 33.9 %
+8244E608 1  # 4679293 calls, 0.2 %
+824E3F78 0  # 3449468 calls, 25.0 %
+82C869B0 0  # 2244512 calls, 8.7 %
+82683F68 4  # 2171089 calls, 36.0 %
+8293F160 0  # 2165820 calls, 24.6 %
+8293F0D8 0  # 2165759 calls, 19.7 %
+827A90F0 4  # 1740704 calls, 47.0 %
+82BEBFD0 1  # 1740154 calls, 6.1 %
+82A5B358 2  # 1695155 calls, 6.1 %
+82A25548 0  # 1417445 calls, 39.5 %
+82C40EE8 0  # 1316332 calls, 36.7 %
+82BF5AB8 0  # 1206530 calls, 2.9 %
+82505DF8 1  # 1076200 calls, 20.0 %
+82687B90 12  # 1067306 calls, 44.8 %
+822FF210 1000  # 1029069 calls, 41.4 %
+8261F890 2  # 1020512 calls, 43.5 %
+82BFCB78 0  # 958122 calls, 48.1 %
+82688468 4  # 844823 calls, 45.1 %
+82505DF8 0  # 645750 calls, 33.3 %
+82CA1A50 4  # 459179 calls, 44.2 %
+827A3048 0  # 383376 calls, 0.8 %
+826480D8 13  # 360993 calls, 43.7 %
+8255A000 0  # 348215 calls, 42.6 %
+82784EC0 0  # 348041 calls, 2.5 %
+82784F50 0  # 334547 calls, 2.3 %
+82505DF8 2  # 322850 calls, 33.3 %
+8261BB48 2  # 320136 calls, 21.9 %
+827807B0 6  # 316942 calls, 11.8 %
+82688D70 1  # 292098 calls, 6.3 %
+8264F8A8 0  # 286570 calls, 49.8 %
+82BECBD0 0  # 283837 calls, 50.0 %
+82CA1120 0  # 222177 calls, 43.0 %
+82CA03A8 1  # 222177 calls, 43.0 %
+82C40E30 0  # 207750 calls, 49.7 %
+82617888 1000  # 178065 calls, 40.2 %
+82642F50 0  # 177430 calls, 40.0 %
+82C40FA0 0  # 173967 calls, 33.3 %
+82C68508 1  # 153864 calls, 42.8 %
+82BF5AB8 5  # 106455 calls, 33.3 %
+82BF5AB8 4  # 106455 calls, 33.3 %
+826F8360 1000  # 100849 calls, 5.6 %

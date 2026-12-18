@@ -3,33 +3,39 @@
 The method is the base's `docs/rebasing-a-port-prompt.md`: the branch starts as the base's whole tree, and only what
 LEGO The Lord of the Rings needs is grafted onto it. Timing: `docs/ultimate-rebase-timing.md`.
 
-## Where the work stands (18 December, after console test 8)
+## Where the work stands (18 December, package 9 staged: the CPU work)
 
 The next session starts here. Each test's numbers are in [ultimate-rebase-timing.md](ultimate-rebase-timing.md).
 
-**State.** Commit a61a0acc (local; nothing on this branch is pushed). Console package 8 is `out/switch_package_teste8.zip`
-(the PGO + LTO NRO from a1d9e71b, cache 9 `out/deko3d_shaders_lotr9z.bin`, `dist/switch/lotr/lotr_console_test.toml`).
-The PGO profile is `pgo-lotr/` (untracked, trained before a1d9e71b's changes: lotr_language.cpp, the menu and Fps.h are
-outside the draw path, so it still holds; check with `tools/pgo_profile_check.py` before the next use build).
+**State.** Console package 9 is `out/switch_package_teste9.zip` (the PGO + LTO NRO with the machine copies and the
+per-game lists, cache 9 unchanged, `dist/switch/lotr/lotr_console_test.toml` with `banjo_renut_core_layout = false`;
+its readme has the player turn it on for the second half). The ELF and map are in `out/console_test_9/`. The PGO
+profile `pgo-lotr/` is emulator run 134 (18 minutes of a story level from the console's `savegame_2`); test 8's is
+`pgo-lotr-t8/` (both untracked).
 
 **What test 8 showed.** Dynamic resolution moves (504-576 lines, GPU 24-28 ms). The CPU holds the frame: 25-28 fps at
 1020 MHz, 31-37 at 1785 MHz. Main XThread 86.5 % of a core (flat, generated code), the drawing worker XT@8244C688
 52.2 %, the render thread 40 %; all share cores 0-2.
 
+**Done since (the timing file's "CPU work" section):** the core layout passed the first Swap in the emulator (it pins
+the XThread marked main, whichever thread swaps); the machine copies (456, in place, PC verify: 11 dead-register
+differences only); game-code batch 1's per-game data (hot edges, hot functions, indirect promotions and no-cache
+sites); the calling-convention censuses (clean); step 6 a's census (CG-13 kept on, its sites read).
+
 **Next, in this order:**
-1. **Core layout test (a toml only, no build):** package 9 = package 8 with `banjo_renut_core_layout = true` in
-   `lotr.toml` (init-only: one session with it, compared with test 8's 1020 MHz reports). Check first in the emulator
-   that the first Swap does not hang (the base's reason for off: 4 of 12 Ryujinx hangs, fixed by port 103), and in the
-   log which thread it pins (it pins the thread that calls Direct3D; in LOTR that may be the worker XT@8244C688, not
-   main). Read `docs/off-by-default.md` (the row) and `configs/banjo_renut_core_layout_on.toml` first.
-2. **Machine copies in place** (docs/hand-and-machine-optimising-guide.md, sections 2 and 4, step 3): LOTR's per-game
-   lists are the emptied ones (`localized*.txt`, `hot_functions.txt`, `hand.txt`, ...). Make the bulk list from the PGO
-   counts and the console profiles (`tools/switch_hot_bulk.py`, `--min-instructions 40 --small-keep-samples 50`), run
-   post-codegen, a guard run on the emulator (hooked build with guard forms), then a PGO cycle (~2 h) and the use build.
-3. **Open questions for the console:** did test 8 show Brazilian Portuguese (the `[lotr] language` line is lost: it
-   logs before the logger starts; log it again later, e.g. from the text patch's hook); the dock never measured;
-   `lotr_ram_1600` (handheld memory at 1600 MHz) untried here.
-4. **Decisions pending approval:** the CPU at 1785 MHz by default (+30 % in test 8; off by the no-overclock rule);
+1. **Test 9's logs:** part A (copies, core layout off) against test 8 at 1020 MHz (across sessions: ns per guest call
+   and per-thread CPU, not fps alone); part B (core layout on) against part A. Profile with
+   `tools/profile_by_thread_map.py` and the map in `out/console_test_9/`.
+2. **The PGO route:** run 134's input script left the open world for a story level once the save loaded; the open
+   world needs a script of its own (or a console PGO run) for the next cycle.
+3. **Hand natives** (the guide's section 3) for the main thread's top functions, through the gate, once test 9's
+   profile shows which copies the main thread still spends on.
+4. **Step 6's rest:** `kernel_handle_lookup_striped` census fine (a check run with it on, then the console); the
+   counted run (`--banjo_hot_count`, `tools/hot_insns.py`) for ideas 113 and 117; `prefetch_ahead.txt` and
+   `silent_stores.txt` still empty.
+5. **Open questions for the console:** the dock never measured; `lotr_ram_1600` untried here; the `[lotr] language`
+   line is lost (it logs before the logger starts). Test 8 showed Brazilian Portuguese.
+6. **Decisions pending approval:** the CPU at 1785 MHz by default (+30 % in test 8; off by the no-overclock rule);
    LSFG for the release.
 
 **Profiling an LTO build:** the ELF is stripped; `tools/profile_by_thread.py` needs symbols. `tools/profile_by_thread_map.py` reads them from
@@ -186,6 +192,8 @@ touch range 0x2F80 + 0x140 and render/draw.h's field zones 0x2FA0 / 0x3088 (unve
 | `app/thirdparty/plume/plume_deko3d_commands.cpp` | `extraFragTexCount` reset with `boundTexCount` at a command list's start | a barrier marked textures destroyed since (crash at 450 lines, run 108) |
 | `app/src/lotr_text_patch.cpp` | `lotr_camera_speed` (125): `pan_user_rotate_speed` of the chase camera files scaled in the read filter | the right stick's camera turn 25 % faster |
 | `app/src/renut_engine/gpu/render/draw.cpp`, `textures.cpp`, `textures.h` | `lotr_resolve_level_keep_scale` (on): a resolve into level 1-3 of a render-target texture at another scale than its source drawn into that level at the texture's scale | at 5/8 the glow chain's 80x64 level is no longer copied 1:1 into the corner of a 0.625x level |
+| `tools/map_symbols.py`, `tools/switch_hot_bulk_map.py`, `tools/profile_by_thread_map.py` | the profile tools read the symbols from the LTO build's link map; LTO's clones of a generated function count as that function; `--gen-pre` points the copy checks at a tree with the late steps taken back | the LTO ELF is stripped, and `switch_hot_bulk.py` stops at the final tree's `REX_CARD_FLUSH_G()` returns |
+| `dist/switch/lotr/lotr_console_test.toml` | `banjo_renut_core_layout` written out (false) | test 9 turns it on for its second half |
 
 ## Not carried over (yet)
 
