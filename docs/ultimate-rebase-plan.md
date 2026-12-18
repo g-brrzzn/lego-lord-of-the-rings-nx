@@ -25,20 +25,18 @@ sites); the calling-convention censuses (clean); step 6 a's census (CG-13 kept o
 **Test 9 read** (the timing file): the copies -15.9 % main-thread CPU a frame, -23.5 % for the drawing worker; the
 core layout no difference (off); one stop in part A, the third sign of the old port's corrupted-data family.
 
-**Staged: package 10** (`out/switch_package_teste10.zip`, ELF and map in `out/console_test_10/`, commit 2de18e0f):
-`lotr_heap_check` on (the main heap checked at each free), the bad call's memory words, the variant log off the build
-path; one long handheld session at 1020 MHz. Emulator run 139: 18 minutes, no stop, no finding.
+**Staged: package 11, the release candidate** (`out/switch_package_teste11.zip`, ELF and map in
+`out/console_test_11/`, commit e3fef0ba): the release settings (the player's `lotr.toml` as written at a first start)
+with the logs on; 0.1.1's items on the base (section a2). Package 10 (the heap check) was not played: package 11
+replaces it. Emulator run 145: 16 minutes, no stop.
 
 **Next, in this order:**
-1. **Test 10's logs:** `[heap-check]` findings (a damaged block's caller and neighbours), any stop's memory words, the
-   hitches against test 9 (the variant log's share gone).
-2. **The 0.1.1 gaps** (section a2): the game-file check at start, native LZ2K decompression (stutters), the README's
-   install and report steps for `lotr.toml`, Katamari's default names; then the console checks (co-op, the stick,
-   the Load Game date).
-3. **Stutters:** reads from the card and shader variant compiles during play (test 9's hitch stacks).
-4. **The PGO route:** an input script that stays in the open world.
-5. **Hand natives** for the main thread (flat profile: small gains each).
-6. **Open questions:** the dock never measured; no overclock and no frame generation for now.
+1. **Test 11's logs:** stops, hitches against test 9, the menu, the language, L + R + Minus, player 2, docked.
+2. **Release 0.2.0** (approval needed): this branch onto `main` with LOTR's README (install, options and report steps
+   from `dist/switch/lotr/README.txt`), the zip (`switch/lotr/lotr.nro` and `README.txt`, no toml: the first start
+   writes it), the tag and the GitHub release.
+3. **After the release:** the corrupted-data stop (the heap check, `lotr_heap_check`, in a test build), stutters (card
+   reads, shader variant compiles), the PGO route in the open world, hand natives, the dock measured.
 
 **Profiling an LTO build:** the ELF is stripped; `tools/profile_by_thread.py` needs symbols. `tools/profile_by_thread_map.py` reads them from
 `app/out/switch-pgo-use/renut.map` (the `.text.*` sections and the global symbols): `DEVKITPRO=C:/devkitPro/msys2/opt/devkitpro
