@@ -7,7 +7,7 @@ LEGO The Lord of the Rings needs is grafted onto it. Timing: `docs/ultimate-reba
 
 The next session starts here. Each test's numbers are in [ultimate-rebase-timing.md](ultimate-rebase-timing.md).
 
-**State.** Console package 9 is `out/switch_package_teste9.zip` (the PGO + LTO NRO with the machine copies and the
+**State.** Commit 084611bd (local; nothing on this branch is pushed). Console package 9 is `out/switch_package_teste9.zip` (the PGO + LTO NRO with the machine copies and the
 per-game lists, cache 9 unchanged, `dist/switch/lotr/lotr_console_test.toml` with `banjo_renut_core_layout = false`;
 its readme has the player turn it on for the second half). The ELF and map are in `out/console_test_9/`. The PGO
 profile `pgo-lotr/` is emulator run 134 (18 minutes of a story level from the console's `savegame_2`); test 8's is
