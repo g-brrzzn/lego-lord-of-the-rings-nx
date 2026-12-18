@@ -584,3 +584,31 @@ emulator's card and in `out/pc_user` (the Prologue's `savegame_1` moved to `out/
   copies stay.
 - Codegen + post-codegen once, by the PC build's own rule (a fresh tree: 351 files written); the PGO-generate Switch
   build after it (about an hour, 2 jobs).
+
+## Test 9: the CPU work on the console (18 December)
+
+Logs: test 9 (package 9: the PGO + LTO NRO with the 456 machine copies in place and the per-game data; handheld,
+1020 MHz CPU, GPU 460.8 MHz, dynamic resolution on). Three sessions: 13:49-13:52 and 13:52-13:55 with the core
+layout off (part A), 13:56-14:00 with `banjo_renut_core_layout = true` (part B). The profile of the first session was
+rotated away (two kept).
+
+**CPU a game frame** (each thread's CPU over the window's game frames; 10 s windows at 1020 MHz with the main thread
+above 60 %, so loads left out; across sessions, the same save and area, so suggestive of the scene's mix as well):
+
+| Thread | Test 8 (n 14) | 9 A (n 8) | 9 B (n 11) | 8 -> 9 A, 90 % interval | 9 A -> 9 B |
+|---|---|---|---|---|---|
+| Main XThread | 32.5 ms | 27.3 | 27.7 | -15.9 % [-20.3, -11.5] | +1.6 % [-4.0, +7.2] |
+| Drawing worker XT@8244C688 | 20.3 | 15.5 | 16.6 | -23.5 % [-31.3, -15.6] | +6.8 % [-7.1, +20.7] |
+| renut render | 15.1 | 15.3 | 15.8 | +1.5 % [-6.2, +9.3] | +3.6 % [-6.1, +13.3] |
+
+Frames: 26.7 a second in test 8, 29.3 in part A, 29.8 in part B, most windows now at the game's 30; the main thread
+busy 76-80 % of its core instead of 86.5 %. The core layout shows no difference (not shown either way): it stays off.
+
+**A stop in part A** (13:52:38, about three minutes after the start, in steady play at 30 frames a second):
+`[bad call] target 00000000 lr 827691F8` in sub_82769148, the game's object-update loop (about half of the main
+thread). The loop walks a list under a critical section; the node at AE27EA38 held 0x165 as its object pointer, so the
+object's table entry +60 read 0 and the call went to 0. The copy of sub_82769148 (in place, read from the NRO's
+disassembly) reloads the list's end and the next node after each call, as the original does. Who wrote 0x165 is not
+known: a corrupted or freed node, from a copy elsewhere, a timing change exposing a race of the game's, or neither.
+First time at this site: not in the old port's log nor in tests 1-8. The emulator (23 minutes with copies) and the PC
+verify (9 minutes) did not stop, but neither runs the copies under ARM's memory ordering.
