@@ -3,6 +3,40 @@
 The method is the base's `docs/rebasing-a-port-prompt.md`: the branch starts as the base's whole tree, and only what
 LEGO The Lord of the Rings needs is grafted onto it. Timing: `docs/ultimate-rebase-timing.md`.
 
+## Where the work stands (18 December, after console test 8)
+
+The next session starts here. Each test's numbers are in [ultimate-rebase-timing.md](ultimate-rebase-timing.md).
+
+**State.** Commit a61a0acc (local; nothing on this branch is pushed). Console package 8 is `out/switch_package_teste8.zip`
+(the PGO + LTO NRO from a1d9e71b, cache 9 `out/deko3d_shaders_lotr9z.bin`, `dist/switch/lotr/lotr_console_test.toml`).
+The PGO profile is `pgo-lotr/` (untracked, trained before a1d9e71b's changes: lotr_language.cpp, the menu and Fps.h are
+outside the draw path, so it still holds; check with `tools/pgo_profile_check.py` before the next use build).
+
+**What test 8 showed.** Dynamic resolution moves (504-576 lines, GPU 24-28 ms). The CPU holds the frame: 25-28 fps at
+1020 MHz, 31-37 at 1785 MHz. Main XThread 86.5 % of a core (flat, generated code), the drawing worker XT@8244C688
+52.2 %, the render thread 40 %; all share cores 0-2.
+
+**Next, in this order:**
+1. **Core layout test (a toml only, no build):** package 9 = package 8 with `banjo_renut_core_layout = true` in
+   `lotr.toml` (init-only: one session with it, compared with test 8's 1020 MHz reports). Check first in the emulator
+   that the first Swap does not hang (the base's reason for off: 4 of 12 Ryujinx hangs, fixed by port 103), and in the
+   log which thread it pins (it pins the thread that calls Direct3D; in LOTR that may be the worker XT@8244C688, not
+   main). Read `docs/off-by-default.md` (the row) and `configs/banjo_renut_core_layout_on.toml` first.
+2. **Machine copies in place** (docs/hand-and-machine-optimising-guide.md, sections 2 and 4, step 3): LOTR's per-game
+   lists are the emptied ones (`localized*.txt`, `hot_functions.txt`, `hand.txt`, ...). Make the bulk list from the PGO
+   counts and the console profiles (`tools/switch_hot_bulk.py`, `--min-instructions 40 --small-keep-samples 50`), run
+   post-codegen, a guard run on the emulator (hooked build with guard forms), then a PGO cycle (~2 h) and the use build.
+3. **Open questions for the console:** did test 8 show Brazilian Portuguese (the `[lotr] language` line is lost: it
+   logs before the logger starts; log it again later, e.g. from the text patch's hook); the dock never measured;
+   `lotr_ram_1600` (handheld memory at 1600 MHz) untried here.
+4. **Decisions pending approval:** the CPU at 1785 MHz by default (+30 % in test 8; off by the no-overclock rule);
+   LSFG for the release.
+
+**Profiling an LTO build:** the ELF is stripped; `tools/profile_by_thread.py` needs symbols. `tools/profile_by_thread_map.py` reads them from
+`app/out/switch-pgo-use/renut.map` (the `.text.*` sections and the global symbols): `DEVKITPRO=C:/devkitPro/msys2/opt/devkitpro
+python tools/profile_by_thread_map.py tools app/out/switch-pgo-use/renut.map PROFILE app/out/switch-pgo-use/renut.stripped.elf
+--from-report 1 --top 14 --threads 6` (slice the profile to the reports wanted first).
+
 ## Inputs (the prompt's placeholders)
 
 | Placeholder | Here |
