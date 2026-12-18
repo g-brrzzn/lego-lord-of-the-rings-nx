@@ -23,6 +23,11 @@
 #include <rex/runtime.h>
 #include <rex/system/function_dispatcher.h>
 #include <rex/system/thread_state.h>
+#include <rex/system/xmemory.h>
+
+#include <cstdio>
+#include <cstring>
+#include <string>
 
 namespace rex::runtime {
 
@@ -46,6 +51,45 @@ REXCVAR_DEFINE_BOOL(s4ep2_bad_call_registers, true, "Kernel",
                     "r30, r31 as the context holds them before the stop (S4ep2-XBLA-nx). false: the stop alone, as before")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+// LOTR (2026-12-18): console test 9 stopped on a call to 0 from a list walk whose object pointer was 0x165; the
+// registers alone could not say what the list node held. With the registers, the guest words around each register
+// that points into readable guest memory (r3-r5, r9-r12, r30, r31, r1): 4 before, 12 from it. Log only, at the stop.
+static void BadCallMemory(PPCContext& ctx, uint8_t* base) {
+  Runtime* runtime = Runtime::instance();
+  memory::Memory* mem = runtime ? runtime->memory() : nullptr;
+  if (!mem) return;
+  auto readable = [&](uint32_t a) {
+    if (a < 0x10000 || a > 0xFFFFFFF0u) return false;
+    memory::BaseHeap* heap = mem->LookupHeap(a);
+    uint32_t protect = 0;
+    return heap && heap->QueryProtect(a, &protect) && (protect & memory::kMemoryProtectRead);
+  };
+  const struct {
+    const char* name;
+    uint32_t value;
+  } regs[] = {{"r3", ctx.r3.u32},   {"r4", ctx.r4.u32},   {"r5", ctx.r5.u32},   {"r9", ctx.r9.u32},
+              {"r10", ctx.r10.u32}, {"r11", ctx.r11.u32}, {"r12", ctx.r12.u32}, {"r30", ctx.r30.u32},
+              {"r31", ctx.r31.u32}, {"r1", ctx.r1.u32}};
+  for (const auto& r : regs) {
+    const uint32_t start = (r.value & ~3u) - 16;
+    std::string words;
+    for (uint32_t i = 0; i < 16; ++i) {
+      const uint32_t a = start + 4 * i;
+      char buf[16];
+      if (!readable(a)) {
+        words += " ????????";
+        continue;
+      }
+      uint32_t v;
+      std::memcpy(&v, mem->TranslateVirtual(a), 4);  // the 0xE0000000 view's host offset on the PC
+      std::snprintf(buf, sizeof(buf), i == 4 ? " [%08X]" : " %08X", __builtin_bswap32(v));
+      words += buf;
+    }
+    if (words.find_first_not_of(" ?") != std::string::npos)
+      REXLOG_ERROR("[bad call] {} {:08X}:{}", r.name, r.value, words);
+  }
+}
+
 static void InvalidFunctionTrap(PPCContext& ctx, uint8_t* base) {
   static const bool registers = REXCVAR_GET(s4ep2_bad_call_registers);
   if (registers && base) {
@@ -54,6 +98,7 @@ static void InvalidFunctionTrap(PPCContext& ctx, uint8_t* base) {
                  ctx.last_indirect_target, uint32_t(ctx.lr), ctx.ctr.u32, ctx.r1.u32, ctx.r3.u32, ctx.r4.u32,
                  ctx.r5.u32, ctx.r9.u32, ctx.r10.u32, ctx.r11.u32, ctx.r12.u32, ctx.r30.u32, ctx.r31.u32);
   }
+  if (registers && base) BadCallMemory(ctx, base);
   REX_FATAL("Call to invalid or unregistered function at guest address 0x{:08X}",
             ctx.last_indirect_target);
 }

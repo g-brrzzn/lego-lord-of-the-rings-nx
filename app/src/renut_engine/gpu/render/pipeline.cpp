@@ -804,10 +804,40 @@ std::unique_ptr<plume::RenderPipeline> Build(const PipelineKey &key, const Pipel
     line += fmt::format(" | targets {} format0 {} blend0 {:08X} mask {:04X} depth {:08X} a2c {} gs {}", key.color_count,
                         int(key.color_formats[0]), key.blend_control[0], key.color_mask, key.depth_control,
                         key.alpha_to_coverage, key.point_sprite | key.rectangle_list);  // banjo-nx (2026-10-20): gs
-    std::lock_guard<std::mutex> lock(log_mutex);
-    if (log_file && logged.insert(line).second) {
-      log_file << line << '\n';
-      log_file.flush();
+    // LOTR (2026-12-18, console test 9): the line was written and flushed here, under log_mutex, on the thread building
+    // the pipeline; in the test sessions the render thread waited on log_mutex while the prebuild worker wrote to the SD
+    // card (a quarter of the render thread's samples in the worst hitch window). The new lines are queued and a thread
+    // of their own writes and flushes them every second; a stop loses at most the last second's lines.
+    static std::mutex queue_mutex;
+    static std::condition_variable queue_cv;
+    static std::vector<std::string> queue;
+    static std::once_flag writer_once;
+    bool fresh;
+    {
+      std::lock_guard<std::mutex> lock(log_mutex);
+      fresh = logged.insert(line).second;
+    }
+    if (fresh) {
+      {
+        std::lock_guard<std::mutex> lock(queue_mutex);
+        queue.push_back(std::move(line));
+      }
+      std::call_once(writer_once, [] {
+        std::thread([] {
+          std::vector<std::string> batch;
+          for (;;) {
+            {
+              std::unique_lock<std::mutex> lock(queue_mutex);
+              queue_cv.wait_for(lock, std::chrono::seconds(1));
+              batch.swap(queue);
+            }
+            if (batch.empty() || !log_file) continue;
+            for (const std::string &l : batch) log_file << l << '\n';
+            log_file.flush();
+            batch.clear();
+          }
+        }).detach();
+      });
     }
   }
 

@@ -52,6 +52,9 @@ lotr_ram_1600 = false
 # (the base's banjo_renut_core_layout). Read once at start: a restart applies a change.
 banjo_renut_core_layout = false
 
+# Test builds: the game's main heap checked at each free; the first damage seen is logged ([heap-check] lines).
+lotr_heap_check = true
+
 # The right stick's camera turn speed, in percent of the game's (100 = as on the Xbox 360).
 lotr_camera_speed = 125
 

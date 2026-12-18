@@ -618,3 +618,32 @@ The old port's log has the same family (corrupted game data under the update, 82
 garbage name pointer in a resource table, 1 of 4 runs of build 268), both without machine copies; never solved. Its
 next step then: a free-list check (walk the heap's bins on each free in a test build) to catch the writer earlier.
 Test 9's stop is the third sign: not shown to come from the copies.
+
+## After test 9: the corruption hunt and the hitches (18 December)
+
+- **Emulator run hunt_136** (package 9's NRO, the core layout off, the walk script from savegame_2, 18 minutes): no
+  stop. Two more runs of the batch did not start (the emulator from the first was still closing).
+- **The game's heap, read from the executable** (NuMemoryManager; BlockFree is sub_82431948): block header = the
+  allocation tag (bits 27-30, 0 when free) and the size in words; the footer repeats the size; free blocks in doubly
+  linked bins (+4 next, +8 previous). The game checks the footer at each free and reports damage ("Memory corruption
+  detected in %s (end tag mismatch)", "Expected allocated block ... Might be free already, or is corrupt") through
+  the heap's handler after setting bit 0x80 of [0x82F361B8].
+- **`lotr_heap_check`** (app/src/lotr_heap_check.cpp, off by default): wraps BlockFree; before it, the block's header
+  and footer and each free neighbour's footer and links; after it, the game's own message. Logs the first 40 findings
+  with the caller, the thread and the words around. The free (82431948) is off the copy list for it: a copy has its own
+  hook in the hooked build and replaces the function in place (455 copies now).
+- **A bad call logs the guest words around each register** that points into readable memory (function_dispatcher.cpp,
+  with `s4ep2_bad_call_registers`).
+- **Hitches of test 9** (the profiles' "during the hitches" stacks, both sessions): the render thread spent about 5.9 s
+  of the sampled hitch time in pipeline `Build`, mostly waiting on the variant log's mutex, while the pipeline prebuild
+  worker held it writing and flushing a line to the SD card (`banjo_deko3d_variant_log`, on in the console test profile
+  only). The lines now go to a queue that a thread of their own writes every second. The rest: reads from the card
+  (`_read_r`, about 1.3 s) and shader variant compiles (`loadVariant`, `InstallShaderCache`).
+- **The check on the PC** (heapcheck_world1-5, savegame_2 put back before each run; each run's autosave moves the
+  save): (1) read guest words as `base + address` and found 40 "damaged" blocks in the 0xE0000000 view: false, that
+  view sits 0x1000 further in host memory on the PC (the reads now go through `TranslateVirtual`); (2) with page
+  queries (`QueryProtect`, the memory's global lock) and (3) with lock-free reads of the heap at [0x820E1600] (blocks in
+  the 0xE0000000 view, among pages the GPU writes; on the PC a read brings the GPU's copy back first, 1,474 readback
+  lines) the load never finished; (4) the main heap only (0x82F31740), lock-free, with a second read 200 us later:
+  loads and plays, 896,136 frees checked, 3 neighbours relinked by another thread and one allocated in between (the
+  re-read now also checks it is still free). No real damage seen in 20 minutes of the open world on the PC.

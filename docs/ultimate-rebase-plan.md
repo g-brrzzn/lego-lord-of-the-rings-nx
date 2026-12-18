@@ -92,6 +92,32 @@ ancestors). LOTR does not:
 | Game-specific natives (`native_lz2k.cpp`, the game's LZ2K decompressor; `inflate_offturn.cpp`) | speed work: step 7, after the game runs, each against the base's machine copies | |
 | Player's install (`sdmc:/switch/lotr/lotr.nro`, `sdmc:/lotr/env.txt`) | the base's NRO name and toml under the same folder | |
 
+### a2. What release 0.1.1 gives the player, item by item (18 December)
+
+From `main`'s CHANGELOG and README. "Out by decision": not in the defaults without approval (no overclock, no
+resolution cut, no shadow or reflection removal, no frame generation for now).
+
+| 0.1.1 | On the base | State |
+|---|---|---|
+| The Switch's system language, 13 languages; a key to choose | `lotr_language` (`lotr_language.cpp`) | done; Brazilian Portuguese seen on the console (test 8) |
+| Menus confirm with A, play keeps the 360's positions; L + R + Minus cycles the mode | `lotr_menu_layout.cpp` | done (the combination not checked on the console) |
+| "Xbox 360" in the game's text reads "Switch" | `lotr_text_patch.cpp` | done; "Xbox LIVE Marketplace" still shows |
+| Saves of their own, the earlier test builds' saves moved over | `lotr_save_import.cpp` (the earlier Switch build's saves) | done |
+| Cutscenes not black (the colour-grading 3D texture) | Renut's 3D textures | seen working in the emulator; a full cutscene not checked on the console |
+| The right stick's vertical axis not inverted | the base passes the stick as the pad gives it | not checked on the console |
+| The Load Game screen's date and time in the Switch's time zone | the base's kernel time | not checked |
+| The game checks `default.xex` and the data files at start, with a message on screen | none found | missing |
+| Two-player co-op (Plus on a second controller) | `[input_p2]` in the toml | not checked |
+| The game's decompression as native code (`native_lz2k.cpp`, 3.2 times faster; its stutters -60 %) | the machine copies cover part of it | missing (step 7) |
+| Shader programs saved on the card and prepared again at boot | the base's deko3d cache and its background prebuild | done in the base's form |
+| The port's small SD card writes batched | the base batches the pipeline list; the variant log (test profile only) wrote under a lock until 18 December | done |
+| CPU 1785 MHz and memory 1600 MHz in handheld | `lotr_cpu_mhz`, `lotr_ram_1600` | options; out by decision |
+| No sun shadows, no water reflection, 5/8 resolution | dynamic resolution + FSR instead | out by decision |
+| `sdmc:/lotr/env.txt` settings, `env-testing.txt` for logs | `lotr.toml` next to the NRO; `lotr_console_test.toml` | different form: the README's install and bug-report steps must be rewritten |
+| The 0.1.0 install folder (`sdmc:/lotr/` game files, forwarder with 4 cores) | the same folders | to check with a forwarder |
+
+Also open from the base itself: the built-in defaults and file names are still Katamari's (`katamari_switch*.toml`).
+
 ### b. General work the base already has in some form (left behind)
 
 To be filled as each is checked; the original's fixes 1-15 in `docs/04-learnings-and-problems.md` are mostly here:

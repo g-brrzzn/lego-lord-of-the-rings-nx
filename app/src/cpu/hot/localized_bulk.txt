@@ -256,7 +256,7 @@
 829945F0 4 console samples, 138 instructions, 4 direct callees, PGO 0.003 % of the arc activity
 824AA8B8 4 console samples, 216 instructions, 1 direct callees, PGO 0.005 % of the arc activity
 824299B0 4 console samples, 50 instructions, 1 direct callees, PGO 0.008 % of the arc activity
-82431948 4 console samples, 154 instructions, 11 direct callees, PGO 0.195 % of the arc activity
+# 82431948 (the game heap's BlockFree) left out: app/src/lotr_heap_check.cpp wraps it (a copy has its own hook or replaces the function).
 8242C900 4 console samples, 96 instructions, 0 direct callees, PGO 0.022 % of the arc activity
 82576DF8 4 console samples, 58 instructions, 3 direct callees, PGO 0.051 % of the arc activity
 82523DE8 4 console samples, 112 instructions, 3 direct callees, PGO 0.070 % of the arc activity
