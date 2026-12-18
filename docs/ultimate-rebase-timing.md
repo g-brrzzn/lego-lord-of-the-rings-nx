@@ -507,3 +507,25 @@ was not run.
   follows the game's language.
 - **FPS counter row** in the in-game menu (`banjo_show_fps`, read each frame now, F1 too).
 - The menu's Portuguese text in Brazilian wording; the CPU clock row's text in every menu language.
+
+## Eighth console test: the CPU holds the frame (18 December)
+
+Logs: test 8 (a1d9e71b, cache 9, handheld, dynamic resolution 450-720 for 30 ms of GPU, the render thread as its CPU
+side). The open world from 00:18 to 00:23.
+
+- **Dynamic resolution moves now:** 720 -> 684 -> 576 -> 504 lines in the first seconds of gameplay (GPU 30.1, then
+  38.6 ms), and it stayed at 504-576 with the GPU at 24-28 ms a frame.
+- **CPU 1020 MHz, 504 lines:** 25-28 fps (13 reports: 26.7 on average). **CPU 1785 MHz (the menu's clock row, two
+  stretches):** 31-37 fps, the render thread 9.7-12.3 ms against 15-16, the GPU unchanged. The CPU holds the frame.
+- **Threads at 1020 MHz** (`tools/profile_by_thread.py`, symbols from the link map: the LTO build's ELF is stripped):
+  main XThread 86.5 % of a core, generated code only and flat (its hottest function 2.1 %); the game's drawing worker
+  XT@8244C688 52.2 % (the renderer's capture: `MarkedDelta` 6.5 %, `QueueDraw`, `SetTexture`, `SetStreamSource`, and
+  generated code); the render thread 40.0 % (`FastDrawLocked` 25.8 %); XT@82CD4B40 (audio) 16.0 %; the ring cleaner
+  14.2 % (memcpy 81 %); the stage 10.6 %; XMA 9.5 %. Main, the drawing worker, audio and XMA share cores 0-2 (mask
+  0x7) with the render thread (core 1), the ring cleaner and the compiler (core 2).
+- The memory stayed at 1331.2 MHz (`lotr_ram_1600` false).
+
+**CPU work, by the base's guide (docs/hand-and-machine-optimising-guide.md, section 4):** PGO + LTO is done; LOTR's
+per-game lists (machine copies, `localized*.txt`, `hot_functions.txt`) are still the emptied ones from the start of the
+rebase, so step 3 (machine copies of the hot set, in place) has not run. `banjo_renut_core_layout` (the drawing thread
+alone on core 0, the other game threads on cores 1-2) is off by default for an emulator hang fixed since; untried here.
