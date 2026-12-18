@@ -516,6 +516,17 @@ REXCVAR_DEFINE_BOOL(lotr_restore_skip_own_resolve, true, "LOTR",
                     "The EDRAM depth restore is left out when its depth target is the source of the last depth resolve "
                     "(the colour holds the target's own depth: the menus' map stayed black). false: restored as before")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// LOTR (2026-12-17): below 720 lines the open world's upper half was purple. LOTR builds a 512x512 four-level chain
+// (A6E93E8C) by resolves: levels 0 and 1 from targets drawn at the internal resolution, levels 2 and 3 from its 160x128
+// and 80x64 post-processing buffers, which stay at 1x (graphics_options.cpp IsPostProcessBuffer). Each resolve made the
+// destination again at its source's scale, so the frame ended with a 1x image whose levels 0 and 1 were empty (frame
+// capture at 450 lines). Now a resolve into level 1 or more of a destination of another scale keeps the destination and
+// is drawn scaled (bilinear) into that level. At 720 lines every target is 1x: nothing changes there.
+REXCVAR_DEFINE_BOOL(lotr_resolve_level_keep_scale, true, "LOTR",
+                    "A colour resolve into level 1 or more of a destination of another render scale is drawn scaled "
+                    "into that level of the destination (LOTR's glow chain below 720 lines). false: the destination "
+                    "made again at the source's scale, as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // Port 170 (from fnxf_xiii): see SettleExportsForFence. A fix, so off by default (fnxf_xiii: on).
 REXCVAR_DEFINE_BOOL(banjo_fence_waits_exports, false, "Banjo/Renut",
                     "A D3D fence completes only once every pending memexport result is in guest memory (fnxf_xiii: the "
@@ -30819,6 +30830,116 @@ static void ResolveTargetsLockedImpl(const u32 *targets, u32 flags, const ClearR
                                      u32 dest_texture_va, const d3d::TextureFetchConstant *dest_format,
                                      i32 dest_x, i32 dest_y, u32 dest_level, u32 dest_slice,
                                      const float clear_color[4], float clear_depth, u32 clear_stencil);
+// LOTR (2026-12-17, lotr_resolve_level_keep_scale): the guest rect src of a single-sampled 'surface', drawn into 'level'
+// of 'dest' at (dest_x, dest_y) in that level's guest pixels, scaled from the surface's render scale to dest's.
+static bool DrawResolveIntoScaledLevelLocked(HostSurface *surface, HostTexture *dest, u32 level, const ClearRect &src,
+                                             i32 dest_x, i32 dest_y) {
+  auto &s = State();
+  plume::RenderCommandList *cmd = s.command_list;
+  if (!cmd || level == 0 || level >= 4 || !dest->texture || !dest->render_target || !surface->texture ||
+      surface->samples != plume::RenderSampleCount::COUNT_1 || !s.present_vs || !s.utility_layout)
+    return false;
+  static std::unique_ptr<plume::RenderShader> ps;
+  static bool tried = false;
+  if (!tried) {
+    tried = true;
+    ps = CreateHostShader(s.device.get(), RENUT_HOST_SHADER(ui_upscale_ps), "ui_upscale_ps");
+  }
+  if (!ps)
+    return false;
+  struct Entry {
+    plume::RenderFormat format = plume::RenderFormat::UNKNOWN;
+    std::unique_ptr<plume::RenderPipeline> pipeline;
+  };
+  static Entry entries[8];
+  plume::RenderPipeline *pipeline = nullptr;
+  for (Entry &e : entries) {
+    if (e.pipeline && e.format == dest->host_format) {
+      pipeline = e.pipeline.get();
+      break;
+    }
+    if (e.pipeline)
+      continue;
+    plume::RenderGraphicsPipelineDesc desc;
+    desc.pipelineLayout = s.utility_layout.get();
+    desc.vertexShader = s.present_vs.get();
+    desc.pixelShader = ps.get();
+    desc.primitiveTopology = plume::RenderPrimitiveTopology::TRIANGLE_LIST;
+    desc.cullMode = plume::RenderCullMode::NONE;
+    desc.renderTargetCount = 1;
+    desc.renderTargetFormat[0] = dest->host_format;
+    desc.renderTargetBlend[0] = plume::RenderBlendDesc::Copy();
+    e.pipeline = s.device->createGraphicsPipeline(desc);
+    e.format = dest->host_format;
+    if (e.pipeline)
+      e.pipeline->setName("lotr resolve into a scaled level");
+    pipeline = e.pipeline.get();
+    break;
+  }
+  if (!pipeline)
+    return false;
+  if (!dest->lotr_level_framebuffers[level]) {
+    plume::RenderTextureViewDesc vd = plume::RenderTextureViewDesc::Texture2D(dest->host_format);
+    vd.mipSlice = level;
+    vd.mipLevels = 1;
+    auto view = dest->texture->createTextureView(vd);
+    if (!view)
+      return false;
+    const plume::RenderTexture *att = dest->texture.get();
+    const plume::RenderTextureView *att_view = view.get();
+    plume::RenderFramebufferDesc fbd(&att, 1);
+    fbd.colorAttachmentViews = &att_view;
+    auto fb = s.device->createFramebuffer(fbd);
+    if (!fb) {
+      Video::RetireLocked(std::move(view));
+      return false;
+    }
+    dest->lotr_level_views[level] = std::move(view);
+    dest->lotr_level_framebuffers[level] = std::move(fb);
+  }
+  const uint32_t source_slot = SurfaceSampleSlotLocked(surface);
+  if (source_slot == kInvalidDescriptor)
+    return false;
+  const float sw = float(surface->scale.Size(surface->width)), sh = float(surface->scale.Size(surface->height));
+  const plume::RenderRect from = ScaleRect(plume::RenderRect(src.x1, src.y1, src.x2, src.y2), surface->scale);
+  const int32_t level_w = int32_t(std::max(1u, dest->alloc_width >> level));
+  const int32_t level_h = int32_t(std::max(1u, dest->alloc_height >> level));
+  const int32_t x0 = std::min(int32_t(dest->scale.Coord(dest_x)), level_w);
+  const int32_t y0 = std::min(int32_t(dest->scale.Coord(dest_y)), level_h);
+  const int32_t x1 = std::min(int32_t(dest->scale.Coord(dest_x + (src.x2 - src.x1))), level_w);
+  const int32_t y1 = std::min(int32_t(dest->scale.Coord(dest_y + (src.y2 - src.y1))), level_h);
+  if (x1 <= x0 || y1 <= y0 || from.right <= from.left || from.bottom <= from.top || sw <= 0.0f || sh <= 0.0f)
+    return false;
+  TransitionSurfaceLocked(surface, plume::RenderTextureLayout::SHADER_READ);
+  TransitionTextureLocked(dest, plume::RenderTextureLayout::COLOR_WRITE);
+  cmd->setFramebuffer(dest->lotr_level_framebuffers[level].get());
+  cmd->setViewports(plume::RenderViewport(float(x0), float(y0), float(x1 - x0), float(y1 - y0)));
+  cmd->setScissors(plume::RenderRect(x0, y0, x1, y1));
+  cmd->setGraphicsPipelineLayout(s.utility_layout.get());
+  cmd->setPipeline(pipeline);
+  cmd->setGraphicsDescriptorSet(s.texture_set.get(), 0);
+  cmd->setGraphicsDescriptorSet(s.sampler_set.get(), 1);
+  UtilityPush push{};
+  push.scale[0] = float(from.right - from.left) / sw;
+  push.scale[1] = float(from.bottom - from.top) / sh;
+  push.translate[0] = float(from.left) / sw;
+  push.translate[1] = float(from.top) / sh;
+  push.texture_index = source_slot;
+  push.sampler_index = kLinearClampSamplerSlot;
+  cmd->setGraphicsPushConstants(0, &push, 0, sizeof(push));
+  cmd->drawInstanced(3, 1, 0, 0);
+  TransitionTextureLocked(dest, plume::RenderTextureLayout::SHADER_READ);
+  g_bound.framebuffer = nullptr;
+  g_bound.pipeline = nullptr;
+  g_bound.layout = false;
+  g_bound.viewport_set = false, ++g_bound.viewport_serial;
+  static uint64_t drawn = 0;
+  if ((++drawn & (drawn - 1)) == 0)
+    RGPU_INFO("[lotr] resolve of {:08X} ({}x{}, scale {:.3g}x) into level {} of {:08X} ({}x{}, scale {:.3g}x) drawn "
+              "scaled: {} so far (lotr_resolve_level_keep_scale)", surface->guest_va, surface->width, surface->height,
+              surface->scale.Factor(), level, dest->guest_va, dest->width, dest->height, dest->scale.Factor(), drawn);
+  return true;
+}
 // S4ep2-XBLA-nx (s4ep2_frame_capture): in a capture frame, the resolve's source before it and its destination after it.
 void ResolveTargetsLocked(const u32 *targets, u32 flags, const ClearRect *source_rect,
                           u32 dest_texture_va, const d3d::TextureFetchConstant *dest_format,
@@ -31113,7 +31234,12 @@ static void ResolveTargetsLockedImpl(const u32 *targets, u32 flags, const ClearR
         }
       }
     } else if (HostTexture *dest = hb_rs.Time([&] {
-                 return GetResolveTextureLocked(dest_texture_va, surface->format, surface->scale, dest_format,
+                 static const bool keep_level_scale = REXCVAR_GET(lotr_resolve_level_keep_scale);  // LOTR
+                 return GetResolveTextureLocked(dest_texture_va, surface->format,
+                                                keep_level_scale && dest_level != 0
+                                                    ? ResolveLevelScaleLocked(dest_texture_va, dest_level, surface->scale)
+                                                    : surface->scale,
+                                                dest_format,
                                                 ResolveCoverPixels(surface, source_rect));  // port 76 (212)
                })) {
       // Port 507 (gears_fused_fp10_resolve, off): a 2_10_10_10 view whose newer 7e3 view is encoded straight into dest
@@ -31307,7 +31433,11 @@ static void ResolveTargetsLockedImpl(const u32 *targets, u32 flags, const ClearR
                       surface->width, surface->height, exp_bias, exp_scale,
                       grid_alias || biased_slot != kInvalidDescriptor ? "" : ": not drawable here, copied without it");
         }
-        if (dest_level != 0 && dest_level < dest->mip_levels && dest->extra_levels == 0 && !multisampled &&
+        if (dest_level != 0 && !(dest->scale == surface->scale) && dest_level < dest->mip_levels &&
+            dest->extra_levels == 0 && !multisampled && !fused_from && exp_bias == 0 && slice == 0 && z == 0 &&
+            DrawResolveIntoScaledLevelLocked(surface, dest, dest_level, src, dest_x, dest_y)) {
+          dest->resolve_signature = 0;  // LOTR (lotr_resolve_level_keep_scale)
+        } else if (dest_level != 0 && dest_level < dest->mip_levels && dest->extra_levels == 0 && !multisampled &&
             !fused_from && exp_bias == 0 && slice == 0 && z == 0 && dest->host_format == surface->format &&
             dest->scale == surface->scale) {
           // Port 628 (nier-nx 5b4f501f, nier_resolve_dest_levels): into its own level of a destination that has the

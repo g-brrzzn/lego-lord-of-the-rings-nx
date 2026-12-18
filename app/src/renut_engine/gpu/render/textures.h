@@ -158,6 +158,10 @@ struct HostTexture {
   const plume::RenderTexture *slice_images[2] = {};
   // banjo-nx (2026-10-18): a resolve destination as the target of DrawResolveCopy (draw.cpp), made at its first one.
   std::unique_ptr<plume::RenderFramebuffer> copy_framebuffer;
+  // LOTR (2026-12-17, lotr_resolve_level_keep_scale): views and framebuffers over levels 1-3, for a resolve from a target
+  // of another scale drawn scaled into that level (draw.cpp DrawResolveIntoScaledLevelLocked), made at the first one.
+  std::unique_ptr<plume::RenderTextureView> lotr_level_views[4];
+  std::unique_ptr<plume::RenderFramebuffer> lotr_level_framebuffers[4];
   uint64_t resolves = 0;
   // asura-nx (asura_renut_stacked_resolve_alias): a sequence bumped each time a color resolve writes this
   // destination, and whether a stacked 2D array texture aliases its tiled slices (textures.cpp
@@ -368,6 +372,9 @@ void PrefetchTextureGuestExtent(const TextureFetch &fetch);
 // blur-nx (2026-11-10, port 76; its key 212: blur_renut_resolve_keep_dest): 'cover_pixels', when not 0, is how many
 // pixels a single-sampled resolve writes: one that covers less than an existing destination of another format keeps it
 // (the caller then writes its part with a converting draw: dest->host_format != format).
+// LOTR (2026-12-17, lotr_resolve_level_keep_scale): the scale of a colour resolve into 'level' (1 or more) of texture_va:
+// the destination's own when it exists with that level at another scale, else 'source'.
+RenderScale ResolveLevelScaleLocked(u32 texture_va, u32 level, RenderScale source);
 HostTexture *GetResolveTextureLocked(u32 texture_va, plume::RenderFormat format, RenderScale scale,
                                      const d3d::TextureFetchConstant *header_format = nullptr,
                                      uint32_t cover_pixels = 0);

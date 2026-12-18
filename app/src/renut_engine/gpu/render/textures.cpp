@@ -1342,6 +1342,12 @@ void Retire(HostTexture &t) {
   t.level0_slot = UINT32_MAX;
   Video::RetireLocked(std::move(t.level0_view));
   Video::RetireLocked(std::move(t.copy_framebuffer));  // banjo-nx (2026-10-18)
+  for (auto &fb : t.lotr_level_framebuffers)  // LOTR (lotr_resolve_level_keep_scale)
+    if (fb)
+      Video::RetireLocked(std::move(fb));
+  for (auto &v : t.lotr_level_views)
+    if (v)
+      Video::RetireLocked(std::move(v));
   if (t.dmc_depth_float_framebuffer) [[unlikely]]  // dmc_devil-nx (dmc_gpu_depth_resolve_float_only_fb)
     Video::RetireLocked(std::move(t.dmc_depth_float_framebuffer));
   if (!t.stacked_layer_framebuffers.empty() || !t.stacked_layer_views.empty()) [[unlikely]] {  // asura-nx
@@ -3335,6 +3341,18 @@ void TextureGuestExtent(const TextureFetch &fetch, uint32_t pages[2], uint32_t s
   std::memcpy(entry.pages, pages, sizeof(entry.pages));
   std::memcpy(entry.sizes, sizes, sizeof(entry.sizes));
   entry.valid = true;
+}
+
+RenderScale ResolveLevelScaleLocked(u32 texture_va, u32 level, RenderScale source) {
+  if (level == 0)
+    return source;
+  const auto it = g_textures.find(texture_va);
+  if (it == g_textures.end() || !it->second)
+    return source;
+  const HostTexture &t = *it->second;
+  if (!t.texture || !t.render_target || t.extra_levels != 0 || t.mip_levels <= level || level >= 4 || t.scale == source)
+    return source;
+  return t.scale;
 }
 
 HostTexture *GetResolveTextureLocked(u32 texture_va, plume::RenderFormat format, RenderScale scale,
