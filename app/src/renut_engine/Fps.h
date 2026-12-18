@@ -2,6 +2,7 @@
 #include <rex/cvar.h>
 
 REXCVAR_DECLARE(bool, deadpool_fps_overlay_skip_empty);  // renut_engine/FPS.cpp (deadpool-nx)
+REXCVAR_DECLARE(bool, banjo_show_fps);  // profiler/profiler.cpp
 #include <rex/ui/imgui_dialog.h>
 #include <rex/ui/keybinds.h>
 #include "imgui.h"
@@ -47,7 +48,8 @@ class FpsOverlayDialog : public rex::ui::ImGuiDialog {
 public:
     explicit FpsOverlayDialog(rex::ui::ImGuiDrawer* drawer) : rex::ui::ImGuiDialog(drawer) {
         rex::ui::RegisterBind("bind_fps_overlay", "F1", "Toggle FPS overlay", [this] {
-            if (fpsManager) fpsManager->showFPS = !fpsManager->showFPS;
+            // lotr-nx (2026-12-17): the key itself, so the in-game menu's row and F1 agree.
+            rex::cvar::SetFlagByName("banjo_show_fps", REXCVAR_GET(banjo_show_fps) ? "false" : "true");
             });
     }
 
@@ -58,7 +60,8 @@ public:
     FPSManager* fpsManager = nullptr;
 
     // blur-nx (2026-11-18, #27): only while the counter shows.
-    bool WantsFrame() const override { return fpsManager && fpsManager->showFPS; }
+    // lotr-nx (2026-12-17): banjo_show_fps read each frame (the in-game menu turns it on and off), not once at start.
+    bool WantsFrame() const override { return fpsManager && REXCVAR_GET(banjo_show_fps); }
 
     void OnDraw(ImGuiIO& io) override {
 
@@ -66,7 +69,7 @@ public:
         if(flock > 120){ flock = 0;}
         else{ flock++; }
 
-        if (!fpsManager || !fpsManager->showFPS) return;
+        if (!fpsManager || !REXCVAR_GET(banjo_show_fps)) return;
         if (!AppImGuiReady()) return;  // renut-ultimate (port 66)
 
         // deadpool-nx (2026-11-19, v1.0.0): no window when there is nothing to show in it (no counter yet, no host or

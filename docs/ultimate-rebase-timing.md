@@ -475,3 +475,35 @@ route ran: no 800x450, dynamic resolution, CPU clock or dock line.
   frame, render thread 13.7-19.0 ms: the GPU limits the frame.
 - **Run-time variants:** 54, none blocking a draw (test 5: 2; test 4: 7). Two stalls, both loads (3.1 s at the
   start, 1.4 s at the save's load).
+
+## Seventh console test: 450 + FSR, and the dynamic resolution held at 720 (17 December)
+
+Logs: test 7 (the PGO + LTO NRO, cache 8, handheld, 1020 MHz CPU). The open world from 23:29 to 23:36.
+
+- **720:** about 27 fps, GPU 35.4 ms a frame.
+- **800x450 + FSR Full (from 23:32:12):** GPU 22-24 ms, 25.6-30.3 fps (about 28). The render thread takes 14-15 ms;
+  the game thread's waits on the renderer are 0 ms (fences 0, the swap limit 0). At 450 the game thread holds the
+  frame (about 35 ms, its waits on its worker XT@8244C688 included), not the GPU.
+- **Dynamic resolution, 450-720 (from 23:34:18):** the height stayed at 720 for about a minute with the GPU at 34.7 ms:
+  the CPU-aware budget (`sasrt_dynamic_cpu_aware`, `renut_dynamic_cpu_side` -1: the larger of the render thread and
+  the game thread less its fence waits) came out at 35.6 ms, the game thread's time, above the 30 ms target. It went
+  684 -> 612 once (GPU 30-31 ms) and back to 720 at 23:35:56, with the budget at 43.5 ms.
+
+So the frame needs both: a GPU under 30 ms (450-612 lines) and a game thread under 33 ms. The CPU clock step (1785 MHz)
+was not run.
+
+**Test 8's changes:**
+
+- **Dynamic resolution's CPU side = the render thread alone** (`renut_dynamic_cpu_side = 1`, as in Theft4: there the
+  game thread also waits on its workers): the budget stays 30 ms, so a GPU above it lowers the height. Down 1 s after a
+  change (`banjo_renut_dynamic_down_s` 5 -> 1), straight to the height the budget allows
+  (`banjo_renut_dynamic_down_to_room`), the average at 0.15. On in the test profile's handheld mode; the in-game menu
+  turns it off.
+- **Language as build 280 picked it** (`lotr_language`, app/src/lotr_language.cpp): auto follows the Switch's system
+  language and sets both the language and the country the game combines (Brazilian Portuguese needs Brazil, Latin
+  American Spanish Mexico, Canadian French Canada, Dutch and Danish their country with English); up to test 7 the
+  country stayed the United States, so the game showed European Portuguese's number 9 instead of Brazilian's 18. The
+  in-game menu's Language row lists the game's 13 text languages and writes this key (a restart applies it). The menu
+  follows the game's language.
+- **FPS counter row** in the in-game menu (`banjo_show_fps`, read each frame now, F1 too).
+- The menu's Portuguese text in Brazilian wording; the CPU clock row's text in every menu language.

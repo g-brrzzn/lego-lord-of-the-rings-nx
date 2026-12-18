@@ -469,7 +469,27 @@ std::vector<Setting> MakeSettings(const std::string& file) {
   std::vector<Choice> languages = {Q(Tr(C_SYSTEM), "System")};
   for (int i = 0; i < kMenuLanguages; ++i)
     languages.push_back(Q(kMenuLanguageNames[i], kMenuLanguageKeys[i]));
-  add(T_LANGUAGE, "language", true, languages, 0, Tr(H_LANGUAGE));
+  // lotr-nx (2026-12-17): LOTR's own row where its key is defined (lotr_language.cpp): the game's 13 text languages,
+  // each a language and a country, as the earlier Switch build picked them; the SDK's row otherwise.
+  if (rex::cvar::GetFlagInfo("lotr_language")) {
+    std::vector<Choice> lotr = {Q(Tr(C_SYSTEM), "auto"),
+                                Q("English (US)", "en-us"),
+                                Q("English (UK)", "en-gb"),
+                                Q("Français", "fr"),
+                                Q("Français (Canada)", "fr-ca"),
+                                Q("Deutsch", "de"),
+                                Q("Español", "es"),
+                                Q("Español (Latinoamérica)", "es-419"),
+                                Q("Italiano", "it"),
+                                Q("Nederlands", "nl"),
+                                Q("Dansk", "da"),
+                                Q("Polski", "pl"),
+                                Q("Русский", "ru"),
+                                Q("Português (Brasil)", "pt-br")};
+    add(T_LANGUAGE, "lotr_language", true, std::move(lotr), 0, Tr(H_LANGUAGE));
+  } else {
+    add(T_LANGUAGE, "language", true, languages, 0, Tr(H_LANGUAGE));
+  }
   // pgr3-nx (2026-12-01): "Game" first, the default: the game's own presentation interval (katamari_keys.cpp).
   // pgr4-nx (2026-12-11, the user: "make sure you can change the frame cap in increments of 5 from 30 to 60 please in
   // the user menu"): 30 to 60 in steps of 5 (katamari_keys.cpp's limiter paces any rate).
@@ -480,6 +500,8 @@ std::vector<Setting> MakeSettings(const std::string& file) {
     caps.push_back(Q(Tr(C_OFF), "Off"));
     add(T_FRAMERATE, "frame_cap", false, std::move(caps), 0, Tr(H_FRAMERATE));
   }
+  // lotr-nx (2026-12-17): the FPS counter in the top-left corner, live (renut_engine/Fps.h reads the key each frame).
+  add(T_FPS, "banjo_show_fps", false, on_off(), 1, Tr(H_FPS));
   // lotr-nx (2026-12-17): 800x450 (5/8, drawn below 720p and scaled up, with FSR 1 by the upscale row) and 896x504 too.
   add(T_HANDHELD, "banjo_renut_render_height_handheld", false,
       {C("800x450", "450", "450"), C("896x504", "504", "504"), C("960x540", "540", "540"),

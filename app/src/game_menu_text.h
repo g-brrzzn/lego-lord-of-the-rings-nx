@@ -29,6 +29,8 @@ enum MenuText : int {
   T_LSFG, T_LSFGQ, H_LSFG, H_LSFGQ, C_LSFG_PERF, C_LSFG_QUAL,
   // lotr-nx (2026-12-17): the CPU clock (lotr_cpu_mhz, read once a second)
   T_CPU, H_CPU,
+  // lotr-nx (2026-12-17): the FPS counter (banjo_show_fps, live)
+  T_FPS, H_FPS,
   kMenuTextCount
 };
 
@@ -106,9 +108,12 @@ inline const char* const kMenuTextTable[kMenuLanguages][kMenuTextCount] = {
         "The network that makes the generated frames. Performance: the light one, less GPU work. Quality: the full one, a cleaner picture in motion, more GPU work. Changes at once.",
         "Performance",
         "Quality",
-        // lotr-nx (2026-12-17): T_CPU, H_CPU (the other languages show the English)
+        // lotr-nx (2026-12-17): T_CPU, H_CPU
         "CPU clock",
         "The processor's clock. System: 1020 MHz, as every game. Higher: more frames a second where the game's own work limits them, more battery and heat (back to 1020 MHz above 70 C). Changes within a second.",
+        // lotr-nx (2026-12-17): T_FPS, H_FPS
+        "FPS counter",
+        "Frames per second in the top-left corner (with the CPU and GPU time a frame where the game reports them).",
     },
     {  // French
         "Paramètres", "Succès", "Commandes J%d",
@@ -174,6 +179,12 @@ inline const char* const kMenuTextTable[kMenuLanguages][kMenuTextCount] = {
         "Le réseau qui crée les images générées. Performance : le léger, moins de travail GPU. Qualité : le complet, une image plus nette en mouvement, plus de travail GPU. S'applique immédiatement.",
         "Performance",
         "Qualité",
+        // lotr-nx (2026-12-17): T_CPU, H_CPU
+        "Fréquence du CPU",
+        "La fréquence du processeur. Système : 1020 MHz, comme tous les jeux. Plus haut : plus d'images par seconde là où le travail du jeu les limite, plus de batterie et de chaleur (retour à 1020 MHz au-dessus de 70 °C). Change en moins d'une seconde.",
+        // lotr-nx (2026-12-17): T_FPS, H_FPS
+        "Compteur d'IPS",
+        "Images par seconde dans le coin supérieur gauche.",
     },
     {  // German
         "Einstellungen", "Erfolge", "Steuerung S%d",
@@ -240,6 +251,12 @@ inline const char* const kMenuTextTable[kMenuLanguages][kMenuTextCount] = {
         "Das Netz, das die generierten Bilder erzeugt. Leistung: das leichte, weniger GPU-Arbeit. Qualität: das volle, ein saubereres Bild in Bewegung, mehr GPU-Arbeit. Wirkt sofort.",
         "Leistung",
         "Qualität",
+        // lotr-nx (2026-12-17): T_CPU, H_CPU
+        "CPU-Takt",
+        "Der Takt des Prozessors. System: 1020 MHz, wie bei jedem Spiel. Höher: mehr Bilder pro Sekunde, wo die Arbeit des Spiels sie begrenzt, mehr Akkuverbrauch und Wärme (zurück auf 1020 MHz über 70 °C). Wirkt innerhalb einer Sekunde.",
+        // lotr-nx (2026-12-17): T_FPS, H_FPS
+        "FPS-Anzeige",
+        "Bilder pro Sekunde in der oberen linken Ecke.",
     },
     {  // Italian
         "Impostazioni", "Obiettivi", "Comandi G%d",
@@ -306,6 +323,12 @@ inline const char* const kMenuTextTable[kMenuLanguages][kMenuTextCount] = {
         "La rete che crea i fotogrammi generati. Prestazioni: quella leggera, meno lavoro della GPU. Qualità: quella completa, un'immagine più pulita in movimento, più lavoro della GPU. Si applica subito.",
         "Prestazioni",
         "Qualità",
+        // lotr-nx (2026-12-17): T_CPU, H_CPU
+        "Frequenza CPU",
+        "La frequenza del processore. Sistema: 1020 MHz, come ogni gioco. Più alta: più fotogrammi al secondo dove il lavoro del gioco li limita, più batteria e calore (torna a 1020 MHz sopra 70 °C). Cambia entro un secondo.",
+        // lotr-nx (2026-12-17): T_FPS, H_FPS
+        "Contatore FPS",
+        "Fotogrammi al secondo nell'angolo in alto a sinistra.",
     },
     {  // Spanish
         "Ajustes", "Logros", "Controles J%d",
@@ -371,6 +394,12 @@ inline const char* const kMenuTextTable[kMenuLanguages][kMenuTextCount] = {
         "La red que crea los fotogramas generados. Rendimiento: la ligera, menos trabajo de GPU. Calidad: la completa, una imagen más limpia en movimiento, más trabajo de GPU. Se aplica al momento.",
         "Rendimiento",
         "Calidad",
+        // lotr-nx (2026-12-17): T_CPU, H_CPU
+        "Frecuencia de la CPU",
+        "La frecuencia del procesador. Sistema: 1020 MHz, como todos los juegos. Más alta: más fotogramas por segundo donde el trabajo del juego los limita, más batería y calor (vuelve a 1020 MHz por encima de 70 °C). Cambia en menos de un segundo.",
+        // lotr-nx (2026-12-17): T_FPS, H_FPS
+        "Contador de FPS",
+        "Fotogramas por segundo en la esquina superior izquierda.",
     },
     {  // Polish
         "Ustawienia", "Osiągnięcia", "Sterowanie G%d",
@@ -435,6 +464,12 @@ inline const char* const kMenuTextTable[kMenuLanguages][kMenuTextCount] = {
         "Sieć tworząca wygenerowane klatki. Wydajność: lekka, mniej pracy GPU. Jakość: pełna, czystszy obraz w ruchu, więcej pracy GPU. Działa od razu.",
         "Wydajność",
         "Jakość",
+        // lotr-nx (2026-12-17): T_CPU, H_CPU
+        "Taktowanie CPU",
+        "Taktowanie procesora. System: 1020 MHz, jak w każdej grze. Wyżej: więcej klatek na sekundę tam, gdzie ogranicza je praca gry, większe zużycie baterii i ciepło (powrót do 1020 MHz powyżej 70 °C). Zmienia się w ciągu sekundy.",
+        // lotr-nx (2026-12-17): T_FPS, H_FPS
+        "Licznik FPS",
+        "Klatki na sekundę w lewym górnym rogu.",
     },
     {  // Russian
         "Настройки", "Достижения", "Управление И%d",
@@ -499,6 +534,12 @@ inline const char* const kMenuTextTable[kMenuLanguages][kMenuTextCount] = {
         "Сеть, которая создаёт сгенерированные кадры. Производительность: лёгкая, меньше работы GPU. Качество: полная, более чистая картинка в движении, больше работы GPU. Применяется сразу.",
         "Производительность",
         "Качество",
+        // lotr-nx (2026-12-17): T_CPU, H_CPU
+        "Частота ЦП",
+        "Частота процессора. Система: 1020 МГц, как в любой игре. Выше: больше кадров в секунду там, где их ограничивает работа самой игры, больше расход батареи и нагрев (возврат к 1020 МГц выше 70 °C). Меняется в течение секунды.",
+        // lotr-nx (2026-12-17): T_FPS, H_FPS
+        "Счётчик FPS",
+        "Кадры в секунду в левом верхнем углу.",
     },
     {  // Portuguese
         "Configurações", "Conquistas", "Controles J%d",
@@ -507,8 +548,8 @@ inline const char* const kMenuTextTable[kMenuLanguages][kMenuTextCount] = {
         "Botões do menu", "Cor do menu", "Fonte do menu",
         "Opacidade do fundo",
         "O idioma do jogo. Sistema segue o idioma do console; um idioma que o jogo não tem aparece em inglês.",
-        "30 fps mantém um ritmo estável. 60 fps deixa o jogo ir mais rápido onde puder (irregular em pistas cheias). "
-        "Não: sem limite. 35-55: limites intermédios (um pouco menos regulares no ecrã de 60 Hz).",
+        "30 fps mantém um ritmo estável. 60 fps deixa o jogo ir mais rápido onde puder (irregular em cenas cheias). "
+        "Não: sem limite. 35-55: limites intermediários (um pouco menos regulares na tela de 60 Hz).",
         "O tamanho da imagem 3D no modo portátil quando a resolução portátil dinâmica está desligada. Menor é mais "
         "rápido; o HUD e o texto continuam nítidos.",
         "O tamanho da imagem 3D na TV quando a resolução TV dinâmica está desligada. Menor é mais rápido; o HUD e o "
@@ -556,17 +597,20 @@ inline const char* const kMenuTextTable[kMenuLanguages][kMenuTextCount] = {
         "Ampliação",
         "Suavização das arestas da imagem 3D no modo portátil. SMAA: a mais suave. FXAA: mais leve, um pouco mais suave. Desligado: a imagem original do jogo.",
         "Suavização das arestas da imagem 3D na TV. SMAA: a mais suave. FXAA: mais leve, um pouco mais suave. Desligado: a imagem original do jogo.",
-        "Como a imagem 3D é ampliada para o ecrã quando é desenhada abaixo de 720p (portátil) ou 1080p (TV). Mais próximo: a mais leve, pixelizada. Bilinear: leve e suave. FSR Full: a ampliação com nitidez da AMD, a mais nítida, custa mais tempo de GPU. FSR Lite: a mesma ampliação sem a nitidez, mais leve.",
+        "Como a imagem 3D é ampliada para a tela quando é desenhada abaixo de 720p (portátil) ou 1080p (TV). Mais próximo: a mais leve, pixelizada. Bilinear: leve e suave. FSR Full: a ampliação com nitidez da AMD, a mais nítida, custa mais tempo de GPU. FSR Lite: a mesma ampliação sem a nitidez, mais leve.",
         // pgr4-nx (2026-12-11): T_LSFG, T_LSFGQ, H_LSFG, H_LSFGQ, C_LSFG_PERF, C_LSFG_QUAL
-        "Geração de fotogramas (LSFG)",
+        "Geração de quadros (LSFG)",
         "Qualidade LSFG",
-        "Um fotograma gerado entre cada dois reais (a rede do Lossless Scaling, ver Qualidade LSFG): o dobro dos fotogramas no ecrã, o jogo mantido a 30, 25 ou 20 fotogramas reais por segundo (60, 50 ou 40 no ecrã; 25 x2 e 20 x2 um pouco menos regulares no ecrã de 60 Hz). Precisa da cache de shaders criada a partir do seu próprio Lossless.dll. Em pausa enquanto este menu está aberto. Desligado: só fotogramas reais. Só funciona com o limite de fotogramas a 40 fps ou mais (ou desligado).",
-        "A rede que cria os fotogramas gerados. Desempenho: a leve, menos trabalho da GPU. Qualidade: a completa, uma imagem mais limpa em movimento, mais trabalho da GPU. Aplica-se de imediato.",
+        "Um quadro gerado entre cada dois reais (a rede do Lossless Scaling, ver Qualidade LSFG): o dobro dos quadros na tela, o jogo mantido a 30, 25 ou 20 quadros reais por segundo (60, 50 ou 40 na tela; 25 x2 e 20 x2 um pouco menos regulares na tela de 60 Hz). Precisa da cache de shaders criado a partir do seu próprio Lossless.dll. Em pausa enquanto este menu está aberto. Desligado: só quadros reais. Só funciona com o limite de quadros em 40 fps ou mais (ou desligado).",
+        "A rede que cria os quadros gerados. Desempenho: a leve, menos trabalho da GPU. Qualidade: a completa, uma imagem mais limpa em movimento, mais trabalho da GPU. Aplicado na hora.",
         "Desempenho",
         "Qualidade",
         // lotr-nx (2026-12-17): T_CPU, H_CPU
         "Clock da CPU",
         "O clock do processador. Sistema: 1020 MHz, como todo jogo. Maior: mais quadros por segundo onde o trabalho do próprio jogo os limita, mais bateria e calor (volta a 1020 MHz acima de 70 C). Muda em até um segundo.",
+        // lotr-nx (2026-12-17): T_FPS, H_FPS
+        "Contador de FPS",
+        "Quadros por segundo no canto superior esquerdo da tela.",
     },
     {  // Japanese
         "設定", "実績", "P%d 操作",
@@ -624,6 +668,12 @@ inline const char* const kMenuTextTable[kMenuLanguages][kMenuTextCount] = {
         "生成フレームを作るネットワーク。パフォーマンス：軽量でGPU負荷が少ない。品質：フル版で動きの中の映像がよりきれいですが、GPU負荷が増えます。すぐに反映されます。",
         "パフォーマンス",
         "品質",
+        // lotr-nx (2026-12-17): T_CPU, H_CPU
+        "CPUクロック",
+        "プロセッサのクロック。システム: 1020 MHz（すべてのゲームと同じ）。高くすると、ゲーム自体の処理が制限している場面でフレームレートが上がりますが、バッテリー消費と発熱が増えます（70 °Cを超えると1020 MHzに戻ります）。1秒以内に反映されます。",
+        // lotr-nx (2026-12-17): T_FPS, H_FPS
+        "FPSカウンター",
+        "左上に1秒あたりのフレーム数を表示します。",
     },
     {  // Korean
         "설정", "도전 과제", "P%d 조작",
@@ -681,6 +731,12 @@ inline const char* const kMenuTextTable[kMenuLanguages][kMenuTextCount] = {
         "생성 프레임을 만드는 네트워크. 성능: 가벼운 버전으로 GPU 작업이 적습니다. 품질: 전체 버전으로 움직임이 더 깨끗하지만 GPU 작업이 늘어납니다. 바로 적용됩니다.",
         "성능",
         "품질",
+        // lotr-nx (2026-12-17): T_CPU, H_CPU
+        "CPU 클럭",
+        "프로세서 클럭. 시스템: 1020 MHz(모든 게임과 같음). 높이면 게임 자체의 작업이 제한하는 곳에서 초당 프레임이 늘어나지만 배터리 소모와 발열이 늘어납니다(70 °C 이상에서는 1020 MHz로 돌아감). 1초 안에 바뀝니다.",
+        // lotr-nx (2026-12-17): T_FPS, H_FPS
+        "FPS 표시",
+        "왼쪽 위에 초당 프레임 수를 표시합니다.",
     },
     {  // Chinese (Simplified)
         "设置", "成就", "P%d 操作",
@@ -735,6 +791,12 @@ inline const char* const kMenuTextTable[kMenuLanguages][kMenuTextCount] = {
         "生成帧所用的网络。性能：轻量版，GPU 负担更小。质量：完整版，运动画面更干净，GPU 负担更大。立即生效。",
         "性能",
         "质量",
+        // lotr-nx (2026-12-17): T_CPU, H_CPU
+        "CPU 频率",
+        "处理器的频率。系统：1020 MHz，与所有游戏相同。更高：在游戏自身运算限制帧数的地方提高每秒帧数，但更耗电、更热（超过 70 °C 时回到 1020 MHz）。一秒内生效。",
+        // lotr-nx (2026-12-17): T_FPS, H_FPS
+        "帧率计数器",
+        "在左上角显示每秒帧数。",
     },
     {  // Chinese (Traditional)
         "設定", "成就", "P%d 操作",
@@ -789,6 +851,12 @@ inline const char* const kMenuTextTable[kMenuLanguages][kMenuTextCount] = {
         "產生生成幀所用的網路。效能：輕量版，GPU 負擔較小。品質：完整版，動態畫面更乾淨，GPU 負擔較大。立即生效。",
         "效能",
         "品質",
+        // lotr-nx (2026-12-17): T_CPU, H_CPU
+        "CPU 頻率",
+        "處理器的頻率。系統：1020 MHz，與所有遊戲相同。更高：在遊戲本身運算限制幀數的地方提高每秒幀數，但更耗電、更熱（超過 70 °C 時回到 1020 MHz）。一秒內生效。",
+        // lotr-nx (2026-12-17): T_FPS, H_FPS
+        "幀率計數器",
+        "在左上角顯示每秒幀數。",
     },
 };
 

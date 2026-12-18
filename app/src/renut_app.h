@@ -93,6 +93,7 @@ extern "C" const char* RexAppBuildStamp(void);  // port 193 (TFU-nx's): src/buil
 
 namespace lotr { void ImportOldSaves(const std::filesystem::path& user_data_root); }  // lotr_save_import.cpp
 namespace lotr { void InstallTextPatch(); }  // lotr_text_patch.cpp
+namespace lotr { void ApplyLanguage(); }  // lotr_language.cpp
 
 class RenutApp : public rex::ReXApp {
 public:
@@ -411,6 +412,7 @@ public:
         }
         renut::dlc::SetUserDataRoot(paths.user_data_root);  // the folder the DLC installer checks for installed ones
         lotr::InstallTextPatch();  // lotr_text_patch.cpp: "Xbox 360" -> "Switch" in the game's text
+        lotr::ApplyLanguage();  // lotr_language.cpp: the game's language and country (lotr_language)
     }
 
 #if !REX_PLATFORM_SWITCH

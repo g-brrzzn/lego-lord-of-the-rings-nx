@@ -478,6 +478,7 @@ set(RENUT_SOURCES
     src/lotr_text_patch.cpp  # LOTR: "Xbox 360" -> "Switch" in the game's text
     src/lotr_menu_layout.cpp  # LOTR: face buttons by letter in menus, by position in play
     src/lotr_clocks.cpp  # LOTR: the CPU at 1785 MHz, the handheld memory at 1600 MHz
+    src/lotr_language.cpp  # LOTR: the game's language and country (lotr_language)
     src/shader_prep_screen.cpp  # S4ep2-XBLA-nx: the "Preparing shaders" screen (s4ep2_prepare_shaders_list)
     src/blur_small_alloc.cpp  # blur-nx (2026-11-17, #220; port 151): small C++ allocations per thread (Switch; 32 MB)
     # katamari-nx (2026-10-31): DLC packages in the "dlc" folder next to the NRO installed at start (reNut upstream's).
