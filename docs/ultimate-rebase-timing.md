@@ -612,3 +612,9 @@ disassembly) reloads the list's end and the next node after each call, as the or
 known: a corrupted or freed node, from a copy elsewhere, a timing change exposing a race of the game's, or neither.
 First time at this site: not in the old port's log nor in tests 1-8. The emulator (23 minutes with copies) and the PC
 verify (9 minutes) did not stop, but neither runs the copies under ARM's memory ordering.
+
+The old port's log has the same family (corrupted game data under the update, 82769148 / 8277D1D8): build 265p session
+1 on the console (the main heap's free list overwritten, a free from the update's chain) and emulator run 493 (a
+garbage name pointer in a resource table, 1 of 4 runs of build 268), both without machine copies; never solved. Its
+next step then: a free-list check (walk the heap's bins on each free in a test build) to catch the writer earlier.
+Test 9's stop is the third sign: not shown to come from the copies.
