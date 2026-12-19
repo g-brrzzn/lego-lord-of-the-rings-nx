@@ -5,6 +5,11 @@ For the next Claude session. Read `CLAUDE.md` and its reading list first; this f
 
 ## Where it stands
 
+- **Release 0.2.1 (19 December 2026): the web installer.** The NRO has no game shader; the installer page
+  (`g-brrzzn/lego-lord-of-the-rings-nx-installer`, clone at `lotr-ultimate/installer`) makes them, the variants and the
+  game folder from the player's disc. To make its release: `tools/make_release.py` there with `--train-dicts 131072` and
+  every log that names run-time variants (progress-log, "Release 0.2.1"); test with `test/full_node.mjs --reference`
+  and in Edge (not the app's browser pane: no nested module workers). Not yet on a console: the installer's card.
 - **Build 280: the game's language** follows the Switch's system language (`LSWTCS_LANGUAGE=auto`, or a code; `en` = the
   old American English). 13 text languages, 4 dubbed cutscene tracks (eng, fre, ger, mex). Emulator: every mapping gives the
   expected game number (runs 556-565). On the console: the text and the voices in French, and a save across languages, not

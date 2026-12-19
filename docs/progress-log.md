@@ -5317,3 +5317,23 @@ instead of the TCS runtime and OpenGL. The rebase's sessions, console tests 1-12
 - **Split screen below 720 lines:** the HUD's scale waited for the frame's last final composite
   (`lotr_ui_upscale_last_composite`); tests 11 (broken) and 12 (whole).
 - Release 0.2.0: the package 12 sources with version 0.2.0 in the NRO's metadata.
+
+## Release 0.2.1: the web installer (19 December 2026)
+
+0.2.0's NRO held the game's translated shaders (built without `BANJO_RENUT_RELEASE_SHADERS`); 0.2.1's has none.
+- **NRO:** `tools/build_switch_release.bat` with `BANJO_RENUT_RELEASE_SHADERS=ON` set in `app/out/switch-pgo-use`'s cache
+  (`CMAKE_EXTRA` only applies to a new build folder); 85,051,218 B against 0.2.0's 113,571,666; 200 of 200 samples of the
+  GLSL package found in 0.2.0's NRO, 0 in 0.2.1's; 0 build-machine paths (`-fmacro-prefix-map`). NRO, ELF and map in
+  `out/release_0.2.1/` (ignored). Without `deko3d_glsl.bin` beside it: the "Shaders not installed" screen.
+- **Installer** (`g-brrzzn/lego-lord-of-the-rings-nx-installer`, a fork of renut_nx_ultimate_installer): the shaders from
+  `default.xex` (280) and 329 records of the DAT files (6,445; `tools/lotr_shader_records.py`, the DFLT inflate in
+  `lib/tt_inflate.js`); the translator and uam rebuilt from this tree (uam: 60 of 60 identical to the PC's); both zstd
+  dictionaries trained on the page (no dictionary made of the game's shaders is published; 20 MB of GLSL and 69 MB of
+  variants on the card against 17 and 69 with published ones); 53,479 variants from the pipelines, the predictor
+  (score >= 0.2) and 103 logs that name variants compiled in play. The page's zip and the Node test's are byte-identical
+  (Edge 159 headless, 554 s; Node 496 s, 11 threads).
+- **Emulator, installer cards** (`out/emu_runs/inst_15x`, 7-minute walk): inst_153 with the list from 9 logs: 313
+  compiles in play, 60 with a draw waiting (4,960 ms); inst_154 (update path, `sdmc:/lotr`) and inst_155 (game files in
+  `switch/lotr/game_root/`, the installer's folder index read in 6.1 ms) with 103 logs: 11 compiles, 0 waits; inst_156/157:
+  the missing-shaders screen (lines wrapped at 80 columns in 156, fixed in 157). The first inst_152 stopped 15 s in: a
+  test `lotr.toml` with a key twice made the toml parser throw, and Ryubing stops in the unwinder (docs/04).
