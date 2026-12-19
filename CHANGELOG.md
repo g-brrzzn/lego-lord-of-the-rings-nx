@@ -6,12 +6,17 @@
   files; 0.2.1's has none. The [web installer](https://g-brrzzn.github.io/lego-lord-of-the-rings-nx-installer/) makes
   them from the player's own disc in the browser (6,725 shaders: 280 in `default.xex`, 6,445 in 329 files of the
   archives), with the base's translator, DXC, SPIRV-Cross and passes, and puts them in `sdmc:/switch/lotr/`.
-- **No compile stutters from the first start:** the installer also compiles the shader variants the game uses (53,043:
-  98.8 % of the 52,727 the test console compiled over 12 sessions; a "more" level adds 51,664 predicted ones), with the
-  console's own compiler (uam) built for the browser.
+- **No compile stutters from the first start:** the installer also compiles the shader variants the game uses (53,479,
+  from the game's pipelines and the 103 console and emulator logs of variants compiled in play; a "more" level adds
+  51,640 predicted ones), with the console's own compiler (uam) built for the browser. In the emulator, a 7-minute walk
+  on a card made by the installer compiled 11 variants in play and no draw waited for one (313 and 60 waits, 5 s,
+  with the list from 9 logs only).
+- Nothing made from the game's shaders is on the page: both zstd dictionaries (the shader package's and the variants')
+  are trained in the browser on the player's own shaders (20 MB and 69 MB on the SD card, against 17 MB and 69 MB with
+  published ones).
 - **A faster first start:** with the game's files in the zip, the installer writes the game folder's index, so the
   first start skips the folder scan. The files are copied as they are: the archives barely compress further (already
-  compressed, or audio and video).
+  compressed, or audio and video). The whole package takes about 8-10 minutes on a 12-thread PC.
 - `switch/lotr/game_root/` (the installer's copy) comes before `sdmc:/lotr/`; a card that has the game in `sdmc:/lotr/`
   (0.1.x, 0.2.0) keeps working, with the installer's "Leave out the game's files".
 - A screen says when the installer's shader files are missing, instead of a game with nothing drawn.

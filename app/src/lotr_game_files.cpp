@@ -84,6 +84,8 @@ int Fingerprint(const std::filesystem::path& path, const DataFile& f, std::strin
 }
 
 // A full-screen message (libnx's console, before the renderer takes the screen) that waits for Plus.
+// The console is 80 columns and each line is indented by 2: keep the body's lines at 76 characters or fewer (the 0.2.1
+// emulator check showed longer ones wrapping mid-word).
 void FatalScreen(const std::string& title, const std::string& body) {
   REXLOG_ERROR("[game-files] {}: {}", title, body);
 #if REX_PLATFORM_SWITCH
@@ -165,21 +167,23 @@ bool CheckGameFiles(const std::filesystem::path& root) {
   }
   if (!missing.empty()) {
     FatalScreen("Game files not found",
-                "These files from your own Xbox 360 disc are missing in " + folder + ":\n\n" + missing +
+                "These files from your own Xbox 360 disc are missing in\n  " + folder + ":\n\n" + missing +
                     "\nCopy them from the disc, then start the game again.");
     return false;
   }
   if (!wrong.empty()) {
     FatalScreen("Incomplete game files",
-                wrong + "\nCopy them again from your disc. The port supports the World release (title 5752081D).");
+                wrong + "\nCopy them again from your disc. The port supports the World release\n"
+                        "(title 5752081D).");
     return false;
   }
   if (!damaged.empty()) {
     FatalScreen("Damaged game files",
                 damaged +
-                    "\nThese files have the right size but different content: the copy to the SD card went wrong.\n"
-                    "Delete them from " + folder + " and copy them again from your disc (eject the card safely\n"
-                    "afterwards). If it happens again, check the card for errors.");
+                    "\nThese files have the right size but different content: the copy to the\n"
+                    "SD card went wrong. Delete them from " + folder + " and copy them\n"
+                    "again from your disc (eject the card safely afterwards). If it happens\n"
+                    "again, check the card for errors.");
     return false;
   }
   REXLOG_INFO("[game-files] {}: default.xex, GAME.DAT, GAME0-4.DAT present, sizes and fingerprints as the disc's",
@@ -190,10 +194,12 @@ bool CheckGameFiles(const std::filesystem::path& root) {
   const auto package = rex::filesystem::GetExecutableFolder() / "deko3d_glsl.bin";
   if (!std::filesystem::is_regular_file(package, ec)) {
     FatalScreen("Shaders not installed",
-                "This version makes the game's shaders from your own disc, with the installer page:\n\n"
+                "This version makes the game's shaders from your own disc, with this page:\n\n"
                 "  g-brrzzn.github.io/lego-lord-of-the-rings-nx-installer\n\n"
-                "Open it on a PC, choose your disc image or game folder, and extract the zip it makes\n"
-                "to the SD card's root. It writes " + package.string() + ".");
+                "Open it on a PC, choose your disc image or game folder, and extract the\n"
+                "zip it makes to the SD card's root. It writes\n"
+                "  " + package.string() + "\n"
+                "and the other shader files beside it.");
     return false;
   }
 #endif

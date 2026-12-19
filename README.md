@@ -185,8 +185,9 @@ What the port does to run on the Switch. The console tests behind each number ar
 - The base's renderer optimisations: the stream cache, the texture memo, specialised pipelines, resolves copied only where
   they changed, the render queue as a lock-free ring.
 - Dynamic resolution in handheld (450-720 lines, AMD FSR 1), SMAA.
-- The shaders made and compiled by the web installer from the player's disc (53,043 variants: 98.8 % of what the test
-  console compiled over 12 sessions), so the first visit to a place does not stop for a compile.
+- The shaders made and compiled by the web installer from the player's disc (53,479 variants: what the test console and
+  the emulator compiled in play, and the variants the game's pipelines predict), so the first visit to a place does
+  not stop for a compile.
 
 ## Building from source
 

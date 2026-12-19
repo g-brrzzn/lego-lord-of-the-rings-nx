@@ -210,6 +210,18 @@ Emulator, build 140 (30 November 2026, run 177): intro cutscene with audio (or s
   were left out. Tools comparing card or stall phases must drop capture minutes (`sdio_report.py` does now); the request says to
   space captures in such sessions.
 - A capture taken after a one-frame glitch cannot show it: use the frame history (`LSWTCS_GLHISTORY`).
+- Ryubing 1.3.3 stops on any C++ exception the program throws (19 December 2026, 0.2.1 NRO): devkitA64's GCC 16.1 unwinder
+  checks for the guarded control stack with `chkfeat x16`, which the emulator answers as "on", then reads `gcspr_el0`, which
+  it does not know ("Unknown MRS 0xD53B2521" in `_Unwind_RaiseException_Phase2`). On the console's A57 `chkfeat` is a hint
+  that changes nothing, so the read is skipped. Here a test `lotr.toml` with a key twice made the toml parser throw; the run
+  ended 15 s in with no game log. An emulator stop in `_Unwind_*` means "something threw": look for the throw (a broken toml
+  first), not for a console bug.
+- The Claude app's browser pane cannot start a module worker from inside a module worker (19 December 2026: "error
+  undefined", the script never requested), so the web installer fails there at its GLSL step; Edge 159 (headless) runs
+  the same page. Test the installer in Edge or Chrome, not in that pane.
+- The installer's first variant list read 9 of the 103 logs that name variants compiled in play: an emulator walk on its
+  card compiled 313 in play, 60 of them with a draw waiting (5 s). With all the logs (53,479 variants) the same walk
+  compiled 11, none waited. Feed the list every console and emulator log (`grep -rl "run-time variant"`).
 
 ## Open problems
 0a. **Page hashing replaced by write marks (build 189, state `b`, emulator only so far):** guest stores clear a per-page byte
