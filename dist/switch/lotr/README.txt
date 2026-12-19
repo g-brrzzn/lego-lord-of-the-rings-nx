@@ -8,34 +8,37 @@ Your own copy of the game is needed; nothing of the game is in this package exce
 Requirements
 ------------
 - A Switch that runs homebrew (custom firmware such as Atmosphere), with sphaira to make a HOME-menu forwarder.
-- About 6.3 GB free on the SD card: the game's data (about 6 GB) plus the app.
+- About 6.6 GB free on the SD card: the game's data (about 6 GB), the app and the compiled shaders.
 - Your own copy of the Xbox 360 game, this release: LEGO The Lord of the Rings, Xbox 360, World release, one disc;
   title ID 5752081D, media ID 5AC0DB15. The game checks default.xex and the data files when it starts and says on
   screen if one is missing, cut short or damaged.
 
 How to install
 --------------
-sdmc:/ is the root of your SD card.
-1. Extract this zip to the root of the SD card: it puts the app at sdmc:/switch/lotr/lotr.nro.
-2. Copy the game's files to sdmc:/lotr/: default.xex, GAME.DAT, GAME0.DAT, GAME1.DAT, GAME2.DAT, GAME3.DAT and
-   GAME4.DAT (the root of the disc; from an ISO: extract-xiso -s -d game game.iso, then copy them from "game").
-3. Make a forwarder in sphaira, so the game gets all four CPU cores: in sphaira's list of homebrew apps, highlight
+sdmc:/ is the root of your SD card. This package was made by the web installer
+(g-brrzzn.github.io/lego-lord-of-the-rings-nx-installer) from your own disc: the game's shaders in it come from there.
+1. Extract the zip to the root of the SD card: it makes sdmc:/switch/lotr/ (the program lotr.nro, the shaders and
+   their cache, and, unless you left them out, the game's files in game_root/).
+2. Make a forwarder in sphaira, so the game gets all four CPU cores: in sphaira's list of homebrew apps, highlight
    the game, press X, choose Install Forwarder, set CPU Cores to 4 and Address Space to 39-bit, then Create Forwarder.
-4. Start the game from its new icon on the HOME menu. The first start writes sdmc:/switch/lotr/lotr.toml (your
-   options) and prepares the shaders it meets; later starts are faster.
+   A forwarder made for an earlier version starts this one as it is.
+3. Start the game from its new icon on the HOME menu. The first start writes sdmc:/switch/lotr/lotr.toml (your
+   options).
 
 The finished SD card:
-  sdmc:/switch/lotr/lotr.nro          the program
-  sdmc:/switch/lotr/lotr.toml         your options (written at the first start; delete it to get the defaults back)
-  sdmc:/switch/lotr/renut/            saves and settings the game keeps
-  sdmc:/switch/lotr/deko3d_shaders.*  the shaders prepared so far (kept between starts)
-  sdmc:/lotr/                         default.xex, GAME.DAT, GAME0.DAT ... GAME4.DAT
+  sdmc:/switch/lotr/lotr.nro            the program
+  sdmc:/switch/lotr/lotr.toml           your options (written at the first start; delete it to get the defaults back)
+  sdmc:/switch/lotr/deko3d_glsl.bin     the game's shaders, made from your disc by the installer
+  sdmc:/switch/lotr/deko3d_shaders.bin  the shaders compiled for the Switch
+  sdmc:/switch/lotr/game_root/          default.xex, GAME.DAT, GAME0.DAT ... GAME4.DAT
+  sdmc:/switch/lotr/renut/              saves and settings the game keeps
 
-Updating from 0.1.x: extract the new zip to the SD card's root again (it replaces lotr.nro; the forwarder and the game
-files in sdmc:/lotr/ stay as they are). The first start copies the 0.1.x saves (the console's save storage, left
-unchanged) to sdmc:/switch/lotr/renut/ and is slower while shaders are prepared. env.txt's settings are not read any
-more: a language set with LSWTCS_LANGUAGE is lotr_language in lotr.toml now, and the 1785 MHz CPU clock is off.
-sdmc:/lotr/env.txt, env-testing.txt, logs/ and mesacache/ can be deleted. Uninstalling: delete sdmc:/switch/lotr/ and sdmc:/lotr/, and the forwarder.
+Updating from 0.1.x or 0.2.0: with "Leave out the game's files" ticked in the installer, the game keeps reading
+sdmc:/lotr/, the folder those versions used. With the files in the zip (game_root/), sdmc:/lotr/ is no longer read and
+can be deleted. From 0.1.x, the first start copies the saves (the console's save storage, left unchanged) to
+sdmc:/switch/lotr/renut/; env.txt's settings are not read any more (a language set with LSWTCS_LANGUAGE is
+lotr_language in lotr.toml now, and the 1785 MHz CPU clock is off); sdmc:/lotr/env.txt, env-testing.txt, logs/ and
+mesacache/ can be deleted. Uninstalling: delete sdmc:/switch/lotr/ (and sdmc:/lotr/, if used), and the forwarder.
 
 Options (sdmc:/switch/lotr/lotr.toml)
 -------------------------------------

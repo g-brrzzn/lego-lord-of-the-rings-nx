@@ -17,7 +17,7 @@ go through the Renut renderer on deko3d, the Switch's own graphics library. Sinc
 ports to the Switch; up to 0.1.1 it ran on the runtime of our *LEGO Star Wars: The Complete Saga* port
 ([lswtcs-nx](https://github.com/lswtcs-nx/lswtcs-nx)) and OpenGL.
 
-## Status: release 0.2.0
+## Status: release 0.2.1
 
 A summary, as measured on a real Switch (December 2026, handheld, the system's 1020 MHz CPU):
 
@@ -39,7 +39,7 @@ A summary, as measured on a real Switch (December 2026, handheld, the system's 1
 
 - **A Switch that runs homebrew** (custom firmware such as Atmosphère), with
   [sphaira](https://github.com/ITotalJustice/sphaira) to make a HOME-menu forwarder.
-- **About 6.3 GB free on the SD card:** the game's data (about 6 GB) plus the app.
+- **About 6.6 GB free on the SD card:** the game's data (about 6 GB), the app and the compiled shaders.
 - **Your own copy of the Xbox 360 game**, this exact release:
   - *LEGO The Lord of the Rings*, Xbox 360, **World** release, one disc;
   - title ID **5752081D**, media ID **5AC0DB15** (Xbox 360 ISO tools and game databases show both).
@@ -49,68 +49,62 @@ A summary, as measured on a real Switch (December 2026, handheld, the system's 1
 
 ## How to install
 
-`sdmc:/` below is the root of your SD card.
+`sdmc:/` below is the root of your SD card. The release has no part of the game in it: the
+**[web installer](https://g-brrzzn.github.io/lego-lord-of-the-rings-nx-installer/)** makes the Switch package from your
+own disc, in your browser (nothing is uploaded).
 
-1. **Download the app:** `lotr-vX.Y.Z.zip` from the [latest release](../../releases/latest), and extract it to the root of
-   your SD card. It puts the app at `sdmc:/switch/lotr/lotr.nro`.
-2. **Copy the game's files** to `sdmc:/lotr/`: `default.xex`, `GAME.DAT`, `GAME0.DAT`, `GAME1.DAT`, `GAME2.DAT`,
-   `GAME3.DAT` and `GAME4.DAT`. They are at the root of your disc. If you have a backup of your disc as an ISO file, see
-   [Taking the files from an ISO](#taking-the-files-from-an-iso).
+1. **Make the package:** open the [web installer](https://g-brrzzn.github.io/lego-lord-of-the-rings-nx-installer/) on a
+   PC (Chrome or Edge), and choose your disc image (`.iso`) or a folder with the disc's files (`default.xex`,
+   `GAME.DAT`, `GAME0.DAT`-`GAME4.DAT`). Keep **Compile the shaders for the Switch here** ticked: the page then compiles
+   the shaders the game uses, so the game plays without compile stutters from its first start (about half an hour to an
+   hour, on all of the PC's cores). Then **Create the zip**.
+2. **Extract the zip** to the root of the SD card. It makes `sdmc:/switch/lotr/`: the program (`lotr.nro`), the shaders
+   and their cache, and the game's files in `game_root/`.
 3. **Make a forwarder** in sphaira, so the game gets all four CPU cores: in sphaira's list of homebrew apps, highlight
    the game, press **X**, choose **Install Forwarder**, set **CPU Cores** to **4** and **Address Space** to **39-bit**,
    then choose **Create Forwarder**.
 4. **Start the game** from its new icon on the HOME menu. The first start writes your options to
-   `sdmc:/switch/lotr/lotr.toml` and prepares the shaders it meets; later starts are faster.
+   `sdmc:/switch/lotr/lotr.toml`.
 
 The game also starts from the Homebrew Menu without a forwarder, but there it gets only three CPU cores and runs
-slower.
+slower. Without the installer's shader files the game says so on screen, instead of starting with nothing drawn.
 
 The finished SD card:
 
 ```text
-sdmc:/
-  switch/lotr/
-    lotr.nro            the program
-    lotr.toml           your options (written at the first start; delete it to get the defaults back)
-    renut/              saves and settings the game keeps
-    deko3d_shaders.*    the shaders prepared so far
-  lotr/
-    default.xex  GAME.DAT  GAME0.DAT  GAME1.DAT  GAME2.DAT  GAME3.DAT  GAME4.DAT
+sdmc:/switch/lotr/
+  lotr.nro            the program
+  lotr.toml           your options (written at the first start; delete it to get the defaults back)
+  deko3d_glsl.bin     the game's shaders, made from your disc by the installer
+  deko3d_shaders.bin  the shaders compiled for the Switch (the installer's, plus any the game compiles later)
+  pipeline_list.bin   the pipelines the game prepares at start
+  game_root/          default.xex  GAME.DAT  GAME0.DAT ... GAME4.DAT
+  cache/              the game folder's index (the first start skips the folder scan)
+  renut/              saves and settings the game keeps
 ```
 
-**Updating from 0.1.x:**
+**Updating from 0.1.x or 0.2.0:**
 
-1. Extract the new zip to the root of the SD card again. It replaces `sdmc:/switch/lotr/lotr.nro`; the forwarder you
-   made starts the new version without being made again, and the game files stay where they are (`sdmc:/lotr/`).
-2. Start the game. At the first start it copies your 0.1.x saves (kept in the console's save storage) to
-   `sdmc:/switch/lotr/renut/` (with more than one user on the console it asks whose), writes `sdmc:/switch/lotr/lotr.toml` and starts preparing shaders: this start and the first
-   visits to each place are slower. The 0.1.x saves themselves are not changed.
-3. Optional: `sdmc:/lotr/env.txt`, `env-testing.txt`, `sdmc:/lotr/logs/` and `sdmc:/lotr/mesacache/` are no longer used
-   and can be deleted.
+1. Make the package with the [web installer](https://g-brrzzn.github.io/lego-lord-of-the-rings-nx-installer/) as above.
+   If your card already has the game's files in `sdmc:/lotr/` (0.1.x and 0.2.0 used that folder), tick **Leave out the
+   game's files**: the zip then holds only the program and the shaders (about 0.3 GB), and the game keeps reading
+   `sdmc:/lotr/`. The page still needs your disc or its files, to make the shaders from.
+2. Extract the zip to the root of the SD card. It replaces `sdmc:/switch/lotr/lotr.nro`; the forwarder you made starts
+   the new version without being made again.
+3. Start the game. From 0.1.x, the first start copies your saves (kept in the console's save storage, left unchanged) to
+   `sdmc:/switch/lotr/renut/` (with more than one user on the console it asks whose) and writes
+   `sdmc:/switch/lotr/lotr.toml`. 0.2.0's saves and options stay as they are.
+4. Optional:
+   - with the game's files in the zip (`switch/lotr/game_root/`), `sdmc:/lotr/` is no longer read: delete it to free
+     about 6 GB;
+   - from 0.1.x: `sdmc:/lotr/env.txt`, `env-testing.txt`, `sdmc:/lotr/logs/` and `sdmc:/lotr/mesacache/` are no longer
+     used.
 
-Settings from `env.txt` are not carried over: a language set with `LSWTCS_LANGUAGE` is now `lotr_language` in
+Settings from 0.1.x's `env.txt` are not carried over: a language set with `LSWTCS_LANGUAGE` is now `lotr_language` in
 `lotr.toml` (the default, `"auto"`, follows the console), and 0.1.x's 1785 MHz CPU clock is off (`lotr_cpu_mhz`).
 
-**Uninstalling:** deleting the forwarder removes only the shortcut. To remove the game, delete `sdmc:/switch/lotr/` and
-`sdmc:/lotr/`.
-
-### Taking the files from an ISO
-
-[extract-xiso](https://github.com/XboxDev/extract-xiso) unpacks Xbox 360 ISOs. On Windows:
-
-1. Download `extract-xiso-Win64_Release.zip` from
-   [extract-xiso's latest release](https://github.com/XboxDev/extract-xiso/releases/latest) and unzip it.
-2. Put your ISO in the same folder as `extract-xiso.exe` and rename it to `game.iso`.
-3. Click the folder's address bar in File Explorer, type `cmd` and press Enter. In the window that opens, type this and
-   press Enter:
-   ```
-   extract-xiso -s -d game game.iso
-   ```
-   (`-s` skips the disc's system update folder, which the game does not need.)
-4. A `game` folder appears next to the ISO. Copy `default.xex` and the six `GAME*.DAT` files from it to `sdmc:/lotr/`.
-
-On macOS or Linux, use `extract-xiso_macOS.zip` or `extract-xiso_Linux.zip` from the same page, and run
-`./extract-xiso -s -d game game.iso` in a terminal opened in that folder.
+**Uninstalling:** deleting the forwarder removes only the shortcut. To remove the game, delete `sdmc:/switch/lotr/` (and
+`sdmc:/lotr/`, if an earlier version used it).
 
 ## Options
 
@@ -148,8 +142,8 @@ English, French, German and Latin American Spanish. `lotr_language` in `lotr.tom
 
 ## Known issues
 
-- **Short stutters on the first visit to a place**, while its shaders are prepared. They are saved on the SD card, so
-  later visits are smoother. The very first start on a card is the slowest.
+- **Short stutters on the first visit to a place** when the shaders were not compiled by the installer (its tick off),
+  or for the few the installer's list does not have: the game compiles those once and keeps them on the SD card.
 - **In two-player split screen the frame rate can drop a little**, depending on the place (each half is a whole scene
   drawn). The first frame of each split can show wrong for a moment.
 - **A rare crash in the game's own data** (an object list or its memory bookkeeping found damaged), seen once in the last
@@ -191,7 +185,8 @@ What the port does to run on the Switch. The console tests behind each number ar
 - The base's renderer optimisations: the stream cache, the texture memo, specialised pipelines, resolves copied only where
   they changed, the render queue as a lock-free ring.
 - Dynamic resolution in handheld (450-720 lines, AMD FSR 1), SMAA.
-- The shaders are prepared once and kept on the SD card.
+- The shaders made and compiled by the web installer from the player's disc (53,043 variants: 98.8 % of what the test
+  console compiled over 12 sessions), so the first visit to a place does not stop for a compile.
 
 ## Building from source
 

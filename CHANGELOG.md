@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.1 (19 December 2026): the web installer
+
+- **The release carries no part of the game.** 0.2.0's program held the game's shaders, translated from the disc's
+  files; 0.2.1's has none. The [web installer](https://g-brrzzn.github.io/lego-lord-of-the-rings-nx-installer/) makes
+  them from the player's own disc in the browser (6,725 shaders: 280 in `default.xex`, 6,445 in 329 files of the
+  archives), with the base's translator, DXC, SPIRV-Cross and passes, and puts them in `sdmc:/switch/lotr/`.
+- **No compile stutters from the first start:** the installer also compiles the shader variants the game uses (53,043:
+  98.8 % of the 52,727 the test console compiled over 12 sessions; a "more" level adds 51,664 predicted ones), with the
+  console's own compiler (uam) built for the browser.
+- **A faster first start:** with the game's files in the zip, the installer writes the game folder's index, so the
+  first start skips the folder scan. The files are copied as they are: the archives barely compress further (already
+  compressed, or audio and video).
+- `switch/lotr/game_root/` (the installer's copy) comes before `sdmc:/lotr/`; a card that has the game in `sdmc:/lotr/`
+  (0.1.x, 0.2.0) keeps working, with the installer's "Leave out the game's files".
+- A screen says when the installer's shader files are missing, instead of a game with nothing drawn.
+- The program no longer names the build machine's folders (`__FILE__` from the repository's root).
+
 ## 0.2.0 (18 December 2026): the ultimate base and deko3d
 
 The port moved to the renut_nx_ultimate_base: its ReXGlue code generator and SDK, and the Renut renderer on deko3d
