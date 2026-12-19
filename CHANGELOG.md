@@ -27,7 +27,7 @@ system's 1020 MHz CPU (no overclock), open world:
   can be deleted.
 - **Licence:** GPL-3.0, as the base (0.1.x: CC BY-NC-SA 4.0).
 - **Known issues:** stutters on the first visit to a place while its shaders are prepared; two-player split screen at
-  about 23-25 frames/s in handheld, depending on the place; a rare crash in the game's own data, seen once in the last test sessions (cause not
+  about 23 frames/s in handheld; a rare crash in the game's own data, seen once in the last test sessions (cause not
   known); docked play tested much less than handheld.
 
 

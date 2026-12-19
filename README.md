@@ -24,7 +24,7 @@ A summary, as measured on a real Switch (December 2026, handheld, the system's 1
 - **It plays:** the game boots, loads and is playable, with sound, saves, cutscenes and two-player local co-op (split
   screen included).
 - **Speed, handheld, open world: about 30 frames/s** (console tests 9, 11 and 12, 18 December 2026: most 10-second
-  windows at the game's 30, the slowest about 27 after a load). Two-player split screen runs at about 23-25, depending on the place (see
+  windows at the game's 30, the slowest about 27 after a load). Two-player split screen runs at about 23 (see
   [Known issues](#known-issues)).
 - **The full picture:** the sun's shadows and the water reflection are drawn; the 3D is drawn at 720 lines and lowered
   (down to 450, scaled up with AMD FSR 1) only while the GPU needs more than a frame's time.
@@ -150,7 +150,7 @@ English, French, German and Latin American Spanish. `lotr_language` in `lotr.tom
 
 - **Short stutters on the first visit to a place**, while its shaders are prepared. They are saved on the SD card, so
   later visits are smoother. The very first start on a card is the slowest.
-- **Two-player split screen runs at about 23-25 frames/s** in handheld, depending on the place: each half is a whole scene drawn. One player, or two
+- **Two-player split screen runs at about 23 frames/s** in handheld: each half is a whole scene drawn. One player, or two
   players on one screen, runs at about 30. The first frame of each split can show wrong for a moment.
 - **A rare crash in the game's own data** (an object list or its memory bookkeeping found damaged), seen once in the last
   test sessions; the cause is not known yet.
