@@ -46,6 +46,14 @@
 // on in its toml, with banjo_renut_chain_reuse and banjo_deko3d_scanout_handover off (both read the live header:
 // rehatched-nx turned them off for Angry Birds).
 // Port 395 (Gears-NX): see MakeUiTarget.
+// LOTR (2026-12-18): the console's co-op at an internal height under 720 (test 11): the split screen draws the final
+// composite once a view, and the HUD scale ran at the first, so the second player's view went into the UI target after
+// it ("Draw binds color targets of different render scales" from player 2's join on) and showed broken. The scale waits
+// for the frame's last composite, counted from the frame before (a frame that changes the count is wrong once).
+REXCVAR_DEFINE_BOOL(lotr_ui_upscale_last_composite, true, "Banjo/Renut",
+                    "The HUD's scale to the display's resolution after the frame's last final composite (by the last "
+                    "frame's count: a split screen draws one a view), not its first. false: after the first, as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(renut_ui_target_keep, true, "Banjo/Renut",
                     "The UI target (the HUD drawn at the display's resolution) kept across the composite target's new "
                     "images while its size, format and samples match (Gears-NX: one made a frame in its cutscenes). "
@@ -193,6 +201,7 @@ struct UiTarget {
 // target's bound with it.
 UiTarget g_ui, g_ui_depth;
 bool g_composite_seen = false;
+uint32_t g_composites_frame = 0, g_composites_last = 0;  // LOTR (lotr_ui_upscale_last_composite)
 uint32_t g_frames_without_composite = kMenuFrames;
 
 struct FramebufferKey {
@@ -890,6 +899,14 @@ void LatchResolutionScaleLocked() {
     (void)render;
     g_frames_without_composite = g_composite_seen ? 0 : std::min(g_frames_without_composite + 1, kMenuFrames);
     g_composite_seen = false;
+    if (g_composites_frame != g_composites_last && (g_composites_frame > 1 || g_composites_last > 1)) {
+      static uint32_t logged = 0;
+      if (logged++ < 16)
+        RGPU_INFO("[renut] final composites a frame: {} (was {}): the HUD scale after the last "
+                  "(lotr_ui_upscale_last_composite)", g_composites_frame, g_composites_last);
+    }
+    g_composites_last = g_composites_frame;
+    g_composites_frame = 0;
     ui = display_scale;
     static const bool without_list = REXCVAR_GET(asura_renut_scale_without_composite_list) &&  // asura-nx
                                      banjo::renut_gpu::SmaaAfterPsList().empty();
@@ -1865,7 +1882,15 @@ RenderScale UiScale() { return g_ui_scale; }
 
 bool UiRedirectedLocked() { return g_ui.redirect; }
 
-void NoteCompositeLocked() { g_composite_seen = true; }
+void NoteCompositeLocked() {
+  g_composite_seen = true;
+  ++g_composites_frame;
+}
+
+bool CompositeIsFramesLastLocked(uint32_t ahead) {
+  static const bool on = REXCVAR_GET(lotr_ui_upscale_last_composite);
+  return !on || g_composites_frame + ahead >= g_composites_last;
+}
 
 void RedirectToUiSurfaceLocked() {
   if (g_ui.scene && g_ui.surface && g_ui.surface->texture && !g_ui.redirect) {

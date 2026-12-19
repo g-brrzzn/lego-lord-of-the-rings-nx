@@ -208,6 +208,8 @@ REXCVAR_DEFINE_STRING(input_play, "", "Input",
 // S4ep2-XBLA-nx (its ab828155, after its 0.5.1): the frame capture button (both sticks in, L3 + R3), set by the app with
 // s4ep2_capture_combo (app/src/renut_app.h); null: the combo is not looked at.
 void (*rex_switch_capture_combo)() = nullptr;
+// LOTR (2026-12-18): told the new layout mode at each L + R + Minus (the app shows it on screen).
+void (*rex_switch_layout_combo)(int mode) = nullptr;
 
 REXCVAR_DECLARE(bool, input_rumble_shaped);  // input_system.cpp (port 543)
 
@@ -1355,6 +1357,7 @@ void SwitchInputDriver::Poll(size_t index) {
         static const char* const kModes[] = {"automatic (by letter in menus, by position in play)",
                                              "by position everywhere", "by letter everywhere"};
         REXLOG_INFO("face buttons: {} (L + R + Minus, player {})", kModes[next], p + 1);
+        if (rex_switch_layout_combo) rex_switch_layout_combo(next);
       }
       held &= ~uint64_t(HidNpadButton_Minus);
     } else if ((held & HidNpadButton_Minus) == 0) {

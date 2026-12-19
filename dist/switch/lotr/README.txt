@@ -53,7 +53,7 @@ Controls
 --------
 The game shows Xbox 360 button icons. In menus A confirms and B goes back (as on the Switch); in play the buttons keep
 the Xbox 360 pad's positions (the bottom button jumps). L + R + Minus cycles how the face buttons are read: this
-automatic mode, by position everywhere, or by letter everywhere. Plus pauses (the 360's Start), Minus is the 360's
+automatic mode, by position everywhere, or by letter everywhere; the screen names the mode for a moment. Plus pauses (the 360's Start), Minus is the 360's
 Back. The right stick's vertical axis is not inverted. Player 2: press Plus on a second controller.
 
 Known issues
@@ -70,7 +70,7 @@ Reporting a problem
      log_level = "info"
      log_file_writer = true
 2. Play until the problem happens, then close the game from the HOME menu.
-3. Zip the folder sdmc:/switch/lotr/logs/ (and rex_crash.log next to lotr.nro, if there is one) and attach it to an
+3. Zip the folder sdmc:/switch/lotr/logs/ (its rex/ folder holds rex_crash.log after a crash) and attach it to an
    issue on the project's GitHub page, with what you saw, where in the game, and handheld or docked.
 4. Remove the two lines again: the logs take space on the card.
 Never send the game's files, saves or keys.

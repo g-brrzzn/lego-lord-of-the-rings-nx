@@ -16,9 +16,10 @@ system's 1020 MHz CPU (no overclock), open world:
   2,000 calls checked on the PC, 0 fell back in a 10-minute session.
 - **The game files are checked at start** (sizes, and the first and last 64 KB of each DAT); a missing, cut or damaged
   file gets a screen saying which.
+- **Two-player split screen** drawn whole below 720 lines: the HUD's scale waits for the second view's picture.
 - **The main menu has no "Xbox LIVE Marketplace" entry** (the console's store, which the Switch does not have).
 - From 0.1.1, on the new base: the Switch's system language (13 languages), menus that confirm with A, L + R + Minus
-  to change how the face buttons are read, "Xbox 360" in the text reading "Switch", saves of their own (the earlier
+  to change how the face buttons are read (named on screen for a moment), "Xbox 360" in the text reading "Switch", saves of their own (the earlier
   builds' saves moved over at the first start), the right stick not inverted.
 - **Settings:** `sdmc:/switch/lotr/lotr.toml`, written at the first start (`sdmc:/lotr/env.txt` is no longer read). The
   game files stay in `sdmc:/lotr/`.

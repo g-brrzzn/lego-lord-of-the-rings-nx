@@ -238,6 +238,9 @@ void RedirectDepthToUiLocked();
 bool UiRedirectedLocked();
 // The frame's final composite was drawn (gameplay: the 3D image is at the internal resolution next frame).
 void NoteCompositeLocked();
+// LOTR (2026-12-18, lotr_ui_upscale_last_composite): whether the composite drawn now ('ahead' 1: the one about to be
+// drawn) is the frame's last, by the last frame's count. A split screen composites once a view.
+bool CompositeIsFramesLastLocked(uint32_t ahead = 0);
 // The console's mode on the Switch (Reverse-NX obeyed); false elsewhere.
 bool ConsoleDocked();
 // banjo-nx (2026-10-21): the internal heights of handheld and docked mode as the shaders read them (SharedConstants

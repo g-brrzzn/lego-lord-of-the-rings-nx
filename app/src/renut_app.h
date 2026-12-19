@@ -8,6 +8,7 @@
 #include "renut_engine/overlays/fps_overlay_dialog.h"
 #include "renut_engine/renut_logging.h"
 #include "renut_engine/overlays/renut_logging_overlay.h"
+#include "lotr_notice.h"  // LOTR: the L + R + Minus notice
 #if !REX_PLATFORM_SWITCH
 #include "renut_engine/overlays/path_setup_wizard.h"
 #include "renut_engine/overlays/mnk_controls_dialog.h"
@@ -67,6 +68,7 @@ void S4CaptureRequest(int delay_ms, const char *why);
 }
 #if REX_PLATFORM_SWITCH
 extern void (*rex_switch_capture_combo)();
+extern void (*rex_switch_layout_combo)(int mode);  // sdk/src/input/switch/switch_input_driver.cpp (L + R + Minus)
 #endif
 
 REXCVAR_DECLARE(bool, banjo_mesa_disk_cache_off);
@@ -168,6 +170,15 @@ public:
         fpsManager.GetCreateCounter("Shown");  // port 196 (S4ep1-nx's): made here, before the display thread ticks it
         drawer->AddDialog(fps_dialog_.get());
         drawer->AddDialog(new RenuLogOverlayDialog(drawer));
+        drawer->AddDialog(new lotr::NoticeDialog(drawer));  // LOTR (2026-12-18)
+#if REX_PLATFORM_SWITCH
+        rex_switch_layout_combo = [](int mode) {
+          static const char *const kText[] = {"Buttons: automatic (by letter in menus, by position in play)",
+                                              "Buttons: by position (as on the Xbox 360)",
+                                              "Buttons: by letter (as on the Switch)"};
+          lotr::ShowNotice(kText[mode >= 0 && mode < 3 ? mode : 0]);
+        };
+#endif
 #if REX_PLATFORM_SWITCH
         // S4ep2-XBLA-nx (s4ep2_capture_combo): L3 + R3 asks for a frame capture (nothing without s4ep2_frame_capture).
         if (REXCVAR_QUERY(bool, s4ep2_capture_combo) && REXCVAR_QUERY(bool, s4ep2_frame_capture))

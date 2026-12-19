@@ -408,7 +408,7 @@ HostSurface *UiDepthPassLocked(HostSurface *depth, bool begin, const plume::Rend
 bool UiScaleWillRunLocked(const HostSurface *surface) {
   return !g_pass.failed && surface && !surface->depth && surface->texture &&
          surface->samples == plume::RenderSampleCount::COUNT_1 && !(surface->scale == UiScale()) && !UiRedirectedLocked() &&
-         State().command_list;
+         State().command_list && CompositeIsFramesLastLocked(1);
 }
 
 bool UiScaleAfterCompositeLocked(HostSurface *surface, uint32_t source_override, bool fxaa, uint32_t smaa_weights) {
@@ -416,7 +416,7 @@ bool UiScaleAfterCompositeLocked(HostSurface *surface, uint32_t source_override,
   VideoState &s = State();
   if (g_pass.failed || !surface || surface->depth || !surface->texture ||
       surface->samples != plume::RenderSampleCount::COUNT_1 || surface->scale == UiScale() || UiRedirectedLocked() ||
-      !s.command_list) {
+      !s.command_list || !CompositeIsFramesLastLocked()) {
     if (surface && surface->scale == UiScale())
       banjo::renut_gpu::CountUiUpscale(false);
     return false;
