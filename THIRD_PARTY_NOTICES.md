@@ -4,6 +4,10 @@ This port is built on the work of other projects. Their licenses apply to their 
 derived from it. New code written for this port is copyright (c) 2026 ChanseyIsTheBest and is under the license of the
 folder it is in (see below).
 
+**LEGO The Lord of the Rings' layer** (`app/src/lotr_*`, its settings in `app/katamari_switch*.toml`, `dist/switch/lotr/`
+and LOTR's docs) is copyright (c) 2026 Gabriel B (g-brrzzn), under GPL-3.0 from 0.2.0 (0.1.x: CC BY-NC-SA 4.0).
+`app/src/lotr_tt_inflate.h` is adapted from stb_image.h's zlib decoder by Sean Barrett (public domain or MIT).
+
 ## Projects this port is derived from
 
 | Project | Used for | License |

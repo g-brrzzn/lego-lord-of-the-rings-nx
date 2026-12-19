@@ -1668,7 +1668,7 @@ if(REXGLUE_PLATFORM_SWITCH)
     rexglue_switch_add_nro(renut
         NAME "${RENUT_GAME_NAME}"  # port 193: set once, above
         AUTHOR "LOTR NX port"  # lotr: as the original port's NACP
-        VERSION "0.1.0"
+        VERSION "0.2.0"
         ${RENUT_ICON_ARG})
 endif()
 

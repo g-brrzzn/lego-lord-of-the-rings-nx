@@ -31,9 +31,11 @@ The finished SD card:
   sdmc:/switch/lotr/deko3d_shaders.*  the shaders prepared so far (kept between starts)
   sdmc:/lotr/                         default.xex, GAME.DAT, GAME0.DAT ... GAME4.DAT
 
-Updating from 0.1.x: extract the new zip again. The saves of the earlier builds are moved over at the first start.
-sdmc:/lotr/env.txt, env-testing.txt and sdmc:/lotr/mesacache/ are no longer used and can be deleted (the game files
-in sdmc:/lotr/ stay). Uninstalling: delete sdmc:/switch/lotr/ and sdmc:/lotr/, and the forwarder.
+Updating from 0.1.x: extract the new zip to the SD card's root again (it replaces lotr.nro; the forwarder and the game
+files in sdmc:/lotr/ stay as they are). The first start copies the 0.1.x saves (the console's save storage, left
+unchanged) to sdmc:/switch/lotr/renut/ and is slower while shaders are prepared. env.txt's settings are not read any
+more: a language set with LSWTCS_LANGUAGE is lotr_language in lotr.toml now, and the 1785 MHz CPU clock is off.
+sdmc:/lotr/env.txt, env-testing.txt, logs/ and mesacache/ can be deleted. Uninstalling: delete sdmc:/switch/lotr/ and sdmc:/lotr/, and the forwarder.
 
 Options (sdmc:/switch/lotr/lotr.toml)
 -------------------------------------
@@ -53,8 +55,8 @@ Controls
 --------
 The game shows Xbox 360 button icons. In menus A confirms and B goes back (as on the Switch); in play the buttons keep
 the Xbox 360 pad's positions (the bottom button jumps). L + R + Minus cycles how the face buttons are read: this
-automatic mode, by position everywhere, or by letter everywhere; the screen names the mode for a moment. Plus pauses (the 360's Start), Minus is the 360's
-Back. The right stick's vertical axis is not inverted. Player 2: press Plus on a second controller.
+automatic mode (the default), by position everywhere, or by letter everywhere; the screen names the mode for a
+moment. Plus pauses (the 360's Start), Minus is the 360's Back. The right stick's vertical axis is not inverted. Player 2: press Plus on a second controller.
 
 Known issues
 ------------

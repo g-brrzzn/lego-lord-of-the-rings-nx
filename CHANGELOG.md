@@ -1,13 +1,13 @@
 # Changelog
 
-## 0.2.0 (December 2026, not released yet): the ultimate base and deko3d
+## 0.2.0 (18 December 2026): the ultimate base and deko3d
 
 The port moved to the renut_nx_ultimate_base: its ReXGlue code generator and SDK, and the Renut renderer on deko3d
 (the Switch's own graphics library) instead of OpenGL on Mesa/Nouveau. Measured on a real Switch, handheld, at the
 system's 1020 MHz CPU (no overclock), open world:
 
-- **About 29-30 frames/s, most windows at the game's 30** (console test 9, 18 December 2026; 0.1.1 needed the 1785 MHz
-  CPU for its 34 frames/s on average). The game's main thread needs 27.3 ms of CPU a frame, 15.9 % less than before the
+- **About 29-30 frames/s, most windows at the game's 30** (console tests 9, 11 and 12, 18 December 2026; 0.1.1 needed
+  the 1785 MHz CPU for its 34 frames/s on average). The game's main thread needs 27.3 ms of CPU a frame, 15.9 % less than before the
   machine copies of its hottest functions (90 % interval -20.3 to -11.5 %).
 - **The full picture:** the sun's shadows and the water reflection are drawn again, and the 3D is drawn at 720 lines in
   handheld, lowered (down to 450, scaled up with AMD FSR 1) only while the GPU needs more than a frame's time; docked at
@@ -16,15 +16,19 @@ system's 1020 MHz CPU (no overclock), open world:
   2,000 calls checked on the PC, 0 fell back in a 10-minute session.
 - **The game files are checked at start** (sizes, and the first and last 64 KB of each DAT); a missing, cut or damaged
   file gets a screen saying which.
-- **Two-player split screen** drawn whole below 720 lines: the HUD's scale waits for the second view's picture.
+- **Two-player split screen** drawn whole below 720 lines: the HUD's scale waits for the second view's picture (test 12).
 - **The main menu has no "Xbox LIVE Marketplace" entry** (the console's store, which the Switch does not have).
 - From 0.1.1, on the new base: the Switch's system language (13 languages), menus that confirm with A, L + R + Minus
-  to change how the face buttons are read (named on screen for a moment), "Xbox 360" in the text reading "Switch", saves of their own (the earlier
-  builds' saves moved over at the first start), the right stick not inverted.
+  to change how the face buttons are read (named on screen for a moment), "Xbox 360" in the text reading "Switch",
+  saves of their own (the earlier builds' saves moved over at the first start), the right stick not inverted.
 - **Settings:** `sdmc:/switch/lotr/lotr.toml`, written at the first start (`sdmc:/lotr/env.txt` is no longer read). The
   game files stay in `sdmc:/lotr/`.
-- **Known issues:** stutters on the first visit to a place while its shaders are prepared; a rare crash in the game's
-  own data, seen once in the last test sessions (cause not known); docked play tested much less than handheld.
+- **Updating from 0.1.x:** extract the zip again; `sdmc:/lotr/env.txt`, `env-testing.txt` and `sdmc:/lotr/mesacache/`
+  can be deleted.
+- **Licence:** GPL-3.0, as the base (0.1.x: CC BY-NC-SA 4.0).
+- **Known issues:** stutters on the first visit to a place while its shaders are prepared; two-player split screen at
+  about 23 frames/s in handheld; a rare crash in the game's own data, seen once in the last test sessions (cause not
+  known); docked play tested much less than handheld.
 
 
 ## 0.1.1 (10 December 2026): languages
