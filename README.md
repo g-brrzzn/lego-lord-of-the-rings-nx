@@ -56,8 +56,8 @@ own disc, in your browser (nothing is uploaded).
 1. **Make the package:** open the [web installer](https://g-brrzzn.github.io/lego-lord-of-the-rings-nx-installer/) on a
    PC (Chrome or Edge), and choose your disc image (`.iso`) or a folder with the disc's files (`default.xex`,
    `GAME.DAT`, `GAME0.DAT`-`GAME4.DAT`). Keep **Compile the shaders for the Switch here** ticked: the page then compiles
-   the shaders the game uses, so the game plays without compile stutters from its first start (about half an hour to an
-   hour, on all of the PC's cores). Then **Create the zip**.
+   the shaders the game uses, so the game plays without compile stutters from its first start (about 10 minutes on a
+   12-thread PC, longer on fewer cores). Then **Create the zip**.
 2. **Extract the zip** to the root of the SD card. It makes `sdmc:/switch/lotr/`: the program (`lotr.nro`), the shaders
    and their cache, and the game's files in `game_root/`.
 3. **Make a forwarder** in sphaira, so the game gets all four CPU cores: in sphaira's list of homebrew apps, highlight
@@ -87,7 +87,7 @@ sdmc:/switch/lotr/
 
 1. Make the package with the [web installer](https://g-brrzzn.github.io/lego-lord-of-the-rings-nx-installer/) as above.
    If your card already has the game's files in `sdmc:/lotr/` (0.1.x and 0.2.0 used that folder), tick **Leave out the
-   game's files**: the zip then holds only the program and the shaders (about 0.3 GB), and the game keeps reading
+   game's files**: the zip then holds only the program and the shaders (about 0.2 GB), and the game keeps reading
    `sdmc:/lotr/`. The page still needs your disc or its files, to make the shaders from.
 2. Extract the zip to the root of the SD card. It replaces `sdmc:/switch/lotr/lotr.nro`; the forwarder you made starts
    the new version without being made again.
