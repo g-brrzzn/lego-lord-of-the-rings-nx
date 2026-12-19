@@ -212,6 +212,22 @@ public:
     // lotr_game_files.cpp: a missing, cut or damaged game file gets a screen saying so. Here, after the toml is read
     // (the game folder is final) and before the window and the renderer take the screen (SetupPresentation).
     void OnPostConfig() override {
+        // LOTR (2026-12-18): the web installer's copy of the game (switch/lotr/game_root/, with its folder index) comes
+        // before the folder the toml names when that one has no default.xex or is the default sdmc:/lotr, the folder
+        // 0.1.x players copied the disc to by hand.
+        {
+            std::error_code ec;
+            const auto installed = rex::filesystem::GetExecutableFolder() / "game_root";
+            const auto has_xex = [&ec](const std::filesystem::path& p) {
+                return std::filesystem::is_regular_file(p / "default.xex", ec) ||
+                       std::filesystem::is_regular_file(p / "Default.xex", ec);
+            };
+            const auto given = game_data_root();
+            if (installed != given && has_xex(installed) && (!has_xex(given) || given == "sdmc:/lotr")) {
+                REXLOG_INFO("[game-files] the installer's game folder {} (not {})", installed.string(), given.string());
+                SetGameDataRoot(installed);
+            }
+        }
         if (!lotr::CheckGameFiles(game_data_root())) std::exit(0);
     }
 

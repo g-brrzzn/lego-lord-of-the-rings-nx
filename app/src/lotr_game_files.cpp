@@ -10,6 +10,7 @@
 // reads 768 KB in all. Switch only (the PC's test runs name their folders on the command line).
 
 #include <rex/cvar.h>
+#include <rex/filesystem.h>
 #include <rex/logging.h>
 
 #include <cctype>
@@ -183,6 +184,19 @@ bool CheckGameFiles(const std::filesystem::path& root) {
   }
   REXLOG_INFO("[game-files] {}: default.xex, GAME.DAT, GAME0-4.DAT present, sizes and fingerprints as the disc's",
               folder);
+#if defined(LOTR_RELEASE_SHADERS)
+  // The release NRO carries none of the game's shaders: the web installer makes deko3d_glsl.bin from the player's own
+  // disc and puts it beside the NRO. Without it every surface would be skipped (a black screen with sound).
+  const auto package = rex::filesystem::GetExecutableFolder() / "deko3d_glsl.bin";
+  if (!std::filesystem::is_regular_file(package, ec)) {
+    FatalScreen("Shaders not installed",
+                "This version makes the game's shaders from your own disc, with the installer page:\n\n"
+                "  g-brrzzn.github.io/lego-lord-of-the-rings-nx-installer\n\n"
+                "Open it on a PC, choose your disc image or game folder, and extract the zip it makes\n"
+                "to the SD card's root. It writes " + package.string() + ".");
+    return false;
+  }
+#endif
   return true;
 #endif
 }

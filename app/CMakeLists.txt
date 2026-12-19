@@ -600,6 +600,11 @@ option(BANJO_RENUT_RENDERER "Build Renut's native renderer in (banjo_renderer = 
 if(BANJO_RENUT_RENDERER)
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/banjo_renut_gpu.cmake")
 endif()
+# LOTR (2026-12-18): the release NRO (no game shader inside) checks at start for the installer's deko3d_glsl.bin
+# (lotr_game_files.cpp), on this file alone so no other unit rebuilds.
+if(BANJO_RENUT_RELEASE_SHADERS)
+    set_source_files_properties(src/lotr_game_files.cpp PROPERTIES COMPILE_DEFINITIONS LOTR_RELEASE_SHADERS=1)
+endif()
 
 # pgr4-nx (2026-12-11, the user: "please add this" (blacklight_reswitch's LSFG frame generation), "this will be another
 # option in the user menu through button combination"): lsfg-deko3d (PalindromicBreadLoaf, GPL-3.0-or-later; its runtime
