@@ -667,3 +667,21 @@ Test 9's stop is the third sign: not shown to come from the copies.
   (docs/memory-predictor.md). Run 143 (the walk toml, which has it off): no stop.
 - **Staged: package 11** (`out/switch_package_teste11.zip`, ELF and map in `out/console_test_11/`): the release
   settings with the logs on.
+
+## Test 11 and the split screen (18 December)
+
+- **Test 11** (package 11, handheld, `private/runs/console_test_11`): 3 minutes of log (renut_004.log), no stop;
+  29.6-30.0 frames/s alone in the open world, 26.1-28.0 in co-op. L + R + Minus: four mode changes in the log, nothing
+  on screen (in play the automatic mode already reads by position). Player 2 (Pro Controller) joined at 19:46:09;
+  the split screen's second view was broken, with 8 lines of "Draw binds color targets of different render scales
+  (1280x720 at 1x)" from the join on (none in tests 9-10).
+- **Cause:** the split screen draws the final composite once a view; the HUD's scale to the display's resolution ran
+  after the first, so the second view's draws went into the UI target. Emulator runs 146-147 at 720 lines: the split
+  screen whole (no scale, no UI target). Run 148 (the release settings, `banjo_renut_dynamic_test_s = 15`, two
+  scripted players walked apart, `input_script_p2`): the right half small and cut over a blue fill.
+- **Fix** (`lotr_ui_upscale_last_composite`, on): the scale waits for the frame's last composite by the last frame's
+  count. Run 149, the same script: both halves whole; the warning only on the frame where the count changes (one
+  frame). The purple tint in some open-world frames is in run 147 too (the game's own lighting).
+- **L + R + Minus** names the new mode on screen for 2.5 s (`app/src/lotr_notice.h`); not checked in the emulator (the
+  scripts press the game's buttons, not the Switch's).
+- **Staged: package 12** (`out/switch_package_teste12.zip`, ELF and map in `out/console_test_12/`).
