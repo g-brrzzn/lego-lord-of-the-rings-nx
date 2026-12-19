@@ -25,7 +25,7 @@ sites); the calling-convention censuses (clean); step 6 a's census (CG-13 kept o
 **Test 9 read** (the timing file): the copies -15.9 % main-thread CPU a frame, -23.5 % for the drawing worker; the
 core layout no difference (off); one stop in part A, the third sign of the old port's corrupted-data family.
 
-**Staged: package 11, the release candidate** (`out/switch_package_teste11.zip`, ELF and map in
+**Staged: package 12, the release candidate** (package 11 with the split-screen fix and the L + R + Minus notice; `out/switch_package_teste12.zip`, ELF and map in `out/console_test_12/`; package 11:
 `out/console_test_11/`, commit e3fef0ba): the release settings (the player's `lotr.toml` as written at a first start)
 with the logs on; 0.1.1's items on the base (section a2). Package 10 (the heap check) was not played: package 11
 replaces it. Emulator run 145: 16 minutes, no stop.
