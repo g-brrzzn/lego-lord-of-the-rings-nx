@@ -685,3 +685,15 @@ Test 9's stop is the third sign: not shown to come from the copies.
 - **L + R + Minus** names the new mode on screen for 2.5 s (`app/src/lotr_notice.h`); not checked in the emulator (the
   scripts press the game's buttons, not the Switch's).
 - **Staged: package 12** (`out/switch_package_teste12.zip`, ELF and map in `out/console_test_12/`).
+
+## Test 12 (18 December)
+
+- Package 12, handheld, 7 minutes (`private/runs/console_test_12`), closed from HOME, no stop.
+- Alone in the open world: 29.3-30.0 frames/s (two windows at 32.6: the limiter after a load).
+- Co-op split screen (player 2 from 21:18:51, the split held about 65 s): 22.9-25.2 frames/s; GPU 25.6-28.3 ms a
+  frame, under the 30 ms the dynamic resolution keeps; render thread 18.6-23.7 ms with 50-70 k draws a second (twice
+  the one-view count).
+- The composite count changed 4 times ("final composites a frame: 2 (was 1)" and back), with 4 render-scale warnings
+  at each split's first frame. The split screen was not reported broken.
+- L + R + Minus: three changes, back to automatic. The automatic mode (by letter in menus, by position in play) is the
+  default and the way the game is meant to be played.
