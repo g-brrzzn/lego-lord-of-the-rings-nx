@@ -9,6 +9,13 @@ project(renut LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# LOTR (2026-12-18): __FILE__ in the logs and asserts names a source from the repository's root, not from the build
+# machine's folders (0.2.0's NRO held 222 of them). Before the SDK is added, so its sources get it too.
+get_filename_component(LOTR_REPO_ROOT "${CMAKE_SOURCE_DIR}/.." ABSOLUTE)
+if(NOT MSVC)
+  add_compile_options("-fmacro-prefix-map=${LOTR_REPO_ROOT}/=")
+endif()
+
 # banjo-nx (from peggle2-nx, 2026-10-13): -mearly-ra=none for everything compiled for the console. devkitA64 GCC 16.1
 # runs an AArch64 "early register allocation" pass at -O2 and above (-mearly-ra=all). In Peggle 2's console build it
 # dropped 38 of the table lookups of the XDK's streaming copy (the two-register lookup of the NEON vperm helper,
