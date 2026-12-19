@@ -25,6 +25,7 @@ measured), **method** (an analysis or test technique).
 
 ## For the recomp playbook (game-neutral)
 
+P13-P18 ported on 18 December 2026 (guides 00, 01, 02, 05, 07; P16 was already guide 00's checklist step).
 Ported on 10 December 2026 (recomp-playbook guides 01, 03-09, 11, marked "(LOTR)"): P1-P11 and the measured items of
 docs/04 (thread identity, waits, heap sizing, folders and file times, save container, XMA, clocks, cores, resolution, Xenos
 replay details, method). The port's report tools stay here: they read this port's log lines.
