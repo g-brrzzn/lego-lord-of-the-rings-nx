@@ -64,8 +64,8 @@ Known issues
   visits are smoother. The very first start on a card is the slowest.
 - A rare crash in the game's own data (an object list or its memory bookkeeping found damaged), seen once in the last
   test sessions; its cause is not known yet.
-- Two-player split screen runs at about 23 frames/s in handheld (each half is a whole scene drawn); one player
-  alone, or two players on one screen, at about 30.
+- In two-player split screen the frame rate can drop a little, depending on the place (each half is a whole scene
+  drawn).
 - Docked play was tested much less than handheld.
 
 Reporting a problem

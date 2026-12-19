@@ -5311,7 +5311,7 @@ instead of the TCS runtime and OpenGL. The rebase's sessions, console tests 1-12
 `docs/ultimate-rebase-plan.md` and `docs/ultimate-rebase-timing.md`; this log keeps 0.1.x's runs.
 
 - **Console, handheld, 1020 MHz (no overclock):** about 30 frames/s in the open world with shadows and reflections
-  drawn and dynamic resolution 450-720 (FSR 1); two-player split screen about 23.
+  drawn and dynamic resolution 450-720 (FSR 1); two-player split screen a little lower, by place (test 12: 22.9-25.2 in its 65 s).
 - **0.1.1's player items on the base:** native inflate, the game-file check, the main menu without Marketplace,
   L + R + Minus (with an on-screen notice from test 12), the system language, the right stick not inverted.
 - **Split screen below 720 lines:** the HUD's scale waited for the frame's last final composite
