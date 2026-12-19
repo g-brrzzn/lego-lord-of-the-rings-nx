@@ -5337,3 +5337,16 @@ instead of the TCS runtime and OpenGL. The rebase's sessions, console tests 1-12
   `switch/lotr/game_root/`, the installer's folder index read in 6.1 ms) with 103 logs: 11 compiles, 0 waits; inst_156/157:
   the missing-shaders screen (lines wrapped at 80 columns in 156, fixed in 157). The first inst_152 stopped 15 s in: a
   test `lotr.toml` with a key twice made the toml parser throw, and Ryubing stops in the unwinder (docs/04).
+
+## Console test 13: the installer's card, 0.2.1 (19 December 2026)
+
+Logs: `private/runs/console_test_13_021/` (`renut_002.log`; `renut_001.log` there is test 12's, copied again). Handheld,
+`lotr_console_test.toml`, the game in `sdmc:/lotr/` (the leave-out path), the page's 53,479 variants; 91 s, closed
+from HOME, no crash.
+- The installed GLSL package (6,725 shaders, 18 MB in memory) and the DKSH cache (53,479) read; most 10-second windows
+  at 30.00 frames/s (1 % low 25-28); the loads' windows 1 % low 1.6-5 frames/s.
+- 44 variants compiled in play (28 while the prebuild waited, 8 with a draw waiting, 1,808 ms in all), nearly all in
+  one level load (14:36:08-24): a place none of tests 1-12 or the emulator walks recorded. 17 had a PC-build base, none
+  of them in the list (2 in the "more" level); 27 named the page's GLSL, which the variant tool could not read.
+- `tools/deko3d_variant_cache.py --runtime-glsl-package <the page's deko3d_glsl.bin>`: bases matched against the page's
+  GLSL too (44 of 44 now). Installer release remade with 106 logs: 53,523 variants (the 44 in).

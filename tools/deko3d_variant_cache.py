@@ -963,6 +963,11 @@ def main():
                          "features the lists were recorded with that the shipped settings now leave off")
     ap.add_argument('--runtime-log', action='append', default=[],
                     help="a console's renut log: the run-time variants it names (base size and hash) are added")
+    # LOTR (2026-12-19): from 0.2.1 the console's GLSL is the web installer's (another DXC: 5,211 of 6,725 shaders
+    # differ from out/deko3d_shaders/glsl_opt), so a run-time log's base hashes name that GLSL; console test 13 had 27 of
+    # 44 such. The installer's package (its deko3d_glsl.bin, version 2) maps them to the shader's name.
+    ap.add_argument('--runtime-glsl-package', action='append', default=[],
+                    help="an installed deko3d_glsl.bin (the web installer's): the GLSL a run-time log's bases may name")
     a = ap.parse_args()
     global ROUND_GUESS, NO_HALVES, BATCH_OFF
     ROUND_GUESS = a.round_guess
@@ -1199,6 +1204,20 @@ def main():
             if re.fullmatch(r'(vs|ps)_[0-9A-F]{16}\.glsl', name):
                 by_size.setdefault(os.path.getsize(os.path.join(a.glsl, name)), []).append(name)
         fnv_of = {}
+        pkg_names = {}  # (size, FNV-1a 64 of the GLSL) -> shader name, from --runtime-glsl-package
+        for path in a.runtime_glsl_package:
+            import compression.zstd as zstd  # Python 3.14
+            data = open(path, 'rb').read()
+            magic, version, count, dict_size, table_off, data_off = struct.unpack_from('<4sIIIII', data, 0)
+            if magic != b'BDKG' or version != 2:
+                sys.exit(f'deko3d_variant_cache: {path} is not an installed GLSL package (version 2)')
+            zdict = zstd.ZstdDict(data[32:32 + dict_size]) if dict_size else None
+            for i in range(count):
+                h, off, csize, size, stage = struct.unpack_from('<QIIII', data, table_off + 56 * i)
+                frame = data[data_off + off:data_off + off + csize]
+                text = zstd.decompress(frame, zstd_dict=zdict) if zdict else zstd.decompress(frame)
+                pkg_names[(size, fnv1a64(text))] = f"{'ps' if stage == 4 else 'vs'}_{h:016X}.glsl"
+            print(f'deko3d_variant_cache: {count} shaders of {path} for the run-time logs\' bases')
         rt_re = re.compile(r'run-time variant \(stage (\d+), \d+ bytes, base (\d+) bytes ([0-9a-f]{16})\): (.*)$')
         for path in a.runtime_log:
             for line in open(path, encoding='utf-8', errors='replace'):
@@ -1213,6 +1232,10 @@ def main():
                     if fnv_of[name] == want:
                         match = name
                         break
+                if match is None:
+                    name = pkg_names.get((size, want))
+                    if name and os.path.exists(os.path.join(a.glsl, name)):
+                        match = name
                 if match is None:
                     rt_unmatched += 1
                     continue
