@@ -32,9 +32,8 @@ replaces it. Emulator run 145: 16 minutes, no stop.
 
 **Next, in this order:**
 1. **Test 11's logs:** stops, hitches against test 9, the menu, the language, L + R + Minus, player 2, docked.
-2. **Release 0.2.0** (approval needed): this branch onto `main` with LOTR's README (install, options and report steps
-   from `dist/switch/lotr/README.txt`), the zip (`switch/lotr/lotr.nro` and `README.txt`, no toml: the first start
-   writes it), the tag and the GitHub release.
+2. **Released: 0.2.0** (18 December 2026, tag v0.2.0 at d5ab8a83, `lotr-v0.2.0.zip`): package 12's sources with
+   version 0.2.0; the NRO's `__FILE__` prefix replaced in place (later builds: `-fmacro-prefix-map`).
 3. **After the release:** the corrupted-data stop (the heap check, `lotr_heap_check`, in a test build), stutters (card
    reads, shader variant compiles), the PGO route in the open world, hand natives, the dock measured.
 
